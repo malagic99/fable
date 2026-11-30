@@ -64,6 +64,9 @@ struct CanaryResult: Codable, Equatable, Sendable {
     /// The first rung that did not pass.
     var firstProblem: CanaryRung? { rungs.first { $0.status != .passed } }
     var hasFailure: Bool { rungs.contains { $0.status == .failed } }
+    /// Every rung passed, and the run reached a frame shown in a window.
+    /// Results from before the window rung existed don't count.
+    var provesRuntime: Bool { allPassed && rungs.contains { $0.id == .present } }
 }
 
 enum EngineCanary {
@@ -332,6 +335,20 @@ enum CanaryStore {
 
     static func latest(backend: GraphicsBackend, engineKey: String?, from file: URL = fileURL) -> CanaryResult? {
         load(from: file)[key(backend: backend, engineKey: engineKey)]
+    }
+
+    /// The results as last read, and the file's modification date then.
+    @MainActor private static var cache: (modified: Date?, results: [String: CanaryResult])?
+
+    /// ``latest(backend:engineKey:from:)`` for views that ask once per game
+    /// per redraw: the file is read again only when it has changed.
+    @MainActor
+    static func latestCached(backend: GraphicsBackend, engineKey: String?) -> CanaryResult? {
+        let modified = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
+        if cache == nil || cache?.modified != modified {
+            cache = (modified, load())
+        }
+        return cache?.results[key(backend: backend, engineKey: engineKey)]
     }
 }
 

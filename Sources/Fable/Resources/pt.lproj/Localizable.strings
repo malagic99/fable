@@ -463,6 +463,7 @@
 "Full Backup (everything, for yourself)" = "Backup completo (tudo, para você)";
 "Donor strips installed games, downloads, and your Steam login — your friend signs in as themselves. Full keeps everything; only share it with yourself." = "Doadora remove os jogos instalados, os downloads e seu login da Steam — seu amigo entra com a própria conta. Completo mantém tudo; compartilhe apenas com você mesmo.";
 "confidence.played"           = "jogado neste Mac";
+"confidence.engineChecked"    = "motor testado";
 "played — real sessions on this Mac, no crashes" = "jogado — sessões reais neste Mac, sem falhas";
 
 "gate.bottle_busy"            = "“%@” tem jogos em execução — pare-os primeiro e tente de novo. Duas versões do Wine não podem compartilhar uma garrafa ao mesmo tempo.";
@@ -496,6 +497,7 @@
 "health.tweaks"                 = "Funciona com ajustes";
 "health.blocked"                = "Não funciona";
 "health.played"                 = "Jogado neste Mac";
+"health.engine_checked"         = "Motor testado";
 "health.untested"               = "Sem teste";
 "health.crashed"                = "Travou na última vez";
 "health.native"                 = "Nativo do Mac";
@@ -568,6 +570,8 @@
 "evidence.little_play" = "Apenas %@ de jogo aqui até agora — muito pouco para avaliar.";
 "evidence.crashed" = "Falhou da última vez que foi executado aqui.";
 "evidence.none" = "Ainda não há configuração testada nem tempo de jogo neste Mac.";
+"evidence.engine_checked" = "%1$@ passou no teste de motor do Fable neste Mac em %2$@. O jogo ainda não foi jogado aqui.";
+"evidence.engine_test_failed" = "O motor desta garrafa não passou no teste de motor do Fable em “%@”. O jogo ainda pode funcionar; nada foi jogado aqui ainda.";
 
 /* Rosetta setup */
 "Rosetta" = "Rosetta";

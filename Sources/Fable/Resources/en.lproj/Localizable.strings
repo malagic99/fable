@@ -155,6 +155,7 @@
 "bottle.export.preparing"     = "Preparing…";
 "toast.bottle.export_no_space" = "Not enough disk space: the archive can reach %@ but only %@ is free.";
 "confidence.played"           = "played on this Mac";
+"confidence.engineChecked"    = "engine checked";
 
 "gate.bottle_busy"            = "“%@” has games running — stop them first, then retry. Two Wine versions can't share a bottle at once.";
 
@@ -170,6 +171,7 @@
 "health.tweaks"                 = "Works with tweaks";
 "health.blocked"                = "Won’t run";
 "health.played"                 = "Played on this Mac";
+"health.engine_checked"         = "Engine checked";
 "health.untested"               = "Untested";
 "health.crashed"                = "Crashed last run";
 "health.native"                 = "Native Mac";
@@ -210,6 +212,8 @@
 "evidence.little_play" = "Only %@ of play here so far — too little to judge.";
 "evidence.crashed" = "It crashed the last time it ran here.";
 "evidence.none" = "No tested setup and no play on this Mac yet.";
+"evidence.engine_checked" = "%1$@ passed Fable’s engine test on this Mac on %2$@. The game itself hasn’t been played here yet.";
+"evidence.engine_test_failed" = "This bottle’s engine failed Fable’s engine test at “%@”. The game may still run; nothing has been played here yet.";
 
 /* Rosetta setup */
 "rosetta.setup.headline" = "Windows games are built for Intel processors. Rosetta is the part of macOS that lets this Mac run them, and it is not installed yet. It comes from Apple and takes about a minute.";
