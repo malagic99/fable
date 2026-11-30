@@ -1,0 +1,60 @@
+From 38990b599049cc4247c7aba2254abe2e4080d2f5 Mon Sep 17 00:00:00 2001
+From: Marko Alagic <markoalagic@gmail.com>
+Date: Mon, 30 Nov 2026 01:20:12 +0100
+Subject: [PATCH] winemetal: find the client view under Wine 11's window data
+ layout
+
+Wine 11 dropped cocoa_view from struct macdrv_win_data, so the slot DXMT read as client_cocoa_view now holds the window's coordinates and the metal view was created on garbage. Use the fourth slot only when it points into a malloc zone, else the third (Wine 11's client_view).
+---
+ src/winemetal/unix/winemetal_unix.c | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index accd84e..33c7bdc 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -1,5 +1,6 @@
+ #include <stdatomic.h>
+ #include <dlfcn.h>
++#include <malloc/malloc.h>
+ #import <Cocoa/Cocoa.h>
+ #import <ColorSync/ColorSync.h>
+ #import <CoreFoundation/CFRunLoop.h>
+@@ -1732,6 +1733,25 @@ struct macdrv_functions_t {
+   void (*on_main_thread)(dispatch_block_t b);
+ };
+ 
++/*
++ * The client view of a window's macdrv data. Wine 9 and 10 lay the data out
++ * as {hwnd, cocoa_window, cocoa_view, client_cocoa_view, rects...}; Wine 11
++ * dropped cocoa_view, so it's {hwnd, cocoa_window, client_view, rects...} and
++ * the fourth slot holds window coordinates. Views are heap objects and
++ * coordinates never are, so the fourth slot is the client view only when it
++ * points into a malloc zone.
++ */
++static macdrv_view
++client_view_of(struct macdrv_win_data *data) {
++  void **slots = (void **)data;
++  if (!slots) return NULL;
++  if (slots[3] && malloc_zone_from_ptr(slots[3]))
++    return (macdrv_view)slots[3];
++  if (slots[2] && malloc_zone_from_ptr(slots[2]))
++    return (macdrv_view)slots[2];
++  return NULL;
++}
++
+ static NTSTATUS
+ _CreateMetalViewFromHWND(void *obj) {
+   struct unixcall_create_metal_view_from_hwnd *params = obj;
+@@ -1758,7 +1778,7 @@ _CreateMetalViewFromHWND(void *obj) {
+       pfn_macdrv_view_get_metal_layer) {
+     struct macdrv_win_data *win_data = pfn_get_win_data((HWND)params->hwnd);
+     macdrv_metal_view view =
+-        pfn_macdrv_view_create_metal_view(win_data->client_cocoa_view, (macdrv_metal_device)params->device);
++        pfn_macdrv_view_create_metal_view(client_view_of(win_data), (macdrv_metal_device)params->device);
+     params->ret_view = (obj_handle_t)view;
+     if (view) {
+       params->ret_layer = (obj_handle_t)pfn_macdrv_view_get_metal_layer(view);
+-- 
+2.54.0 (Apple Git-157)
+

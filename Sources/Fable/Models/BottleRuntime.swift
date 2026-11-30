@@ -185,10 +185,12 @@ extension Bottle {
 
 extension GraphicsBackend {
     /// The Fable-managed components a launch on this backend resolves.
-    /// CrossOver is the user's own install and isn't Fable's to pin. DXMT is
-    /// copied into the prefix when enabled, so its version lives there.
+    /// CrossOver is the user's own install and isn't Fable's to pin. DXMT
+    /// runs on a copy of Sikarugir's Wine 11 engine (see ``DXMTManager``);
+    /// its own DLLs are copied into the prefix, so their version lives there.
     var engineComponentIDs: [String] {
         switch self {
+        case .dxmt where !DXMTManager.isHeldBack: [Sikarugir11Manager.engineComponentID]
         case .off, .dxmt, .dxvk: [WineManager.componentID]
         case .gptk: [GPTKManager.componentID]
         case .sikarugir: [SikarugirManager.componentID]

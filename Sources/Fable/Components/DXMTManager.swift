@@ -33,6 +33,16 @@ enum DXMTError: LocalizedError {
 /// Upstream's release is the builtin build, which can't work this way: Wine
 /// refuses a builtin-stamped DLL under a native override, and a builtin
 /// override loads Wine's own d3d11 from the engine instead.
+///
+/// DXMT doesn't run on Fable's main Wine (11.10): to put its Metal layer in a
+/// game's window it calls `macdrv_functions` in the engine's display driver,
+/// which that build doesn't export. Sikarugir's Wine 11 engine exports it, and
+/// (unlike the Wine 9 installer engine, where DXMT draws but Unity 6 games
+/// ignore clicks) implements the pointer input newer games read the mouse
+/// through. So DXMT bottles run on a copy of that engine
+/// (``assembleEngine(package:sikarugirEngineRoot:wineLibrary:)``). The copy is
+/// an APFS clone kept inside the DXMT package's folder, so it costs almost no
+/// disk and goes away with the package.
 @MainActor
 final class DXMTManager: ObservableObject {
     let componentManager: ComponentManager
@@ -49,27 +59,35 @@ final class DXMTManager: ObservableObject {
         ("syswow64", "syswow64"), ("i386-windows", "syswow64"),
     ]
 
-    /// DXMT is held back (v1.3.13): launches on a DXMT bottle use Wine's own
-    /// Direct3D, as they did before v1.3.11, and nothing is downloaded or
-    /// copied into bottles.
-    ///
-    /// Fable's DXMT build loads, but it can't show a frame on any engine Fable
-    /// has. Wine 11.10's display driver doesn't export the window functions
-    /// DXMT calls to put its Metal layer in the game's window, so DXMT aborts
-    /// at its first swap chain. Sikarugir's engines export them, but DXMT
-    /// crashes calling them there (tested 2026-11-26 with Pure Skill Demo).
-    /// Clear this only once a game shows frames on the engine DXMT runs on,
-    /// and the engine test's window rung passes on DXMT.
-    nonisolated static let isHeldBack = true
+    /// While true, launches on a DXMT bottle use Wine's own Direct3D and
+    /// nothing is downloaded or copied into bottles. v1.3.13 held DXMT back
+    /// because it couldn't show a frame on Wine 11.10, whose display driver
+    /// doesn't export the window functions DXMT puts its Metal layer in a
+    /// window with. DXMT now runs on its own copy of Sikarugir's Wine 11
+    /// engine, where Pure Skill Demo renders and takes clicks and the engine
+    /// test's window rung passes (2026-11-30). Set it back to true to fall
+    /// back to Wine's own Direct3D everywhere.
+    nonisolated static let isHeldBack = false
 
-    init(componentManager: ComponentManager, catalog: VersionCatalog) {
+    /// The engine DXMT's copy is made from, and the Wine whose plain
+    /// Direct3D 12 it carries; both installed on first use.
+    let sikarugir11: Sikarugir11Manager
+    let wineManager: WineManager
+
+    init(
+        componentManager: ComponentManager, catalog: VersionCatalog,
+        sikarugir11: Sikarugir11Manager? = nil, wineManager: WineManager? = nil
+    ) {
         self.componentManager = componentManager
         self.catalog = catalog
+        self.sikarugir11 = sikarugir11 ?? Sikarugir11Manager(componentManager: componentManager, catalog: catalog)
+        self.wineManager = wineManager ?? WineManager(componentManager: componentManager, catalog: catalog)
     }
 
-    var isInstalled: Bool { packageRoot() != nil }
+    /// The package and the engine copy it runs on are both in place.
+    var isInstalled: Bool { engineWineBinary() != nil }
 
-    /// The version folder the package was found in ("0.80-fable.1").
+    /// The version folder the package was found in ("0.80-fable.2").
     var installedVersion: String? {
         guard let root = packageRoot() else { return nil }
         let versions = componentManager.installedVersions(for: Self.componentID)
@@ -81,6 +99,9 @@ final class DXMTManager: ObservableObject {
     /// Installs the catalog's DXMT and removes other installed versions:
     /// DXMT isn't pinned per bottle, and older installs are upstream's
     /// builtin build, which ``packageRoot(installedIn:)`` won't use anyway.
+    ///
+    /// Also installs Sikarugir's Wine 11 engine and Fable's Wine, and makes
+    /// DXMT's copy of the engine.
     func ensureInstalled() async throws {
         guard !Self.isHeldBack else { return }
         guard let dxmt = catalog.dxmt else { throw DXMTError.notInCatalog }
@@ -91,6 +112,112 @@ final class DXMTManager: ObservableObject {
                 try? FileManager.default.removeItem(at: old)
             }
         }
+        if (try? sikarugir11.engineRoot()) == nil { try await sikarugir11.ensureInstalled() }
+        if (try? wineManager.wineBinary()) == nil { try await wineManager.ensureWineInstalled() }
+        guard let package = packageRoot() else { throw DXMTError.payloadNotFound("its native-mode package") }
+        let engineRoot = try sikarugir11.engineRoot()
+        if Self.assembledEngine(package: package, sikarugirEngineRoot: engineRoot) == nil {
+            try Self.assembleEngine(
+                package: package, sikarugirEngineRoot: engineRoot,
+                wineLibrary: Self.wineLibrary(wineBinary: try wineManager.wineBinary()))
+        }
+    }
+
+    // MARK: The engine DXMT runs on
+
+    /// Written last into a finished engine copy.
+    nonisolated static let engineMarker = ".fable-dxmt-engine"
+    /// Engine files replaced by the package's: the Metal bridge. Sikarugir's
+    /// own winemetal belongs to Apple's D3DMetal renderer, and Wine would load
+    /// it ahead of the one on `WINEDLLPATH`.
+    nonisolated static let engineBridgeFiles = [
+        "x86_64-windows/winemetal.dll", "i386-windows/winemetal.dll", "x86_64-unix/winemetal.so",
+    ]
+    /// Engine files replaced by Fable's Wine's: Direct3D 12. Sikarugir's is
+    /// D3DMetal's, which calls into the bridge and crashes against DXMT's.
+    /// Games still probe for it (Unity does, right after its D3D11 device, and
+    /// delay-loads it, so it can't just be switched off); Wine's own fails
+    /// cleanly where there's no Vulkan driver for it.
+    nonisolated static let engineDirect3D12Files = [
+        "x86_64-windows/d3d12.dll", "x86_64-windows/d3d12core.dll",
+        "i386-windows/d3d12.dll", "i386-windows/d3d12core.dll",
+    ]
+    /// Engine files removed: D3DMetal's NVIDIA libraries, made for its own
+    /// Direct3D. DXMT's nvapi64 is staged in the bottle and its nvngx is found
+    /// on `WINEDLLPATH`.
+    nonisolated static let engineRemovedFiles = [
+        "x86_64-windows/nvngx.dll", "x86_64-windows/nvapi64.dll",
+        "i386-windows/nvngx.dll", "i386-windows/nvapi.dll",
+    ]
+
+    /// `lib/wine` of the Wine whose `bin/wine` is `wineBinary`.
+    nonisolated static func wineLibrary(wineBinary: URL) -> URL {
+        wineBinary.deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "lib/wine", directoryHint: .isDirectory)
+    }
+
+    /// The Wine of DXMT's engine copy (under the bottle's pins), if it's
+    /// been made.
+    func engineWineBinary() -> URL? {
+        guard let package = packageRoot(), let engineRoot = try? sikarugir11.engineRoot(),
+              let bundle = Self.assembledEngine(package: package, sikarugirEngineRoot: engineRoot)
+        else { return nil }
+        return bundle.appending(path: "bin/wine")
+    }
+
+    /// Where the copy of `sikarugirEngineRoot` for `package` lives.
+    nonisolated static func engineDirectory(package: URL, sikarugirEngineRoot: URL) -> URL {
+        package.appending(path: "engine", directoryHint: .isDirectory)
+            .appending(path: "sikarugir11-\(sikarugirEngineRoot.lastPathComponent)", directoryHint: .isDirectory)
+    }
+
+    /// The copy's `wswine.bundle`, when it's finished.
+    nonisolated static func assembledEngine(package: URL, sikarugirEngineRoot: URL) -> URL? {
+        let directory = engineDirectory(package: package, sikarugirEngineRoot: sikarugirEngineRoot)
+        let bundle = directory.appending(path: "wswine.bundle", directoryHint: .isDirectory)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: directory.appending(path: engineMarker).path),
+              fm.isExecutableFile(atPath: bundle.appending(path: "bin/wine").path)
+        else { return nil }
+        return bundle
+    }
+
+    /// Copies the Sikarugir engine (an APFS clone) with the package's Metal
+    /// bridge, `wineLibrary`'s Direct3D 12 and none of D3DMetal's NVIDIA
+    /// libraries. Built aside and moved into place, so a half-made copy is
+    /// never used. Returns the copy's `wswine.bundle`.
+    @discardableResult
+    nonisolated static func assembleEngine(package: URL, sikarugirEngineRoot: URL, wineLibrary: URL) throws -> URL {
+        let fm = FileManager.default
+        let source = sikarugirEngineRoot.appending(path: "wswine.bundle", directoryHint: .isDirectory)
+        guard fm.fileExists(atPath: source.appending(path: "bin/wine").path) else {
+            throw DXMTError.payloadNotFound("Sikarugir's Wine 11 engine")
+        }
+        let directory = engineDirectory(package: package, sikarugirEngineRoot: sikarugirEngineRoot)
+        let staging = directory.deletingLastPathComponent()
+            .appending(path: ".\(directory.lastPathComponent)-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: staging) }
+        let bundle = staging.appending(path: "wswine.bundle", directoryHint: .isDirectory)
+        try fm.copyItem(at: source, to: bundle)
+        let lib = bundle.appending(path: "lib/wine", directoryHint: .isDirectory)
+        func replace(_ file: String, from root: URL, what: String) throws {
+            let from = root.appending(path: file)
+            guard fm.fileExists(atPath: from.path) else {
+                if file.hasPrefix("i386") { return }   // a 64-bit-only source
+                throw DXMTError.payloadNotFound(what.isEmpty ? file : "\(what) \(file)")
+            }
+            let to = lib.appending(path: file)
+            try? fm.removeItem(at: to)
+            try fm.copyItem(at: from, to: to)
+        }
+        for file in engineBridgeFiles { try replace(file, from: package, what: "") }
+        for file in engineDirect3D12Files { try replace(file, from: wineLibrary, what: "Wine's") }
+        for file in engineRemovedFiles { try? fm.removeItem(at: lib.appending(path: file)) }
+        try Data().write(to: staging.appending(path: engineMarker))
+        try? fm.removeItem(at: directory)
+        try fm.moveItem(at: staging, to: directory)
+        return directory.appending(path: "wswine.bundle", directoryHint: .isDirectory)
     }
 
     // MARK: Payload discovery

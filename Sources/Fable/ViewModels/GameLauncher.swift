@@ -145,6 +145,8 @@ final class GameLauncher: ObservableObject {
             case .crossover: try deps.crossOverManager.wineBinary()
             case .sikarugir: try deps.sikarugirManager.wineBinary()
             case .sikarugir11: try deps.sikarugir11Manager.wineBinary()
+            case .dxmt where !DXMTManager.isHeldBack:
+                try deps.dxmtManager.engineWineBinary() ?? { throw GameLaunchError.dxmtNotInstalled }()
             case .off, .dxmt, .dxvk: try deps.wineManager.wineBinary()
             }
         }
@@ -155,6 +157,8 @@ final class GameLauncher: ObservableObject {
             case .crossover: try? deps.crossOverManager.wineserverBinary()
             case .sikarugir: try? deps.sikarugirManager.wineserverBinary()
             case .sikarugir11: try? deps.sikarugir11Manager.wineserverBinary()
+            case .dxmt where !DXMTManager.isHeldBack:
+                deps.dxmtManager.engineWineBinary()?.deletingLastPathComponent().appending(path: "wineserver")
             case .off, .dxmt, .dxvk: nil
             }
         }
@@ -278,7 +282,9 @@ final class GameLauncher: ObservableObject {
         // and a D3D11 title share one bottle.
         let effectiveBackend = game.graphicsBackend ?? bottle.graphicsBackend
 
-        let wine = try runtime.wineBinary(for: effectiveBackend)
+        // A held-back DXMT bottle runs on the default Wine, as .off does.
+        let runtimeBackend: GraphicsBackend = effectiveBackend == .dxmt && dxmtHeldBack ? .off : effectiveBackend
+        let wine = try runtime.wineBinary(for: runtimeBackend)
         let runtimeKey: String
         switch effectiveBackend {
         case .gptk:
@@ -336,7 +342,6 @@ final class GameLauncher: ObservableObject {
             ) { _, new in new }
             environment.merge(bottle.performance.gptkEnvironment()) { _, new in new }
         case .dxmt, .off:
-            runtimeKey = "wine"
             // Frame-rate cap rides on DXMT's config when the backend is DXMT.
             var dxmtConfig = bottle.dxmtConfig
             dxmtConfig.maxFrameRate = bottle.performance.frameRateCap
@@ -345,6 +350,16 @@ final class GameLauncher: ObservableObject {
             let dxmtEnabled = effectiveBackend == .dxmt && !dxmtHeldBack
             let dxmtPackage = dxmtEnabled ? runtime.dxmtPackage() : nil
             if dxmtEnabled && dxmtPackage == nil { throw GameLaunchError.dxmtNotInstalled }
+            // DXMT runs on its copy of Sikarugir's Wine 11 engine (see
+            // DXMTManager), which needs that engine's environment; DXMT's DLL
+            // overrides, merged below, replace the engine's.
+            runtimeKey = dxmtEnabled ? "dxmt" : "wine"
+            if dxmtEnabled {
+                environment.merge(Sikarugir11Manager.launchEnvironment(
+                    baseOverrides: baseOverrides,
+                    bundleRoot: wine.deletingLastPathComponent().deletingLastPathComponent()
+                )) { _, new in new }
+            }
             environment.merge(DXMTManager.launchEnvironment(
                 enabled: dxmtEnabled,
                 package: dxmtPackage,
@@ -404,7 +419,7 @@ final class GameLauncher: ObservableObject {
             workingDirectory: executable.deletingLastPathComponent(),
             logFile: logFile,
             runtimeKey: runtimeKey,
-            releaseWineserver: runtime.wineserverBinary(for: effectiveBackend),
+            releaseWineserver: runtime.wineserverBinary(for: runtimeBackend),
             refusedEnvironmentKeys: overrides.refused,
             consoleProgram: consoleProgram
         )
@@ -800,12 +815,18 @@ final class GameLauncher: ObservableObject {
             return
         }
         let resolver = ManagerRuntimeResolver(deps: deps)
-        // A DXMT bottle from before Fable built its own DXMT has upstream's
-        // package (or none): fetch the current one, as for a missing engine.
-        if backend == .dxmt && !DXMTManager.isHeldBack && resolver.dxmtPackage() == nil {
+        // DXMT needs its package and its copy of the installer engine. A
+        // bottle from before Fable built its own DXMT has upstream's package
+        // (or none): fetch what's missing, as for a missing engine.
+        let dxmtReady = EnginePins.$current.withValue(bottle.enginePins) {
+            resolver.dxmtPackage() != nil && (try? resolver.wineBinary(for: .dxmt)) != nil
+        }
+        if backend == .dxmt && !DXMTManager.isHeldBack && !dxmtReady {
             deps.toastCenter.success(L10n.string("launch.engine_downloading", backend.shortName, game.name))
             do {
-                try await deps.dxmtManager.ensureInstalled()
+                try await EnginePins.$current.withValue(bottle.enginePins) {
+                    try await deps.dxmtManager.ensureInstalled()
+                }
             } catch {
                 deps.toastCenter.error(L10n.string("launch.engine_failed", backend.shortName, error.localizedDescription))
                 throw error
@@ -909,6 +930,7 @@ final class GameLauncher: ObservableObject {
         if runtimeFamily(of: runtime) != "crossover" { foreign.append(contentsOf: [try? deps.crossOverManager.wineserverBinary()].compactMap { $0 }) }
         if runtimeFamily(of: runtime) != "sikarugir" { foreign.append(contentsOf: [try? deps.sikarugirManager.wineserverBinary()].compactMap { $0 }) }
         if runtimeFamily(of: runtime) != "sikarugir11" { foreign.append(contentsOf: [try? deps.sikarugir11Manager.wineserverBinary()].compactMap { $0 }) }
+        if runtimeFamily(of: runtime) != "dxmt" { foreign.append(contentsOf: [ManagerRuntimeResolver(deps: deps).wineserverBinary(for: .dxmt)].compactMap { $0 }) }
         // The installer runtime is never a game's runtime (unless discovery
         // fell back to GPTK/CrossOver, already listed above when foreign) —
         // a server it left behind would fail the next launch with 'version
@@ -965,13 +987,15 @@ final class GameLauncher: ObservableObject {
     }
 
     /// The wineserver family a backend runs on — mirrors composeLaunchPlan's
-    /// runtimeKey exactly (off/dxmt/dxvk share the default wine).
+    /// runtimeKey exactly (off/dxvk share the default wine; so does DXMT
+    /// while it's held back).
     private func runtimeFamily(of backend: GraphicsBackend) -> String {
         switch backend {
         case .gptk: "gptk"
         case .crossover: "crossover"
         case .sikarugir: "sikarugir"
         case .sikarugir11: "sikarugir11"
+        case .dxmt where !DXMTManager.isHeldBack: "dxmt"
         case .off, .dxmt, .dxvk: "wine"
         }
     }

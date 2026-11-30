@@ -108,8 +108,12 @@ struct ConfidenceEvidenceTests {
         // Following newest: nothing is pinned, the last launch is the evidence.
         var following = BottleRuntime()
         following.policy = .followNewest
-        following = following.recordingLaunch(backend: .dxmt, versions: ["wine": "11.10_1"])
-        #expect(following.engineKey(for: .dxmt) == "wine=11.10_1")
+        following = following.recordingLaunch(backend: .off, versions: ["wine": "11.10_1"])
+        #expect(following.engineKey(for: .off) == "wine=11.10_1")
+        // DXMT runs on Sikarugir's Wine 11 engine, so Wine 11.10 isn't its evidence.
+        #expect(following.engineKey(for: .dxmt) == nil)
+        following = following.recordingLaunch(backend: .dxmt, versions: ["sikarugir11": "11.0_1"])
+        #expect(following.engineKey(for: .dxmt) == "sikarugir11=11.0_1")
     }
 
     @Test
