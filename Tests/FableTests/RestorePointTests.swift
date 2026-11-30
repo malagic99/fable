@@ -1,0 +1,120 @@
+import Foundation
+import Testing
+@testable import Fable
+
+@MainActor
+@Suite struct RestorePointTests {
+    private let fm = FileManager.default
+
+    private func makeManager() throws -> (BottleManager, URL) {
+        let dir = fm.temporaryDirectory.appending(path: "RestorePoints-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return (BottleManager(bottlesDirectory: dir), dir)
+    }
+
+    private func write(_ text: String, to url: URL) throws {
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+
+    private func read(_ url: URL) -> String? {
+        (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    @Test
+    func undoSwapsThePrefixAndTheSettingsAndCanItselfBeUndone() throws {
+        let (manager, dir) = try makeManager()
+        defer { try? fm.removeItem(at: dir) }
+        var bottle = try manager.createBottle(name: "Steam Ready")
+        let prefix = manager.prefixDirectory(for: bottle)
+        let registry = prefix.appending(path: "system.reg")
+        try write("wine 10", to: registry)
+        try manager.setGraphics(backend: .sikarugir, for: bottle.id)
+
+        try manager.takeRestorePoint(bottle.id, reason: .backendSwitch(from: .sikarugir, to: .dxmt))
+        // The switch happens, and Wine 11 rewrites the prefix.
+        try manager.setGraphics(backend: .dxmt, for: bottle.id)
+        try write("wine 11", to: registry)
+        bottle = try #require(manager.bottle(with: bottle.id))
+
+        let restored = try manager.undoToRestorePoint(bottle.id)
+        #expect(restored.reason == .backendSwitch(from: .sikarugir, to: .dxmt))
+        #expect(read(registry) == "wine 10")
+        #expect(manager.bottle(with: bottle.id)?.graphicsBackend == .sikarugir)
+        #expect(manager.bottle(with: bottle.id)?.name == "Steam Ready")
+
+        // The state it replaced is now the restore point: undo the undo.
+        let point = try #require(manager.restorePoint(for: bottle.id))
+        #expect(point.reason == .undo)
+        #expect(point.bottle.graphicsBackend == .dxmt)
+        try manager.undoToRestorePoint(bottle.id)
+        #expect(read(registry) == "wine 11")
+        #expect(manager.bottle(with: bottle.id)?.graphicsBackend == .dxmt)
+        // No working folders are left behind.
+        let leftovers = try fm.contentsOfDirectory(atPath: manager.directory(for: bottle).path)
+            .filter { $0.hasPrefix(".") }
+        #expect(leftovers.isEmpty)
+    }
+
+    @Test
+    func aNewerRestorePointReplacesTheOlderAndDeleteRemovesIt() throws {
+        let (manager, dir) = try makeManager()
+        defer { try? fm.removeItem(at: dir) }
+        let bottle = try manager.createBottle(name: "B")
+        let file = manager.prefixDirectory(for: bottle).appending(path: "drive_c/f.txt")
+        try write("one", to: file)
+        try manager.takeRestorePoint(bottle.id, reason: .dxvkInstall)
+        try write("two", to: file)
+        try manager.takeRestorePoint(bottle.id, reason: .engineMove)
+
+        #expect(manager.restorePoint(for: bottle.id)?.reason == .engineMove)
+        let saved = RestorePoints.folder(in: manager.directory(for: bottle)).appending(path: "prefix/drive_c/f.txt")
+        #expect(read(saved) == "two")
+        // The bottle's own prefix is untouched by taking a point.
+        #expect(read(file) == "two")
+
+        try manager.deleteRestorePoint(bottle.id)
+        #expect(manager.restorePoint(for: bottle.id) == nil)
+        #expect(throws: RestorePointError.self) { try manager.undoToRestorePoint(bottle.id) }
+    }
+
+    @Test
+    func undoNamesTheGamesItTakesAway() throws {
+        let (manager, dir) = try makeManager()
+        defer { try? fm.removeItem(at: dir) }
+        let bottle = try manager.createBottle(name: "B")
+        try fm.createDirectory(at: manager.prefixDirectory(for: bottle), withIntermediateDirectories: true)
+        let old = Game(name: "Old", executablePath: "Games/old.exe")
+        try manager.addGame(old, to: bottle.id)
+        try manager.takeRestorePoint(bottle.id, reason: .engineMove)
+        let new = Game(name: "New", executablePath: "Games/new.exe")
+        try manager.addGame(new, to: bottle.id)
+
+        let current = try #require(manager.bottle(with: bottle.id))
+        let point = try #require(manager.restorePoint(for: bottle.id))
+        #expect(RestorePoints.gamesLost(current: current, restoring: point).map(\.name) == ["New"])
+    }
+
+    /// Only a move to a newer Wine is one-way; DXVK is handled on its own.
+    @Test
+    func oneWaySwitchesAreTheOnesToANewerWine() {
+        #expect(RestorePoints.isOneWay(from: .sikarugir, to: .dxmt))
+        #expect(RestorePoints.isOneWay(from: .sikarugir, to: .sikarugir11))
+        #expect(RestorePoints.isOneWay(from: .sikarugir, to: .off))
+        #expect(RestorePoints.isOneWay(from: .gptk, to: .sikarugir))
+        #expect(!RestorePoints.isOneWay(from: .sikarugir11, to: .dxmt))
+        #expect(!RestorePoints.isOneWay(from: .off, to: .sikarugir))
+        #expect(!RestorePoints.isOneWay(from: .dxmt, to: .dxmt))
+    }
+
+    @Test
+    func aRestorePointWithoutItsPrefixIsNotOffered() throws {
+        let (manager, dir) = try makeManager()
+        defer { try? fm.removeItem(at: dir) }
+        let bottle = try manager.createBottle(name: "B")
+        try fm.createDirectory(at: manager.prefixDirectory(for: bottle), withIntermediateDirectories: true)
+        try manager.takeRestorePoint(bottle.id, reason: .engineMove)
+        try fm.removeItem(at: RestorePoints.folder(in: manager.directory(for: bottle)).appending(path: "prefix"))
+        #expect(manager.restorePoint(for: bottle.id) == nil)
+    }
+}

@@ -1,0 +1,143 @@
+import Foundation
+
+/// A bottle as it was before a change that can't be reversed: an APFS clone
+/// of its prefix and its settings, kept inside the bottle's own folder.
+///
+/// Wine upgrades a prefix one way the first time a newer build runs it, a
+/// DXVK install writes DLLs into it, and a move to newer engines does both —
+/// so the copy is the only way back. One restore point per bottle: a newer
+/// one replaces the older, and undoing swaps the two states, so an undo can
+/// itself be undone.
+struct RestorePoint: Codable, Equatable {
+    static let currentSchemaVersion = 1
+
+    enum Reason: Codable, Equatable {
+        /// Before "Move to Newer Engine".
+        case engineMove
+        /// Before a backend switch that moves the bottle to a newer Wine.
+        case backendSwitch(from: GraphicsBackend, to: GraphicsBackend)
+        /// Before DXVK is installed into the bottle.
+        case dxvkInstall
+        /// The state an undo replaced.
+        case undo
+    }
+
+    var schemaVersion = currentSchemaVersion
+    var date: Date
+    var reason: Reason
+    /// The bottle's settings when the point was taken: backend, engine pins,
+    /// games, installed components.
+    var bottle: Bottle
+}
+
+/// Restore points on disk: `<bottle>/restore-point/prefix` and
+/// `<bottle>/restore-point/restore-point.json`. Pure file operations on
+/// URLs, so they're tested against a temp directory; `BottleManager` wraps
+/// them and keeps its bottle list in step.
+enum RestorePoints {
+    static let folderName = "restore-point"
+    static let metadataName = "restore-point.json"
+
+    static func folder(in bottleDirectory: URL) -> URL {
+        bottleDirectory.appending(path: folderName, directoryHint: .isDirectory)
+    }
+
+    /// The bottle's restore point, when it is whole (settings and prefix).
+    static func load(bottleDirectory: URL) -> RestorePoint? {
+        let folder = folder(in: bottleDirectory)
+        guard FileManager.default.fileExists(atPath: folder.appending(path: "prefix").path),
+              let data = try? Data(contentsOf: folder.appending(path: metadataName))
+        else { return nil }
+        return try? decoder().decode(RestorePoint.self, from: data)
+    }
+
+    /// Clones `prefix` into a new restore point, replacing the old one. Built
+    /// aside and moved into place, so a half-made point never replaces a
+    /// whole one. Callers stop the bottle's Wine first, so the registry on
+    /// disk is complete.
+    static func save(_ point: RestorePoint, prefix: URL, bottleDirectory: URL) throws {
+        let fm = FileManager.default
+        let staging = bottleDirectory.appending(path: ".restore-point-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: staging) }
+        try fm.copyItem(at: prefix, to: staging.appending(path: "prefix", directoryHint: .isDirectory))
+        try encoder().encode(point).write(to: staging.appending(path: metadataName))
+        let folder = folder(in: bottleDirectory)
+        try? fm.removeItem(at: folder)
+        try fm.moveItem(at: staging, to: folder)
+    }
+
+    /// Puts the restore point's prefix back as the bottle's prefix, and keeps
+    /// the prefix it replaces as the new restore point (with `current`'s
+    /// settings), so the undo can be undone. Renames only — nothing is
+    /// copied — and a failure halfway puts the original prefix back.
+    /// Returns the point that was restored.
+    @discardableResult
+    static func swap(prefix: URL, bottleDirectory: URL, current: RestorePoint) throws -> RestorePoint {
+        let fm = FileManager.default
+        guard let restored = load(bottleDirectory: bottleDirectory) else { throw RestorePointError.none }
+        let folder = folder(in: bottleDirectory)
+        let saved = folder.appending(path: "prefix", directoryHint: .isDirectory)
+        let aside = bottleDirectory.appending(path: ".prefix-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try fm.moveItem(at: prefix, to: aside)
+        do {
+            try fm.moveItem(at: saved, to: prefix)
+        } catch {
+            try? fm.moveItem(at: aside, to: prefix)
+            throw error
+        }
+        try fm.moveItem(at: aside, to: saved)
+        try encoder().encode(current).write(to: folder.appending(path: metadataName), options: .atomic)
+        return restored
+    }
+
+    static func delete(bottleDirectory: URL) throws {
+        let folder = folder(in: bottleDirectory)
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    // MARK: When one is taken
+
+    /// The Wine generation a backend runs a prefix on. A prefix run by a
+    /// newer generation is upgraded for good.
+    static func wineGeneration(_ backend: GraphicsBackend) -> Int {
+        switch backend {
+        case .gptk: 7
+        case .crossover: 9
+        case .sikarugir: 10
+        case .off, .dxvk, .dxmt, .sikarugir11: 11
+        }
+    }
+
+    /// Whether moving from `old` to `new` upgrades the prefix to a newer Wine.
+    static func isOneWay(from old: GraphicsBackend, to new: GraphicsBackend) -> Bool {
+        wineGeneration(new) > wineGeneration(old)
+    }
+
+    /// Games the bottle has now that undoing to `point` would take away:
+    /// their files are in the prefix being replaced.
+    static func gamesLost(current: Bottle, restoring point: RestorePoint) -> [Game] {
+        let kept = Set(point.bottle.games.map(\.id))
+        return current.games.filter { !kept.contains($0.id) }
+    }
+
+    private static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    private static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+}
+
+enum RestorePointError: LocalizedError {
+    case none
+
+    var errorDescription: String? { L10n.string("restore.error.none") }
+}

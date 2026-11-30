@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The bottle page's "Engine" section: which engine versions this bottle is
-/// pinned to, and — when a newer one is installed — moving it there with a
-/// backup copy, since Wine upgrades a prefix one way. See `BottleRuntime`.
+/// pinned to, moving it to a newer one when one is installed, and undoing
+/// that (or any other one-way change) from its restore point. See
+/// `BottleRuntime` and `RestorePoint`.
 struct BottleEngineSection: View {
     let bottle: Bottle
     /// True while a game runs in this bottle: moving then would clone a live prefix.
@@ -14,6 +15,8 @@ struct BottleEngineSection: View {
     @EnvironmentObject private var gameLauncher: GameLauncher
 
     @State private var isConfirmingMove = false
+    @State private var isConfirmingUndo = false
+    @State private var isRestoring = false
     @State private var isChecking = false
     /// One line per engine from the last check, nil before the first.
     @State private var checkResults: [RuntimeIntegrity.CheckLine]?
@@ -72,6 +75,32 @@ struct BottleEngineSection: View {
                     .disabled(isBusy || bottle.status != .ready || isChecking)
             }
 
+            if let point = bottleManager.restorePoint(for: bottle.id) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(Self.restoreLine(point), systemImage: "clock.arrow.circlepath")
+                        .font(.callout)
+                    HStack {
+                        Button(L10n.string("restore.undo_button")) { isConfirmingUndo = true }
+                            .disabled(isBusy || isRestoring || bottle.status != .ready)
+                        Button(L10n.string("restore.delete_button"), role: .destructive) { deleteRestorePoint() }
+                            .disabled(isRestoring)
+                        if isRestoring { ProgressView().controlSize(.small) }
+                    }
+                    Text(L10n.string("restore.footer"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .confirmationDialog(
+                    L10n.string("restore.undo.title", bottle.name),
+                    isPresented: $isConfirmingUndo
+                ) {
+                    Button(L10n.string("restore.undo.confirm"), role: .destructive) { undo() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(Self.undoMessage(point, current: bottle))
+                }
+            }
+
             HStack {
                 Button("Check Engine Files") { check() }
                     .disabled(isChecking)
@@ -120,7 +149,7 @@ struct BottleEngineSection: View {
         } header: {
             Text("Engine")
         } footer: {
-            Text("Engine updates don't change a bottle that already works. Moving keeps a copy of the bottle as it was, because Wine upgrades a bottle one way.")
+            Text("Engine updates don't change a bottle that already works. Moving saves a restore point first, because Wine upgrades a bottle one way.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -133,15 +162,59 @@ struct BottleEngineSection: View {
             L10n.string("engine.move.title", bottle.name),
             isPresented: $isConfirmingMove
         ) {
-            Button("Move and Keep a Copy") { move() }
+            Button("Move to Newer Engine") { move() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(L10n.string("engine.move.message", backupName))
+            Text(L10n.string("engine.restore_point.message"))
         }
     }
 
-    private var backupName: String {
-        L10n.string("engine.backup_name", bottle.name)
+    /// "Restore point: before switching from Sikarugir to DXMT, 30 Nov 2026".
+    static func restoreLine(_ point: RestorePoint) -> String {
+        L10n.string("restore.row", reasonText(point.reason), point.date.formatted(date: .abbreviated, time: .shortened))
+    }
+
+    static func reasonText(_ reason: RestorePoint.Reason) -> String {
+        switch reason {
+        case .engineMove: L10n.string("restore.reason.engine_move")
+        case .backendSwitch(let from, let to): L10n.string("restore.reason.backend_switch", from.shortName, to.shortName)
+        case .dxvkInstall: L10n.string("restore.reason.dxvk_install")
+        case .undo: L10n.string("restore.reason.undo")
+        }
+    }
+
+    /// What undoing does, and which games it takes away.
+    static func undoMessage(_ point: RestorePoint, current: Bottle) -> String {
+        var text = L10n.string("restore.undo.message", point.date.formatted(date: .abbreviated, time: .shortened))
+        let lost = RestorePoints.gamesLost(current: current, restoring: point)
+        if !lost.isEmpty {
+            text += "\n\n" + L10n.string("restore.undo.lost", lost.map(\.name).joined(separator: ", "))
+        }
+        return text
+    }
+
+    private func undo() {
+        isRestoring = true
+        Task {
+            defer { isRestoring = false }
+            do {
+                try await gameLauncher.stopWine(in: bottle)
+                let restored = try bottleManager.undoToRestorePoint(bottle.id)
+                toastCenter.success(L10n.string(
+                    "restore.undone", bottle.name, restored.date.formatted(date: .abbreviated, time: .shortened)))
+            } catch {
+                toastCenter.error(error.localizedDescription)
+            }
+        }
+    }
+
+    private func deleteRestorePoint() {
+        do {
+            try bottleManager.deleteRestorePoint(bottle.id)
+            toastCenter.success(L10n.string("restore.deleted", bottle.name))
+        } catch {
+            toastCenter.error(error.localizedDescription)
+        }
     }
 
     private func test() {
@@ -209,8 +282,9 @@ struct BottleEngineSection: View {
                 return
             }
             do {
-                let backup = try bottleManager.moveToNewestEngines(bottle.id, backupName: backupName)
-                toastCenter.success(L10n.string("engine.moved", bottle.name, backup.name))
+                try await gameLauncher.stopWine(in: bottle)
+                try bottleManager.moveToNewestEngines(bottle.id)
+                toastCenter.success(L10n.string("engine.moved_restore_point", bottle.name))
             } catch {
                 toastCenter.error(error.localizedDescription)
             }

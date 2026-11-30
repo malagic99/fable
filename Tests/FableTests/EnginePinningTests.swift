@@ -260,7 +260,7 @@ import Testing
 @MainActor
 @Suite struct EngineMoveTests {
     @Test
-    func moveKeepsABackupOnTheOldPinsAndClearsTheBottlesPins() throws {
+    func moveSavesARestorePointOnTheOldPinsAndClearsTheBottlesPins() throws {
         let dir = FileManager.default.temporaryDirectory
             .appending(path: "FableTests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -268,23 +268,23 @@ import Testing
         let manager = BottleManager(bottlesDirectory: dir)
 
         let bottle = try manager.createBottle(name: "AAA")
+        try FileManager.default.createDirectory(
+            at: manager.prefixDirectory(for: bottle).appending(path: "drive_c"), withIntermediateDirectories: true)
         let pins = ["sikarugir": "WS12WineSikarugir10.0_4"]
         try manager.setRuntime(BottleRuntime(pins: pins), for: bottle.id)
 
-        let backup = try manager.moveToNewestEngines(bottle.id, backupName: "AAA (before engine update)")
-        #expect(backup.name == "AAA (before engine update)")
-        #expect(manager.bottle(with: backup.id)?.runtime?.pins == pins)
+        try manager.moveToNewestEngines(bottle.id)
+        #expect(manager.bottles.count == 1)   // no copy bottle any more
+        let point = try #require(manager.restorePoint(for: bottle.id))
+        #expect(point.reason == .engineMove)
+        #expect(point.bottle.runtime?.pins == pins)
         #expect(manager.bottle(with: bottle.id)?.runtime?.pins.isEmpty == true)
         #expect(manager.bottle(with: bottle.id)?.runtime?.policy == .pinned)
 
-        // A second move picks a free backup name rather than failing.
-        try manager.setRuntime(BottleRuntime(pins: pins), for: bottle.id)
-        let second = try manager.moveToNewestEngines(bottle.id, backupName: "AAA (before engine update)")
-        #expect(second.name == "AAA (before engine update) 2")
-
-        // And the pins survive a reload from disk.
-        let reloaded = BottleManager(bottlesDirectory: dir)
-        #expect(reloaded.bottle(with: backup.id)?.runtime?.pins == pins)
+        // Undo puts the pins back, and survives a reload from disk.
+        try manager.undoToRestorePoint(bottle.id)
+        #expect(manager.bottle(with: bottle.id)?.runtime?.pins == pins)
+        #expect(BottleManager(bottlesDirectory: dir).bottle(with: bottle.id)?.runtime?.pins == pins)
     }
 }
 

@@ -613,19 +613,58 @@ final class BottleManager: ObservableObject {
         try save(bottles[index])
     }
 
-    /// Moves a pinned bottle onto the newest installed engines, keeping a
-    /// copy of it as it was: Wine upgrades a prefix one way the first time a
-    /// newer build runs it, so the copy is the only way back. Clears the pins;
-    /// the next launch stamps whatever it runs on. Returns the backup bottle.
-    /// Callers must ensure no games are running in the bottle.
-    @discardableResult
-    func moveToNewestEngines(_ id: Bottle.ID, backupName: String) throws -> Bottle {
+    /// Moves a pinned bottle onto the newest installed engines, taking a
+    /// restore point first: Wine upgrades a prefix one way the first time a
+    /// newer build runs it, so the restore point is the only way back. Clears
+    /// the pins; the next launch stamps whatever it runs on. Callers stop the
+    /// bottle's Wine first (``GameLauncher/stopWine(in:)``).
+    func moveToNewestEngines(_ id: Bottle.ID) throws {
         guard let source = bottle(with: id) else { throw BottleError.notFound }
-        let backup = try cloneBottle(id, newName: dedupedName(backupName))
+        try takeRestorePoint(id, reason: .engineMove)
         var runtime = source.runtime ?? BottleRuntime()
         runtime.pins = [:]
         try setRuntime(runtime, for: id)
-        return backup
+    }
+
+    // MARK: Restore points
+
+    func restorePoint(for id: Bottle.ID) -> RestorePoint? {
+        guard let bottle = bottle(with: id) else { return nil }
+        return RestorePoints.load(bottleDirectory: directory(for: bottle))
+    }
+
+    /// Saves the bottle as it is now, replacing its previous restore point.
+    /// Callers stop the bottle's Wine first.
+    func takeRestorePoint(_ id: Bottle.ID, reason: RestorePoint.Reason, at date: Date = .now) throws {
+        guard let bottle = bottle(with: id) else { throw BottleError.notFound }
+        try RestorePoints.save(
+            RestorePoint(date: date, reason: reason, bottle: bottle),
+            prefix: prefixDirectory(for: bottle), bottleDirectory: directory(for: bottle))
+    }
+
+    /// Puts the bottle back as its restore point has it — prefix and
+    /// settings — and keeps the state it replaces as the new restore point.
+    /// The bottle keeps its id and name. Callers stop the bottle's Wine
+    /// first. Returns the point that was restored.
+    @discardableResult
+    func undoToRestorePoint(_ id: Bottle.ID, at date: Date = .now) throws -> RestorePoint {
+        guard let index = bottles.firstIndex(where: { $0.id == id }) else { throw BottleError.notFound }
+        let current = bottles[index]
+        let restored = try RestorePoints.swap(
+            prefix: prefixDirectory(for: current), bottleDirectory: directory(for: current),
+            current: RestorePoint(date: date, reason: .undo, bottle: current))
+        var bottle = restored.bottle
+        bottle.id = current.id
+        bottle.name = current.name
+        bottle.status = .ready
+        bottles[index] = bottle
+        try save(bottle)
+        return restored
+    }
+
+    func deleteRestorePoint(_ id: Bottle.ID) throws {
+        guard let bottle = bottle(with: id) else { throw BottleError.notFound }
+        try RestorePoints.delete(bottleDirectory: directory(for: bottle))
     }
 
     func setStatus(_ status: BottleStatus, for id: Bottle.ID) throws {
