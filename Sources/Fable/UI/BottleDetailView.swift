@@ -729,6 +729,18 @@ struct BottleDetailView: View {
                 // Backend setup (DXMT enable, DXVK winetricks) runs the
                 // DEFAULT wine — one runtime per prefix at a time.
                 try await gameLauncher.prepareExclusivePrefix(for: bottle, runtime: .off)
+                // A switch that moves the bottle to a newer Wine, or installs
+                // DXVK into it, can't be reversed: save a restore point first.
+                let installsDXVK = backend == .dxvk
+                    && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager)
+                let oneWay = RestorePoints.isOneWay(from: bottle.graphicsBackend, to: backend)
+                if oneWay || installsDXVK {
+                    try await gameLauncher.stopWine(in: bottle)
+                    try bottleManager.takeRestorePoint(
+                        bottle.id,
+                        reason: oneWay ? .backendSwitch(from: bottle.graphicsBackend, to: backend) : .dxvkInstall)
+                    toastCenter.success(L10n.string("restore.saved", bottle.name))
+                }
                 switch backend {
                 case .dxmt:
                     try await dxmtManager.ensureInstalled()

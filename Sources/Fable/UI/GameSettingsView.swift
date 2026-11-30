@@ -320,7 +320,28 @@ struct GameSettingsView: View {
         }
     }
 
+    /// Saves, after a restore point when the new backend moves the bottle
+    /// to a newer Wine for good. Never under a running game: then the
+    /// restore point is skipped and the bottle is upgraded at its next launch
+    /// as before.
     private func save() {
+        let before = game.graphicsBackend ?? bottle.graphicsBackend
+        let after = backendOverride ?? bottle.graphicsBackend
+        let busy = bottle.games.contains { gameLauncher.isRunning($0.id) }
+        guard RestorePoints.isOneWay(from: before, to: after), !busy else { return apply() }
+        Task {
+            do {
+                try await gameLauncher.stopWine(in: bottle)
+                try bottleManager.takeRestorePoint(bottle.id, reason: .backendSwitch(from: before, to: after))
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+            apply()
+        }
+    }
+
+    private func apply() {
         var updated = game
         updated.name = name.trimmingCharacters(in: .whitespaces)
         updated.arguments = arguments

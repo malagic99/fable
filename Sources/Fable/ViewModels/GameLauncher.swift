@@ -973,6 +973,17 @@ final class GameLauncher: ObservableObject {
         )
     }
 
+    /// Stops every Wine process in the bottle's prefix, so its files — the
+    /// registry above all, which the wineserver writes on exit — are complete
+    /// on disk. Throws `PrefixRuntimeGate.BottleBusyError` while a game or
+    /// Steam runs there: a restore point is never taken or applied under a
+    /// running game.
+    func stopWine(in bottle: Bottle) async throws {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        try await prepareExclusivePrefix(for: bottle, runtime: .off)
+        try? await deps.wineManager.forceKillPrefix(deps.bottleManager.prefixDirectory(for: bottle))
+    }
+
     /// The wineserver of every installed version of each Fable-managed engine.
     private func installedWineservers() -> [URL] {
         guard let deps else { return [] }
