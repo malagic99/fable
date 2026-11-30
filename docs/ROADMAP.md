@@ -1,6 +1,6 @@
 # Fable — Roadmap
 
-> **Status: living document, last updated 2026-11-12 (v1.2.0).**
+> **Status: living document, last updated 2026-11-30 (v1.3.14).**
 > A themed plan, not a burndown. Real-game debugging *will* interrupt it —
 > that's fine, it has found every important bug so far.
 > Earlier versions of this page (the three "rocks" up to 1.0) are in git.
@@ -19,11 +19,12 @@ Runtime Integrity & Compatibility Lab (FRICL), one slice per release.
 *This goal was inferred from the launch and FRICL conversations of November
 2026, not written by the owner. Correct it here if it's wrong.*
 
-## Where we are (v1.2.0, 620 tests, CI green on every PR)
+## Where we are (v1.3.14, 741 tests, CI required on main)
 
 - **Seven backends.** Flagship Sikarugir (Wine 10 + matched D3DMetal): Steam's
   client renders, AAA D3D12 plays. Sikarugir 11 (Wine 11) for newer Denuvo
-  games, recipe-only until more games are confirmed. A dedicated installer
+  games, recipe-only until more games are confirmed. DXMT (DirectX 10/11 over
+  Metal) on its own copy of the Sikarugir 11 engine. A dedicated installer
   engine for 32-bit installers. Why: [ARCHITECTURE.md](ARCHITECTURE.md). Fix
   map: [wine-quirks.md](wine-quirks.md).
 - **Setup needs no Terminal.** Engines are checksum-pinned downloads, Rosetta
@@ -31,10 +32,15 @@ Runtime Integrity & Compatibility Lab (FRICL), one slice per release.
   app. Not yet proven on a Mac that never had Homebrew or Rosetta.
 - **Runtime identity.** Each bottle records and keeps its engine version
   (`BottleRuntime`), with a backed-up, explicit move to a newer one.
+- **Runtime proof (v1.3).** Every engine has a file record checked on demand
+  and before a move. The engine test climbs six rungs in a throwaway bottle,
+  up to showing a frame in a window, and runs on the newer engine before a
+  move. The engine benchmark times a fixed D3D12 scene.
 - **Evidence-based labels.** Verified only on the backend a recipe was tested
   on; play time counts per engine; the reason is shown beside the label.
 - **Provenance.** Each build records its source commit; each release ships
-  its checksum and build record.
+  its checksum and build record. Fable's own DXMT build ships with its
+  source.
 - **Native Steam bridge** (experimental, since v1.0.3): Windows games in a
   Sikarugir bottle talking to the Mac Steam client. Built on the user's Mac,
   which still needs Homebrew. Plan: [NATIVE-STEAM-BRIDGE.md](NATIVE-STEAM-BRIDGE.md).
@@ -54,8 +60,8 @@ One slice per release. Each one must leave working bottles alone.
 | Release | Slice | State |
 |---|---|---|
 | **v1.2** | Runtime identity and pinning; no-Terminal setup; evidence-based labels; provenance | **Shipped 2026-11-12** |
-| **v1.3** | Integrity manifests; the first canaries (D3D12 through D3DMetal first) | **Next** |
-| **v1.4** | Undo and recovery for bottle and engine changes | Planned |
+| **v1.3** | Integrity manifests; the first canaries (D3D12 through D3DMetal first) | **Shipped 2026-11-12 → 11-30** (v1.3.0–v1.3.14) |
+| **v1.4** | Say how sure; undo for engine and backend changes | **Next** |
 | **Later** | Community recipes as real-game evidence; Lab screen; command-line tool | When run history justifies them |
 
 ### v1.3 — prove the runtime
@@ -111,6 +117,40 @@ same". Results compare only engines of the same backend, on the same Mac,
 on the same scene. Run on the real GPTK engine, the canary and benchmark
 both failed at "d3d12.dll did not load" — the known mismatch between its
 Wine 7.7 and a newer renderer, found without being told.
+
+### v1.3 in the end (2026-11-30)
+
+- Shipped: file records, the engine test (now six rungs, the last one a
+  frame shown in a window), the engine benchmark, the engine test run before
+  "Move to Newer Engine", and DXMT that really runs (v1.3.11–v1.3.14).
+- Not done, carried into v1.4: the label level between "untested" and
+  "played"; engine tests for DXVK, CrossOver and the installer engine's
+  32-bit case.
+- **The DXMT lesson.** v1.3.11 and v1.3.12 shipped a DXMT that loaded and
+  passed every check, then stopped every game at its first frame. The test
+  stopped at device creation and never reached frame present, the rung where
+  DXMT failed. Rule from it: a renderer change isn't verified until the
+  present rung passes and a real game is played on it. DXMT now runs on a
+  copy of the Sikarugir 11 engine with Fable's own DXMT patch and Wine's
+  Direct3D 12 in place of D3DMetal's. Why each piece is needed is in
+  `DXMTManager`. Tested with one game so far.
+
+### v1.4 — say how sure, and make it undoable
+
+One minor release, built on branches, tried as a pre-release before it
+reaches the updater.
+
+1. **The "validated runtime" level.** A passed engine test on the engine a
+   bottle is pinned to becomes the level between "untested" and "played":
+   the runtime is proven on this Mac, the game isn't. It shows beside the
+   game's label and feeds Smart Bottle's backend pick.
+2. **A backend picker sized to this Mac.** Show the backends this Mac can
+   use, recommend one where Fable has evidence, keep the full list one click
+   away. (The two "Fill-in" items on backend selection, done together.)
+3. **Undo for engine moves and backend switches.** A bottle moved to a newer
+   engine or switched backend can go back. FRICL's first recovery slice.
+4. **The installer engine's 32-bit check,** the failure that engine exists
+   to avoid.
 
 ### Fixed in v1.2.1: engine assembly needed Apple's developer tools
 
