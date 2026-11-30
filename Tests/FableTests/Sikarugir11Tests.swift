@@ -18,14 +18,13 @@ import Testing
         #expect(PerformanceOptions.rockSolid(for: .sikarugir11).metalFXUpscaling)
     }
 
+    /// Proven on Ace Combat 8, CONTROL Resonant and (as DXMT's engine) Pure
+    /// Skill Demo: offered under "other engines", never in the main group.
     @Test
-    func pickersOfferItOnlyWhereItsAlreadyInUse() {
-        #expect(!GraphicsBackend.pickerChoices(current: .sikarugir).contains(.sikarugir11))
-        #expect(!GraphicsBackend.pickerChoices(current: nil).contains(.sikarugir11))
-        #expect(GraphicsBackend.pickerChoices(current: nil).contains(.sikarugir))
-        // A bottle the recipe already moved still shows its backend.
-        #expect(GraphicsBackend.pickerChoices(current: .sikarugir11).contains(.sikarugir11))
-        #expect(GraphicsBackend.pickerChoices(current: .sikarugir11).count == GraphicsBackend.allCases.count)
+    func pickersOfferItAmongTheOtherEngines() {
+        let groups = BackendChoices.groups(current: nil, crossOverInstalled: false)
+        #expect(groups.other.contains(.sikarugir11))
+        #expect(!groups.main.contains(.sikarugir11))
     }
 
     @Test

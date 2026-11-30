@@ -648,6 +648,19 @@ final class GameLauncher: ObservableObject {
         return versions
     }
 
+    /// What the latest engine test says about the engine `backend` would run
+    /// on under `pins` (a bottle's pins), for the backend pickers. Nil when
+    /// that engine isn't installed or was never tested.
+    func engineTest(for backend: GraphicsBackend, pins: [String: String]) -> BackendChoices.EngineTest? {
+        let key = EnginePins.$current.withValue(pins) {
+            BottleRuntime(pins: resolvedEngineVersions(for: backend)
+                .filter { !BottleRuntime.informationalComponentIDs.contains($0.key) })
+                .engineKey(for: backend)
+        }
+        guard let key else { return nil }
+        return BackendChoices.EngineTest(CanaryStore.latestCached(backend: backend, engineKey: key))
+    }
+
     /// Stamps every bottle that has no runtime record yet with the engine
     /// versions it would run on right now — its own backend and any per-game
     /// override's — so an engine update installed later doesn't move it.
