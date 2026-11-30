@@ -41,13 +41,20 @@ struct FableApp: App {
         _appState = StateObject(wrappedValue: appState)
         _bottleManager = StateObject(wrappedValue: BottleManager())
         _componentManager = StateObject(wrappedValue: componentManager)
-        _wineManager = StateObject(wrappedValue: WineManager(
+        let wineManager = WineManager(
             componentManager: componentManager,
             catalog: appState.versionCatalog
-        ))
+        )
+        let sikarugir11Manager = Sikarugir11Manager(
+            componentManager: componentManager,
+            catalog: appState.versionCatalog
+        )
+        _wineManager = StateObject(wrappedValue: wineManager)
         _dxmtManager = StateObject(wrappedValue: DXMTManager(
             componentManager: componentManager,
-            catalog: appState.versionCatalog
+            catalog: appState.versionCatalog,
+            sikarugir11: sikarugir11Manager,
+            wineManager: wineManager
         ))
         _gptkManager = StateObject(wrappedValue: GPTKManager(
             componentManager: componentManager,
@@ -57,10 +64,7 @@ struct FableApp: App {
             componentManager: componentManager,
             catalog: appState.versionCatalog
         ))
-        _sikarugir11Manager = StateObject(wrappedValue: Sikarugir11Manager(
-            componentManager: componentManager,
-            catalog: appState.versionCatalog
-        ))
+        _sikarugir11Manager = StateObject(wrappedValue: sikarugir11Manager)
         _installerEngine = StateObject(wrappedValue: InstallerEngineManager(
             componentManager: componentManager,
             catalog: appState.versionCatalog

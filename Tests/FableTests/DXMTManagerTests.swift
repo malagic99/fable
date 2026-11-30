@@ -183,4 +183,55 @@ import Testing
         let off = try JSONDecoder().decode(Bottle.self, from: Data(legacyOff.utf8))
         #expect(off.graphicsBackend == .off)
     }
+
+    /// DXMT runs on a copy of Sikarugir's Wine 11 engine with Fable's
+    /// winemetal, Wine's own Direct3D 12 and no D3DMetal NVIDIA libraries;
+    /// the Sikarugir engine itself is never changed.
+    @Test
+    func engineCopyCarriesDXMTsBridgeAndWinesDirect3D12AndLeavesSikarugirAlone() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: "DXMTEngine-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: root) }
+        func write(_ text: String, to url: URL) throws {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        let sikarugir = root.appending(path: "sikarugir11/11.0_1", directoryHint: .isDirectory)
+        let lib = sikarugir.appending(path: "wswine.bundle/lib/wine")
+        let wine = sikarugir.appending(path: "wswine.bundle/bin/wine")
+        try write("#!/bin/sh\n", to: wine)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wine.path)
+        for file in DXMTManager.engineBridgeFiles + DXMTManager.engineDirect3D12Files + DXMTManager.engineRemovedFiles {
+            try write("d3dmetal", to: lib.appending(path: file))
+        }
+        let wineLibrary = root.appending(path: "wine/11.10_1/lib/wine", directoryHint: .isDirectory)
+        for file in DXMTManager.engineDirect3D12Files { try write("vkd3d", to: wineLibrary.appending(path: file)) }
+        let package = root.appending(path: "dxmt/0.80-fable.2/v0.80-fable.2", directoryHint: .isDirectory)
+        for file in DXMTManager.engineBridgeFiles { try write("dxmt", to: package.appending(path: file)) }
+
+        #expect(DXMTManager.assembledEngine(package: package, sikarugirEngineRoot: sikarugir) == nil)
+        let copy = try DXMTManager.assembleEngine(
+            package: package, sikarugirEngineRoot: sikarugir, wineLibrary: wineLibrary)
+        #expect(DXMTManager.assembledEngine(package: package, sikarugirEngineRoot: sikarugir) == copy)
+        #expect(copy.path.hasPrefix(package.path))
+        #expect(fm.isExecutableFile(atPath: copy.appending(path: "bin/wine").path))
+        func contents(_ url: URL) throws -> String { String(decoding: try Data(contentsOf: url), as: UTF8.self) }
+        for file in DXMTManager.engineBridgeFiles {
+            #expect(try contents(copy.appending(path: "lib/wine/\(file)")) == "dxmt")
+        }
+        for file in DXMTManager.engineDirect3D12Files {
+            #expect(try contents(copy.appending(path: "lib/wine/\(file)")) == "vkd3d")
+        }
+        for file in DXMTManager.engineRemovedFiles {
+            #expect(!fm.fileExists(atPath: copy.appending(path: "lib/wine/\(file)").path))
+        }
+        // The Sikarugir engine keeps every file of its own.
+        for file in DXMTManager.engineBridgeFiles + DXMTManager.engineDirect3D12Files + DXMTManager.engineRemovedFiles {
+            #expect(try contents(lib.appending(path: file)) == "d3dmetal")
+        }
+
+        // Making it again replaces the copy and leaves no staging folders.
+        _ = try DXMTManager.assembleEngine(package: package, sikarugirEngineRoot: sikarugir, wineLibrary: wineLibrary)
+        #expect(try fm.contentsOfDirectory(atPath: package.appending(path: "engine").path) == ["sikarugir11-11.0_1"])
+    }
 }

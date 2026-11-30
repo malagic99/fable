@@ -19,14 +19,15 @@ import Testing
             case .crossover: URL(filePath: "/stub/crossover/bin/wine")
             case .sikarugir: URL(filePath: "/stub/sikarugir/wswine.bundle/bin/wine64")
             case .sikarugir11: URL(filePath: "/stub/sikarugir11/wswine.bundle/bin/wine")
-            case .off, .dxmt, .dxvk: URL(filePath: "/stub/wine/bin/wine64")
+            case .dxmt: URL(filePath: "/stub/dxmt/v0.80-fable.1/engine/sikarugir11-11.0_1/wswine.bundle/bin/wine")
+            case .off, .dxvk: URL(filePath: "/stub/wine/bin/wine64")
             }
         }
         func wineserverBinary(for backend: GraphicsBackend) -> URL? {
             switch backend {
-            case .gptk, .crossover, .sikarugir, .sikarugir11:
+            case .gptk, .crossover, .sikarugir, .sikarugir11, .dxmt:
                 URL(filePath: "/stub/\(backend.rawValue)/wineserver")
-            case .off, .dxmt, .dxvk:
+            case .off, .dxvk:
                 nil
             }
         }
@@ -290,7 +291,7 @@ import Testing
 
         let expected: [(GraphicsBackend, String, String, Bool)] = [
             (.off, "/stub/wine/bin/wine64", "wine", false),
-            (.dxmt, "/stub/wine/bin/wine64", "wine", false),
+            (.dxmt, "/stub/dxmt/v0.80-fable.1/engine/sikarugir11-11.0_1/wswine.bundle/bin/wine", "dxmt", true),
             (.dxvk, "/stub/wine/bin/wine64", "wine", false),
             (.gptk, "/stub/gptk/bin/wine64", "gptk", true),
             (.crossover, "/stub/crossover/bin/wine", "crossover", true),
@@ -491,6 +492,13 @@ import Testing
         #expect(dxmtPlan.environment["WINEDLLOVERRIDES"]?.hasSuffix("=n") == true)
         // The builtin half (winemetal) is found through the package root.
         #expect(dxmtPlan.environment["WINEDLLPATH"] == "/stub/dxmt/v0.80-fable.1")
+        // DXMT runs on its copy of Sikarugir's Wine 11 engine, with that
+        // engine's environment — not Wine 11.10, which can't show its frames.
+        #expect(dxmtPlan.wine.path.hasPrefix("/stub/dxmt/v0.80-fable.1/engine/"))
+        #expect(dxmtPlan.environment["DYLD_FALLBACK_LIBRARY_PATH"]?
+            .hasPrefix("/stub/dxmt/v0.80-fable.1/engine/sikarugir11-11.0_1/wswine.bundle/lib:") == true)
+        #expect(dxmtPlan.environment["SikarugirAppWine11"] == "1")
+        #expect(dxmtPlan.environment["WINEMSYNC"] == "1")
 
         // .off keeps the same wine but routes the DLLs back to builtin.
         var offBottle = bottle
@@ -502,9 +510,9 @@ import Testing
         #expect(offPlan.environment["WINEDLLPATH"] == nil)
     }
 
-    /// v1.3.13: DXMT can't show a frame on Fable's engines, so a DXMT bottle
-    /// launches exactly as .off does — Wine's own Direct3D, no package,
-    /// nothing on WINEDLLPATH — instead of aborting at its first swap chain.
+    /// While DXMT is held back (as in v1.3.13), a DXMT bottle launches
+    /// exactly as .off does — the default Wine and its own Direct3D, no
+    /// package, nothing on WINEDLLPATH.
     @Test
     func heldBackDXMTLaunchesOnWinesOwnDirect3D() throws {
         let (prefix, driveC) = try makePrefix()
@@ -521,8 +529,10 @@ import Testing
         #expect(held.environment["WINEDLLPATH"] == nil)
         #expect(held.environment["DXMT_CONFIG"] == nil)
         #expect(held.wine == off.wine)
-        // The shipped app holds it back until a fixed DXMT shows frames.
-        #expect(DXMTManager.isHeldBack)
+        #expect(held.runtimeKey == "wine")
+        #expect(held.releaseWineserver == nil)
+        // DXMT shows frames on its installer-engine copy (2026-11-27).
+        #expect(!DXMTManager.isHeldBack)
     }
 
     @Test
