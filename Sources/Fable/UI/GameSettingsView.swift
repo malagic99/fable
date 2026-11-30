@@ -8,6 +8,11 @@ struct GameSettingsView: View {
 
     @EnvironmentObject private var bottleManager: BottleManager
     @EnvironmentObject private var gameStats: GameStatsStore
+    @EnvironmentObject private var gameLauncher: GameLauncher
+    @EnvironmentObject private var crossOverManager: CrossOverManager
+    @EnvironmentObject private var winetricksManager: WinetricksManager
+    @EnvironmentObject private var quirkService: QuirkService
+    @EnvironmentObject private var userRecipeStore: UserRecipeStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
@@ -20,6 +25,9 @@ struct GameSettingsView: View {
     @State private var isShowingTriggers = false
     @State private var errorMessage: String?
     @State private var dietStatus = MemoryDietLocator.Status(iniURL: nil, appliedPoolMB: nil)
+    /// Fable's pick for this game, from the same scan the compatibility
+    /// banner runs; nil until the scan is done, or when there's none.
+    @State private var recommendation: BackendRecommendation?
 
     /// Whether the effective backend can drive MetalFX (a D3DMetal feature).
     private var effectiveBackend: GraphicsBackend { backendOverride ?? bottle.graphicsBackend }
@@ -58,9 +66,34 @@ struct GameSettingsView: View {
                         Text(L10n.string("game.backend.bottle_default", bottle.graphicsBackend.displayName))
                             .tag(BackendChoice.inherit)
                         Divider()
-                        ForEach(GraphicsBackend.pickerChoices(current: backendOverride)) { backend in
-                            Text(backend.displayName)
-                                .tag(BackendChoice.override(backend))
+                        let groups = BackendChoices.groups(
+                            current: backendOverride, crossOverInstalled: crossOverManager.isInstalled)
+                        ForEach(groups.main) { backend in
+                            Text(backendLabel(backend)).tag(BackendChoice.override(backend))
+                        }
+                        Section(L10n.string("backend.group.other")) {
+                            ForEach(groups.other) { backend in
+                                Text(backendLabel(backend)).tag(BackendChoice.override(backend))
+                            }
+                        }
+                    }
+                    if let recommendation {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(recommendation.text)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if effectiveBackend == recommendation.backend {
+                                Label(L10n.string("backend.recommended.in_use"), systemImage: "checkmark")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Button(L10n.string("backend.recommended.use")) {
+                                    // The bottle's own backend means "inherit", not an override.
+                                    backendOverride = recommendation.backend == bottle.graphicsBackend
+                                        ? nil : recommendation.backend
+                                }
+                            }
                         }
                     }
                 } footer: {
@@ -206,12 +239,38 @@ struct GameSettingsView: View {
                 executablePath: game.executablePath
             )
         }
+        .task(id: game.id) { await loadRecommendation() }
         .sheet(isPresented: $isShowingTriggers) {
             TriggerProfileSheet(title: "DualSense Triggers — \(game.name)",
                                 profile: triggerOverride ?? bottle.triggerProfile) { profile in
                 triggerOverride = profile
             }
         }
+    }
+
+    /// A picker line with what applies on this Mac: the engine test result
+    /// for the engine the bottle would run, and DXVK's one-time install.
+    private func backendLabel(_ backend: GraphicsBackend) -> String {
+        BackendChoices.label(
+            backend,
+            engineTest: gameLauncher.engineTest(for: backend, pins: bottle.enginePins),
+            needsInstall: backend == .dxvk && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager))
+    }
+
+    /// The same inputs the compatibility banner uses — the game's known
+    /// quirks, its folder's markers, a recipe — without the online lookup.
+    private func loadRecommendation() async {
+        let installDir = bottleManager.driveCDirectory(for: bottle)
+            .appending(path: (game.executablePath as NSString).deletingLastPathComponent)
+        let crossOverAvailable = crossOverManager.isInstalled
+        let scanned = await Task.detached(priority: .utility) {
+            CompatibilityScanner.scan(gameDirectory: installDir)
+        }.value
+        recommendation = BackendRecommendation.make(
+            recipe: userRecipeStore.recipe(forExecutablePath: game.executablePath)
+                ?? GameRecipeCatalog.recipe(forExecutablePath: game.executablePath),
+            findings: quirkService.findings(forGameNamed: game.name) + scanned,
+            crossOverAvailable: crossOverAvailable)
     }
 
     private var backendFooter: String {
@@ -222,7 +281,7 @@ struct GameSettingsView: View {
         case .off:
             return "Wine's built-in graphics — safest for D3D9-era games."
         case .dxmt:
-            return "DXMT routing forced on. Needs DXMT enabled on the bottle (install it once from the Graphics section)."
+            return "DXMT routing forced on. It runs on Sikarugir's Wine 11 engine; Fable downloads DXMT and that engine on first launch if they're missing."
         case .gptk:
             return "Game Porting Toolkit Wine forced on. The other backends in this bottle won't run while this one is open."
         case .dxvk:

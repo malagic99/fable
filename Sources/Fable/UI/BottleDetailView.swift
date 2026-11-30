@@ -185,8 +185,15 @@ struct BottleDetailView: View {
                     get: { bottle.graphicsBackend },
                     set: { setGraphicsBackend($0, bottle: bottle) }
                 )) {
-                    ForEach(GraphicsBackend.pickerChoices(current: bottle.graphicsBackend)) { backend in
-                        Text(backend.displayName).tag(backend)
+                    let groups = BackendChoices.groups(
+                        current: bottle.graphicsBackend, crossOverInstalled: crossOverManager.isInstalled)
+                    ForEach(groups.main) { backend in
+                        Text(backendLabel(backend, bottle: bottle)).tag(backend)
+                    }
+                    Section(L10n.string("backend.group.other")) {
+                        ForEach(groups.other) { backend in
+                            Text(backendLabel(backend, bottle: bottle)).tag(backend)
+                        }
                     }
                 }
                 .disabled(bottle.status != .ready)
@@ -685,6 +692,15 @@ struct BottleDetailView: View {
     }
 
     // MARK: Graphics
+
+    /// A picker line with what applies on this Mac: the engine test result
+    /// for the engine this bottle would run, and DXVK's one-time install.
+    private func backendLabel(_ backend: GraphicsBackend, bottle: Bottle) -> String {
+        BackendChoices.label(
+            backend,
+            engineTest: gameLauncher.engineTest(for: backend, pins: bottle.enginePins),
+            needsInstall: backend == .dxvk && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager))
+    }
 
     private func graphicsFooter(for backend: GraphicsBackend) -> String {
         switch backend {

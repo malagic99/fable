@@ -119,6 +119,15 @@
 "backend.display.crossover"   = "CrossOver — uses your installed copy (paid)";
 "backend.display.sikarugir"   = "Sikarugir — DirectX 12 + Steam → Metal (free)";
 "backend.display.sikarugir11" = "Sikarugir 11 — Wine 11 + D3DMetal, for newer Denuvo games (free)";
+"backend.group.other" = "Other engines";
+"backend.note.checked" = "checked on this Mac";
+"backend.note.test_failed" = "engine test failed";
+"backend.note.needs_install" = "needs a one-time install";
+"backend.recommended.recipe" = "Recommended: %@ — a tested setup for this game uses it.";
+"backend.recommended.marker" = "Recommended: %1$@ — the game’s folder shows %2$@, which needs a modern DirectX 12 path.";
+"backend.recommended.flagship" = "Recommended: %@ — Fable’s default for most games. Nothing specific is known about this one.";
+"backend.recommended.use" = "Use It";
+"backend.recommended.in_use" = "In use";
 "backend.short.off"           = "Built-in";
 "winetricks.category.apps"        = "Apps";
 "winetricks.category.benchmarks"  = "Benchmarks";
