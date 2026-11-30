@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.3.14 — 2026-11-30
+
+**DXMT is back, and it shows frames.**
+
+- **DXMT bottles run DirectX 10/11 games on DXMT again,** now on Sikarugir's
+  Wine 11 engine instead of Fable's Wine 11.10. That engine has the window
+  functions DXMT needs to show its frames, which Wine 11.10 lacks (the reason
+  v1.3.13 held DXMT back). It also has the pointer input newer games read
+  the mouse through. Tested with Pure Skill Demo (Unity 6): the game renders,
+  and its menu takes clicks.
+- **DXMT gets its own copy of that engine.** The first time a DXMT bottle
+  plays, Fable downloads Sikarugir's Wine 11 engine (about 260 MB) if it
+  isn't already there and makes a copy for DXMT. The copy takes almost no
+  extra disk, and Sikarugir 11 bottles keep the engine unchanged. In the copy,
+  DXMT's Metal bridge replaces Apple's D3DMetal one, and Wine's own Direct3D
+  12 replaces D3DMetal's. Games that check for DirectX 12 then get a clean
+  "not available" instead of a crash, as DXMT has no DirectX 12.
+- **DXMT 0.80-fable.2.** Fable's DXMT build gains a fix of its own: it finds
+  the game's window under Wine 11's newer layout, where it used to crash.
+- **Test Engine works on DXMT bottles again,** and on Sikarugir 11 all five
+  DXMT checks pass, including showing a frame.
 ## v1.3.13 — 2026-11-26
 
 **DXMT is held back: DXMT bottles run games again.**
