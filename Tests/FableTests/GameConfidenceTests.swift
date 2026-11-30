@@ -71,6 +71,96 @@ import Testing
     }
 }
 
+/// The "engine checked" level: a passed engine test lifts an untested game,
+/// and nothing more.
+@Suite struct EngineCheckedConfidenceTests {
+    let engine = "sikarugir11=11.0_1"
+
+    private func test(
+        engine: String?, rungs: [CanaryRung.ID] = CanaryRung.ID.allCases, failing: CanaryRung.ID? = nil
+    ) -> CanaryResult {
+        CanaryResult(
+            backend: .sikarugir11, engineKey: engine, manifestID: nil,
+            date: Date(timeIntervalSince1970: 1_796_000_000), durationSeconds: 30,
+            rungs: rungs.map { CanaryRung(id: $0, status: $0 == failing ? .failed : .passed, detail: nil) },
+            fableVersion: "1.3.14")
+    }
+
+    private func assess(
+        _ engineTest: CanaryResult?, engineKey: String? = "sikarugir11=11.0_1",
+        stats: GameStatsStore.Stats? = nil, findings: [CompatibilityFinding] = []
+    ) -> GameConfidence.Assessment {
+        GameConfidence.assessment(
+            recipe: nil, backend: .sikarugir11, findings: findings, stats: stats,
+            engineKey: engineKey, engineTest: engineTest)
+    }
+
+    @Test
+    func aPassedEngineTestOnTheBottlesEngineEarnsEngineChecked() {
+        let result = assess(test(engine: engine))
+        #expect(result.confidence == .engineChecked)
+        #expect(result.evidence == .engineChecked(engine: engine, date: Date(timeIntervalSince1970: 1_796_000_000)))
+        // It is shown as its own health state, not as "played" or "untested".
+        #expect(Health.resolve(confidence: .engineChecked) == .engineChecked)
+    }
+
+    /// The DXMT lesson: a test that never showed a frame proves nothing.
+    @Test
+    func aTestFromBeforeTheWindowRungDoesNotCount() {
+        let old = test(engine: engine, rungs: CanaryRung.ID.allCases.filter { $0 != .present })
+        #expect(old.allPassed)
+        #expect(!old.provesRuntime)
+        #expect(assess(old).confidence == .unknown)
+        #expect(assess(old).evidence == .none(secondsHere: 0, secondsElsewhere: 0, crashed: false))
+    }
+
+    @Test
+    func aTestOfAnotherEngineDoesNotCount() {
+        #expect(assess(test(engine: "sikarugir11=11.0_0")).confidence == .unknown)
+        // A bottle with no engine recorded yet can't be matched to any test.
+        #expect(assess(test(engine: engine), engineKey: nil).confidence == .unknown)
+    }
+
+    @Test
+    func aFailedTestStaysUntestedAndSaysWhere() {
+        let result = assess(test(engine: engine, failing: .present))
+        #expect(result.confidence == .unknown)
+        #expect(result.evidence == .engineTestFailed(step: .present))
+    }
+
+    @Test
+    func playCrashesAndFindingsOutrankTheEngineTest() {
+        var stats = GameStatsStore.Stats()
+        stats.totalSeconds = 3600
+        #expect(assess(test(engine: engine), stats: stats).confidence == .played)
+
+        stats.totalSeconds = 120
+        stats.crashSignatures = ["sikarugir11": "int3"]
+        let crashed = assess(test(engine: engine), stats: stats)
+        #expect(crashed.confidence == .unknown)
+        #expect(crashed.evidence == .none(secondsHere: 120, secondsElsewhere: 0, crashed: true))
+
+        let blocker = CompatibilityFinding(id: "t", severity: .knownBlocker, title: "t", detail: "d", suggestion: "s")
+        #expect(assess(test(engine: engine), findings: [blocker]).confidence == .blocked)
+    }
+
+    @Test
+    func noEngineTestKeepsTheOldVerdict() {
+        #expect(assess(nil).confidence == .unknown)
+        #expect(assess(nil).evidence == .none(secondsHere: 0, secondsElsewhere: 0, crashed: false))
+    }
+
+    /// Grouped by health, it gets its own section, between played and untested.
+    @Test
+    func itSortsBetweenPlayedAndUntested() {
+        let order = GameConfidence.allCases
+        let played = order.firstIndex(of: .played)!
+        let checked = order.firstIndex(of: .engineChecked)!
+        let unknown = order.firstIndex(of: .unknown)!
+        #expect(played < checked && checked < unknown)
+    }
+}
+
 /// Interface style: persistence default + round-trip.
 @Suite struct InterfaceStyleTests {
 

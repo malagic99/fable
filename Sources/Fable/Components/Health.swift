@@ -19,6 +19,7 @@ enum Health: Equatable, CaseIterable {
     case verified
     case tweaks
     case played
+    case engineChecked
     case untested
 
     var tint: Color {
@@ -29,6 +30,7 @@ enum Health: Equatable, CaseIterable {
         // Cyan rather than blue: blue now means "native Mac game", and two
         // states sharing a hue is what made the dot ambiguous.
         case .played: .cyan
+        case .engineChecked: .teal
         case .untested: .secondary
         case .native: .blue
         }
@@ -40,6 +42,7 @@ enum Health: Equatable, CaseIterable {
         case .tweaks, .crashed: "exclamationmark"
         case .blocked: "xmark"
         case .played: "clock.arrow.circlepath"
+        case .engineChecked: "checkmark.shield"
         case .untested: "questionmark"
         case .native: "applelogo"
         }
@@ -51,6 +54,7 @@ enum Health: Equatable, CaseIterable {
         case .tweaks: "health.tweaks"
         case .blocked: "health.blocked"
         case .played: "health.played"
+        case .engineChecked: "health.engine_checked"
         case .untested: "health.untested"
         case .crashed: "health.crashed"
         case .native: "health.native"
@@ -91,6 +95,7 @@ enum Health: Equatable, CaseIterable {
         case .verified: return .verified
         case .caveat: return .tweaks
         case .played: return .played
+        case .engineChecked: return .engineChecked
         case .unknown: return .untested
         case .blocked: return .blocked      // handled above; keeps the switch total
         }

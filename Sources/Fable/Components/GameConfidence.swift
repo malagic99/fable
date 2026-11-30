@@ -17,6 +17,10 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
     /// accumulate playtime while rendering wrong (Absolute Drift's white
     /// screen taught that), so this never upgrades to verified on its own.
     case played
+    /// The engine this game runs on passed Fable's engine test on this Mac,
+    /// up to showing a frame in a window — the runtime is proven, the game
+    /// isn't. Below `played`: real play outranks a synthetic test.
+    case engineChecked
     /// No signal either way.
     case unknown
 
@@ -34,6 +38,11 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         case recipeForOtherBackend(tested: GraphicsBackend, current: GraphicsBackend)
         /// Tracked play on this Mac (on `engine`, when known), no crashes.
         case played(seconds: Double, engine: String?)
+        /// The bottle's engine (`engine`) passed every rung of the engine test,
+        /// the window rung included, on `date`.
+        case engineChecked(engine: String, date: Date)
+        /// The bottle's engine failed the engine test at `step` (a rung id).
+        case engineTestFailed(step: CanaryRung.ID)
         /// Nothing to go on. `secondsElsewhere` is play on a different engine
         /// than the one in use now — real, but not evidence for this one.
         case none(secondsHere: Double, secondsElsewhere: Double, crashed: Bool)
@@ -52,6 +61,12 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
                     return L10n.string("evidence.played_on", time, BottleRuntime.displayName(forEngineKey: engine))
                 }
                 return L10n.string("evidence.played", time)
+            case .engineChecked(let engine, let date):
+                return L10n.string(
+                    "evidence.engine_checked", BottleRuntime.displayName(forEngineKey: engine),
+                    date.formatted(date: .abbreviated, time: .omitted))
+            case .engineTestFailed(let step):
+                return L10n.string("evidence.engine_test_failed", L10n.string("canary.rung.\(step.rawValue)"))
             case .none(let here, let elsewhere, let crashed):
                 if crashed { return L10n.string("evidence.crashed") }
                 if elsewhere >= GameConfidence.playedEvidenceSeconds {
@@ -84,10 +99,12 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         let backend = game.graphicsBackend ?? bottle.graphicsBackend
         let recipe = recipes.recipe(forExecutablePath: game.executablePath)
             ?? GameRecipeCatalog.recipe(forExecutablePath: game.executablePath)
+        let engineKey = bottle.runtime?.engineKey(for: backend)
         return assessment(
             recipe: recipe, backend: backend,
             findings: quirks.findings(forGameNamed: game.name), stats: stats,
-            engineKey: bottle.runtime?.engineKey(for: backend))
+            engineKey: engineKey,
+            engineTest: engineKey.flatMap { CanaryStore.latestCached(backend: backend, engineKey: $0) })
     }
 
     /// Pure, so the rules are tested without a bottle. A blocker always wins
@@ -103,9 +120,17 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
     ///
     /// Play time only counts on the engine in use now. A bottle moved to a
     /// newer engine has not been played there.
+    ///
+    /// An engine test (`engineTest`, the latest one for this backend and
+    /// engine) lifts an otherwise untested game to `engineChecked` only when
+    /// it reached a frame shown in a window — a test that stopped at device
+    /// creation passed a DXMT that couldn't draw (v1.3.11) — and only for the
+    /// engine the bottle uses (`engineKey`). A failed test is named in the
+    /// reason. A crash on this Mac outranks both.
     static func assessment(
         recipe: GameRecipe?, backend: GraphicsBackend?, findings: [CompatibilityFinding],
-        stats: GameStatsStore.Stats? = nil, engineKey: String? = nil
+        stats: GameStatsStore.Stats? = nil, engineKey: String? = nil,
+        engineTest: CanaryResult? = nil
     ) -> Assessment {
         if let blocker = findings.first(where: { $0.severity == .knownBlocker }) {
             return Assessment(confidence: .blocked, evidence: .blocker(blocker.title))
@@ -128,6 +153,16 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         if here >= playedEvidenceSeconds, !crashed {
             return Assessment(confidence: .played, evidence: .played(seconds: here, engine: engineKey))
         }
+        if !crashed, let engineKey, let engineTest, engineTest.engineKey == engineKey {
+            if engineTest.provesRuntime {
+                return Assessment(
+                    confidence: .engineChecked,
+                    evidence: .engineChecked(engine: engineKey, date: engineTest.date))
+            }
+            if engineTest.hasFailure, let step = engineTest.firstProblem?.id {
+                return Assessment(confidence: .unknown, evidence: .engineTestFailed(step: step))
+            }
+        }
         let elsewhere = max(0, (stats?.totalSeconds ?? 0) - here)
         return Assessment(
             confidence: .unknown,
@@ -140,6 +175,7 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         case .caveat: .orange
         case .blocked: .red
         case .played: .blue
+        case .engineChecked: .teal
         case .unknown: .secondary
         }
     }
