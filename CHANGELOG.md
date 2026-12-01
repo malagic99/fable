@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.4.0 — 2026-12-01
+
+**Fable says how sure it is, and big changes can be undone.** Pre-release.
+
+- **Your whole Steam library on the wall.** Games you own but haven't
+  installed show up dimmed, with an "Owned" badge, in their own section.
+  Install with Steam hands the install to the Steam in the bottle that signed
+  in that account, and the game joins the wall once it's installed. A side
+  column filters by Installed / Owned and by platform. It's opt-in. You set it
+  up in Settings › Library › Steam Library with your own Steam Web API key.
+  The key is kept only in the macOS Keychain and is sent only to Valve, when
+  you press Fetch.
+- **Restore points.** Before a change that can't be reversed, Fable saves the
+  bottle as it was. That happens before Move to Newer Engine, before a switch
+  to a backend on a newer Wine, and before a DXVK install. The copy is an
+  APFS clone: on a 166 GB bottle it took about four seconds and 9 MB. Undo in
+  the Engine section puts it back and names the games added since that would
+  be lost. Each bottle keeps one restore point.
+- **A new label: Engine checked.** A game with no tested setup and no real
+  play yet gets it when its bottle's engine has passed Fable's engine test on
+  this Mac, up to showing a frame in a window. The reason names the engine and
+  the date, and says the game itself hasn't been played.
+- **Engine pickers sized to this Mac.** The bottle's Backend menu and a
+  game's Tune sheet group the engines: Sikarugir, DXMT and Built-in Wine
+  first, the rest under "Other engines". Each entry notes its engine test
+  result here. The Tune sheet also recommends a backend with its reason and a
+  Use It button. Nothing switches on its own.
+- **Sikarugir 11 is offered to every bottle,** no longer only through a
+  recipe. It runs Ace Combat 8, CONTROL Resonant and, as DXMT's engine,
+  Pure Skill Demo.
+
 ## v1.3.14 — 2026-11-30
 
 **DXMT is back, and it shows frames.**
