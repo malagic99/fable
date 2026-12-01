@@ -34,6 +34,7 @@ struct FableApp: App {
     @StateObject private var themeStore = ThemeStore()
     @StateObject private var nativeGamesStore = NativeGamesStore()
     @StateObject private var gameStatsStore = GameStatsStore()
+    @StateObject private var steamOwnedStore = SteamOwnedStore()
 
     init() {
         let appState = AppState()
@@ -266,6 +267,7 @@ struct FableApp: App {
                 .environmentObject(themeStore)
                 .environmentObject(nativeGamesStore)
                 .environmentObject(gameStatsStore)
+                .environmentObject(steamOwnedStore)
         }
         .windowToolbarStyle(.unified)
         .commands {

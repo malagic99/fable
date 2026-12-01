@@ -54,6 +54,12 @@ final class ArtworkStore: ObservableObject {
         await fetchIfNeeded(name: game.name, knownAppID: game.steamAppID, settings: settings)
     }
 
+    /// Cover for a game owned on Steam but not installed: its app id is known,
+    /// so this goes straight to Steam's public CDN (same switch as every cover).
+    func fetchIfNeeded(owned game: SteamOwnedGame, settings: AppSettings) async {
+        await fetchIfNeeded(name: game.name, knownAppID: game.appID, settings: settings)
+    }
+
     /// The shared pipeline core. No-op when disabled, already loaded,
     /// known-missing, or in flight. `allowNetwork: false` = disk cache only
     /// (custom covers for titles with nothing to fetch, e.g. the Steam client).

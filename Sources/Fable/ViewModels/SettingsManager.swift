@@ -104,6 +104,17 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// for a few releases as a way back.
     var legacyWine10EngineSetup: Bool = false
 
+    /// Opt-in: show the games the user owns on Steam (fetched with their own
+    /// Web API key, which lives in the Keychain — never here). Off by default.
+    var steamOwnedEnabled: Bool = false
+    /// The SteamID64 whose owned games are shown. A public identifier, not a
+    /// secret; empty until the user picks one.
+    var steamOwnedSteamID: String = ""
+    /// The wall's side filters.
+    var libraryFilter: LibraryFilter = LibraryFilter()
+    /// Whether the wall's filter column is open.
+    var libraryFiltersVisible: Bool = true
+
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -138,6 +149,10 @@ struct AppSettings: Codable, Equatable, Sendable {
             .decodeIfPresent(Bool.self, forKey: .checkForUpdatesAutomatically) ?? true
         autoAddSteamGames = try container.decodeIfPresent(Bool.self, forKey: .autoAddSteamGames) ?? true
         legacyWine10EngineSetup = try container.decodeIfPresent(Bool.self, forKey: .legacyWine10EngineSetup) ?? false
+        steamOwnedEnabled = try container.decodeIfPresent(Bool.self, forKey: .steamOwnedEnabled) ?? false
+        steamOwnedSteamID = try container.decodeIfPresent(String.self, forKey: .steamOwnedSteamID) ?? ""
+        libraryFilter = (try? container.decodeIfPresent(LibraryFilter.self, forKey: .libraryFilter)) ?? LibraryFilter()
+        libraryFiltersVisible = try container.decodeIfPresent(Bool.self, forKey: .libraryFiltersVisible) ?? true
     }
 }
 

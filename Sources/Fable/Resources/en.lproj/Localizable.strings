@@ -307,3 +307,28 @@
 /* Engine prepared at launch */
 "launch.engine_downloading" = "Downloading the %@ engine for “%@”… one time.";
 "launch.engine_failed" = "The %@ engine couldn’t be set up: %@";
+
+/* Steam owned games + wall filters */
+"keychain.error" = "Keychain error: %@";
+"steam_owned.error.invalid_key" = "That doesn’t look like a Steam Web API key (32 letters and numbers).";
+"steam_owned.error.invalid_steamid" = "Choose a Steam account first (a SteamID64: 17 digits starting 7656119).";
+"steam_owned.error.key_rejected" = "Steam refused the key. Check it on Steam’s API key page, or remove it and paste it again.";
+"steam_owned.error.rate_limited" = "Steam is limiting requests right now. Try again in a few minutes.";
+"steam_owned.error.profile_hidden" = "Steam returned no games. Set “Game details” to Public in your Steam profile’s Privacy Settings, then fetch again.";
+"steam_owned.error.server" = "Steam answered with an error (%@). Try again later.";
+"steam_owned.error.network" = "Couldn’t reach Steam: %@.";
+"steam_owned.error.malformed" = "Steam’s answer wasn’t in the expected format.";
+"steam_owned.error.no_key" = "No key in your Keychain. Add your Steam Web API key first.";
+"steam_owned.fetched_summary" = "%1$@ games on your account · fetched %2$@";
+"steam_owned.fetched_short" = "Fetched %@";
+"steam_owned.install_started" = "Steam is opening the install for “%1$@” in %2$@.";
+"steam_owned.manage" = "Manage…";
+"steam_owned.set_up" = "Set Up…";
+"wall.section.owned" = "Owned on Steam — not installed";
+"health.owned" = "Owned";
+"filter.availability.all" = "All games";
+"filter.availability.installed" = "Installed";
+"filter.availability.owned" = "Owned on Steam";
+"filter.platform.all" = "Any platform";
+"filter.platform.windows" = "Windows";
+"filter.platform.mac" = "Mac";

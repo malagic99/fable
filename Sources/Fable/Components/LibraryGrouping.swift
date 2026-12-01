@@ -25,6 +25,10 @@ struct LibrarySection: Identifiable {
     let title: String?
     var wine: [LibraryEntry] = []
     var native: [NativeGame] = []
+    /// Owned on Steam, not installed — only ever in the trailing "owned" section.
+    var owned: [SteamOwnedGame] = []
+
+    var isEmpty: Bool { wine.isEmpty && native.isEmpty && owned.isEmpty }
 }
 
 extension LibraryGrouping {
@@ -72,5 +76,97 @@ extension LibraryGrouping {
             }
             return result
         }
+    }
+}
+
+// MARK: - Side filters
+
+/// The wall's side filters: what's shown, before it's grouped.
+struct LibraryFilter: Codable, Equatable, Sendable {
+    enum Availability: String, Codable, CaseIterable, Identifiable, Sendable {
+        case all
+        /// Games that can be played now (on the wall).
+        case installed
+        /// Owned on Steam but not installed anywhere Fable knows of.
+        case owned
+
+        var id: String { rawValue }
+        var labelKey: String { "filter.availability.\(rawValue)" }
+        var symbol: String {
+            switch self {
+            case .all: "square.grid.2x2"
+            case .installed: "internaldrive"
+            case .owned: "icloud.and.arrow.down"
+            }
+        }
+    }
+
+    enum Platform: String, Codable, CaseIterable, Identifiable, Sendable {
+        case all
+        /// Windows games (bottles). Owned Steam games count as Windows: Fable
+        /// installs them through a bottle's Steam.
+        case windows
+        case mac
+
+        var id: String { rawValue }
+        var labelKey: String { "filter.platform.\(rawValue)" }
+        var symbol: String {
+            switch self {
+            case .all: "circle.grid.2x1"
+            case .windows: "wineglass"
+            case .mac: "applelogo"
+            }
+        }
+    }
+
+    var availability: Availability = .all
+    var platform: Platform = .all
+
+    init(availability: Availability = .all, platform: Platform = .all) {
+        self.availability = availability
+        self.platform = platform
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        availability = (try? container.decodeIfPresent(Availability.self, forKey: .availability)) ?? .all
+        platform = (try? container.decodeIfPresent(Platform.self, forKey: .platform)) ?? .all
+    }
+
+    var isDefault: Bool { self == LibraryFilter() }
+
+    /// What survives the filter. Pure.
+    func apply(
+        entries: [LibraryEntry], natives: [NativeGame], owned: [SteamOwnedGame]
+    ) -> (entries: [LibraryEntry], natives: [NativeGame], owned: [SteamOwnedGame]) {
+        let showInstalled = availability != .owned
+        let showOwned = availability != .installed
+        return (
+            showInstalled && platform != .mac ? entries : [],
+            showInstalled && platform != .windows ? natives : [],
+            showOwned && platform != .mac ? owned : []
+        )
+    }
+}
+
+extension LibraryGrouping {
+    /// The wall: filtered, grouped, and — when there are any — the owned,
+    /// not-installed Steam games as their own last section, so they're never
+    /// mistaken for something playable.
+    func sections(
+        filter: LibraryFilter,
+        entries: [LibraryEntry],
+        natives: [NativeGame],
+        owned: [SteamOwnedGame],
+        bottles: [Bottle],
+        confidence: (LibraryEntry) -> GameConfidence
+    ) -> [LibrarySection] {
+        let kept = filter.apply(entries: entries, natives: natives, owned: owned)
+        var result = sections(entries: kept.entries, natives: kept.natives, bottles: bottles, confidence: confidence)
+            .filter { !$0.isEmpty }
+        if !kept.owned.isEmpty {
+            result.append(LibrarySection(id: "steam-owned", title: L10n.string("wall.section.owned"), owned: kept.owned))
+        }
+        return result
     }
 }

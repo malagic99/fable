@@ -62,6 +62,12 @@ enum AppPaths {
         applicationSupport.appending(path: "Themes", directoryHint: .isDirectory)
     }
 
+    /// The owned-games list fetched from Steam (opt-in), readable by this
+    /// user only. The API key is never here — it lives in the Keychain.
+    static var steamOwned: URL {
+        applicationSupport.appending(path: "SteamOwned", directoryHint: .isDirectory)
+    }
+
     static func ensureDirectoriesExist() throws {
         for url in [applicationSupport, bottles, components, downloads, logs] {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
