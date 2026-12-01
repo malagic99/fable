@@ -19,11 +19,14 @@ struct GameWallView: View {
     @EnvironmentObject private var userRecipeStore: UserRecipeStore
     @EnvironmentObject private var artworkStore: ArtworkStore
     @EnvironmentObject private var gameStats: GameStatsStore
+    @EnvironmentObject private var steamOwned: SteamOwnedStore
+    @EnvironmentObject private var toastCenter: ToastCenter
 
     /// The wall holds both worlds; selection distinguishes them.
     private enum Selection: Hashable {
         case wine(LibraryEntry.ID)
         case native(NativeGame.ID)
+        case owned(SteamOwnedGame.ID)
     }
 
     @State private var searchText = ""
@@ -31,6 +34,10 @@ struct GameWallView: View {
     @State private var isShowingSteamImport = false
     @State private var isShowingHeroicImport = false
     @State private var isShowingSteamBridgeAdd = false
+    @State private var isShowingOwnedSetup = false
+    /// App ids installed in any Steam on this Mac (bottles + native client),
+    /// read from Steam's manifests off the main thread.
+    @State private var installedSteamAppIDs: Set<Int> = []
 
     private var entries: [LibraryEntry] {
         LibraryIndex.entries(from: bottleManager.bottles, query: searchText)
@@ -40,13 +47,34 @@ struct GameWallView: View {
         nativeGames.entries(query: searchText)
     }
 
+    private var filter: LibraryFilter { settingsManager.settings.libraryFilter }
+
+    /// Owned on Steam, not installed anywhere Fable knows of. Empty unless the
+    /// user turned the feature on.
+    private var ownedEntries: [SteamOwnedGame] {
+        let settings = settingsManager.settings
+        guard settings.steamOwnedEnabled else { return [] }
+        var installed = installedSteamAppIDs
+        installed.formUnion(nativeGames.games.compactMap(\.steamAppID))
+        installed.formUnion(bottleManager.bottles.flatMap { $0.games.compactMap(\.steamAppID) })
+        return SteamOwnedGames.notInstalled(
+            steamOwned.games(for: settings.steamOwnedSteamID), installed: installed, query: searchText)
+    }
+
+    private var selectedOwned: SteamOwnedGame? {
+        guard case .owned(let id) = selection else { return nil }
+        return ownedEntries.first { $0.id == id }
+    }
+
     private var selectedWine: LibraryEntry? {
-        if case .wine(let id) = selection, let entry = entries.first(where: { $0.id == id }) {
+        let visible = filter.apply(entries: entries, natives: [], owned: []).entries
+        if case .wine(let id) = selection, let entry = visible.first(where: { $0.id == id }) {
             return entry
         }
         // Default focus: the first wine game when nothing valid is selected.
         if case .native = selection { return nil }
-        return entries.first
+        if case .owned = selection, selectedOwned != nil { return nil }
+        return visible.first
     }
 
     private var selectedNative: NativeGame? {
@@ -67,7 +95,7 @@ struct GameWallView: View {
     /// The wall sliced by the active grouping (pure logic in LibraryGrouping).
     private var sections: [LibrarySection] {
         settingsManager.settings.libraryGrouping.sections(
-            entries: entries, natives: nativeEntries,
+            filter: filter, entries: entries, natives: nativeEntries, owned: ownedEntries,
             bottles: bottleManager.bottles, confidence: confidence
         )
     }
@@ -98,8 +126,29 @@ struct GameWallView: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            if settingsManager.settings.libraryFiltersVisible {
+                LibraryFilterColumn(
+                    filter: $settingsManager.settings.libraryFilter,
+                    installedCount: entries.count + nativeEntries.count,
+                    ownedCount: ownedEntries.count,
+                    windowsCount: entries.count + ownedEntries.count,
+                    macCount: nativeEntries.count,
+                    setUpOwned: { isShowingOwnedSetup = true }
+                )
+                .frame(width: 168)
+                .padding([.leading, .vertical], 14)
+            }
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 14) {
+                    Button {
+                        settingsManager.settings.libraryFiltersVisible.toggle()
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .foregroundStyle(settingsManager.settings.libraryFiltersVisible
+                                             ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Show or hide filters")
                     // Truncate rather than wrap: the row's other items have
                     // fixed widths, so without this the title is the thing
                     // that gives — and it gives mid-word ("Your game / s").
@@ -145,15 +194,30 @@ struct GameWallView: View {
                 }
                 .padding(.top, 16)
 
-                if entries.isEmpty && nativeEntries.isEmpty && !searchText.isEmpty {
+                if sections.isEmpty && !searchText.isEmpty {
                     ContentUnavailableView.search(text: searchText)
                         .frame(maxHeight: .infinity)
+                } else if sections.isEmpty && filter.availability == .owned {
+                    ownedEmptyState
+                        .frame(maxHeight: .infinity)
+                } else if sections.isEmpty && !filter.isDefault {
+                    ContentUnavailableView {
+                        Label("Nothing matches these filters", systemImage: "line.3.horizontal.decrease.circle")
+                    } actions: {
+                        Button("Show Everything") { settingsManager.settings.libraryFilter = LibraryFilter() }
+                    }
+                    .frame(maxHeight: .infinity)
                 } else {
                     ScrollView {
                         let coverMin = TileMetrics.coverMin(settingsManager.settings.tileScale)
                         let columns = [GridItem(.adaptive(minimum: coverMin, maximum: coverMin * 1.25), spacing: 16)]
+                        // Once per render, not per owned tile: it reads each
+                        // Steam bottle's sign-in list.
+                        let steamBottles = ownedEntries.isEmpty ? [] : bottleManager.steamBottles(
+                            preferring: settingsManager.settings.steamOwnedSteamID)
                         LazyVStack(alignment: .leading, spacing: 18) {
-                            ForEach(sections) { section in
+                            // An empty library still gets the add tile.
+                            ForEach(sections.isEmpty ? [LibrarySection(id: "all", title: nil)] : sections) { section in
                                 if let title = section.title {
                                     Text(title)
                                         .font(.headline)
@@ -180,9 +244,18 @@ struct GameWallView: View {
                                         .onTapGesture(count: 2) { launchNative(game) }
                                         .onTapGesture { selection = .native(game.id) }
                                     }
-                                    // The add tile lives in the last section so the
-                                    // grid always ends with a way in.
-                                    if section.id == sections.last?.id {
+                                    ForEach(section.owned) { game in
+                                        OwnedCoverCard(
+                                            game: game,
+                                            isSelected: selection == .owned(game.id),
+                                            steamBottles: steamBottles,
+                                            install: { installThroughSteam(game, in: $0) }
+                                        )
+                                        .onTapGesture { selection = .owned(game.id) }
+                                    }
+                                    // The add tile lives in the last installed
+                                    // section so the grid always ends with a way in.
+                                    if section.id == (sections.last { $0.id != "steam-owned" }?.id ?? "all") {
                                         AddGameTile(
                                             hasNativeSteam: SteamAppManifest.nativeSteamRoot() != nil,
                                             importSteam: { isShowingSteamImport = true },
@@ -205,7 +278,16 @@ struct GameWallView: View {
             // pushed the pane past the window's own minimum, so values like
             // "Last played" rendered as "19 ho". Hiding it outright isn't an
             // option: Tune is only reachable from this panel.
-            if let selectedNative {
+            if let selectedOwned {
+                OwnedInspector(
+                    game: selectedOwned,
+                    steamBottles: bottleManager.steamBottles(preferring: settingsManager.settings.steamOwnedSteamID),
+                    install: { installThroughSteam(selectedOwned, in: $0) }
+                )
+                .frame(minWidth: Self.inspectorMinimumWidth, idealWidth: Self.inspectorIdealWidth,
+                       maxWidth: Self.inspectorIdealWidth)
+                .padding([.trailing, .vertical], 14)
+            } else if let selectedNative {
                 NativeInspector(game: selectedNative, isRunning: nativeGames.isRunning(selectedNative))
                     .frame(minWidth: Self.inspectorMinimumWidth, idealWidth: Self.inspectorIdealWidth,
                            maxWidth: Self.inspectorIdealWidth)
@@ -225,6 +307,65 @@ struct GameWallView: View {
         }
         .sheet(isPresented: $isShowingSteamBridgeAdd) {
             SteamBridgeAddView()
+        }
+        .sheet(isPresented: $isShowingOwnedSetup) {
+            SteamOwnedSetupView()
+        }
+        // Re-read what Steam has installed whenever the bottles change (a sync
+        // adds a game, a bottle appears) — manifests only, off the main thread.
+        .task(id: installedScanKey) {
+            let roots = bottleManager.knownSteamRoots()
+            installedSteamAppIDs = await Task.detached(priority: .utility) {
+                roots.reduce(into: Set<Int>()) { $0.formUnion(SteamOwnedGames.installedAppIDs(steamRoot: $1)) }
+            }.value
+        }
+    }
+
+    /// Changes when a bottle or a game on the wall changes, or the owned list does.
+    private var installedScanKey: String {
+        let games = bottleManager.bottles.map { "\($0.id):\($0.games.count)" }.joined(separator: ",")
+        return "\(games)|\(steamOwned.lastFetched?.timeIntervalSince1970 ?? 0)|\(settingsManager.settings.steamOwnedEnabled)"
+    }
+
+    @ViewBuilder
+    private var ownedEmptyState: some View {
+        if !settingsManager.settings.steamOwnedEnabled || steamOwned.lastFetched == nil {
+            ContentUnavailableView {
+                Label("See every game you own on Steam", systemImage: "icloud.and.arrow.down")
+            } description: {
+                Text("Optional. Uses your own Steam Web API key, stored in your Keychain. Fable contacts Steam only when you ask.")
+            } actions: {
+                Button("Set Up…") { isShowingOwnedSetup = true }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else {
+            ContentUnavailableView(
+                "Everything you own is installed",
+                systemImage: "checkmark.circle",
+                description: Text("Every game on your Steam account is already on the wall.")
+            )
+        }
+    }
+
+    /// Hands `steam://install/<appid>` to the Steam in `bottle`: a running
+    /// Steam opens its install dialog, a stopped one starts and then opens it.
+    /// The game joins the wall through the usual Steam sync once installed.
+    private func installThroughSteam(_ game: SteamOwnedGame, in bottle: Bottle) {
+        let steamEntry = bottle.games.first {
+            $0.executablePath.caseInsensitiveCompare(SteamPaths.exeRelative) == .orderedSame
+        }
+        let defaultArguments = BottleTemplateCatalog.all.first(where: \.installsSteam)?
+            .gamesToRegister.first?.arguments ?? "-no-cef-sandbox"
+        let handoff = Game(
+            name: "Steam",
+            executablePath: SteamPaths.exeRelative,
+            arguments: "\(steamEntry?.arguments ?? defaultArguments) steam://install/\(game.appID)"
+        )
+        do {
+            try gameLauncher.launch(handoff, in: bottle)
+            toastCenter.success(L10n.string("steam_owned.install_started", game.name, bottle.name))
+        } catch {
+            toastCenter.error(error.localizedDescription)
         }
     }
 
@@ -666,5 +807,267 @@ private struct NativeSteamImportView: View {
         }
         .frame(width: 440, height: 420)
         .onAppear { available = nativeGames.availableNativeSteamGames() }
+    }
+}
+
+// MARK: - Owned on Steam (not installed)
+
+/// A game the user owns on Steam but hasn't installed: dimmed, marked
+/// "Owned", no Play. Double-click — or the menu — installs it through Steam.
+private struct OwnedCoverCard: View {
+    let game: SteamOwnedGame
+    let isSelected: Bool
+    let steamBottles: [Bottle]
+    let install: (Bottle) -> Void
+
+    @EnvironmentObject private var artworkStore: ArtworkStore
+    @EnvironmentObject private var settingsManager: SettingsManager
+
+    var body: some View {
+        CoverCard(
+            artwork: artworkStore.image(named: game.name),
+            name: game.name,
+            health: .owned,
+            isSelected: isSelected,
+            isRunning: false
+        ) {
+            Image(systemName: "icloud.and.arrow.down")
+                .font(.system(size: 30))
+                .foregroundStyle(.tertiary)
+        } menu: {
+            installMenu
+            Button("Open Steam Store Page") { NSWorkspace.shared.open(game.storeURL) }
+        }
+        .saturation(isSelected ? 1 : 0.25)
+        .opacity(isSelected ? 1 : 0.62)
+        .onTapGesture(count: 2) {
+            if let bottle = steamBottles.first { install(bottle) }
+        }
+        .task(id: game.id) {
+            await artworkStore.fetchIfNeeded(owned: game, settings: settingsManager.settings)
+        }
+        .help("Owned on Steam, not installed")
+    }
+
+    @ViewBuilder
+    private var installMenu: some View {
+        if steamBottles.count > 1 {
+            Menu("Install with Steam In") {
+                ForEach(steamBottles) { bottle in
+                    Button(bottle.name) { install(bottle) }
+                }
+            }
+        } else if let bottle = steamBottles.first {
+            Button("Install with Steam") { install(bottle) }
+        }
+    }
+}
+
+/// What's known about an owned game, and the way to get it on the wall.
+private struct OwnedInspector: View {
+    let game: SteamOwnedGame
+    let steamBottles: [Bottle]
+    let install: (Bottle) -> Void
+
+    @EnvironmentObject private var quirkService: QuirkService
+    @State private var target: Bottle.ID?
+
+    private var chosenBottle: Bottle? {
+        steamBottles.first { $0.id == target } ?? steamBottles.first
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(game.name)
+                    .font(.headline)
+                    .lineLimit(2)
+                Label("Owned on Steam · not installed", systemImage: "icloud.and.arrow.down")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let bottle = chosenBottle {
+                Button {
+                    install(bottle)
+                } label: {
+                    Label("Install with Steam", systemImage: "arrow.down.circle.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.large)
+                .buttonStyle(.borderedProminent)
+                if steamBottles.count > 1 {
+                    Picker("Bottle", selection: Binding(get: { chosenBottle?.id }, set: { target = $0 })) {
+                        ForEach(steamBottles) { bottle in
+                            Text(bottle.name).tag(Optional(bottle.id))
+                        }
+                    }
+                    .font(.callout)
+                }
+                Text("Steam opens its install dialog in this bottle. Once it finishes, the game joins your wall automatically if “Add Steam Games Automatically” is on.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("No bottle has Steam yet. Create a Steam Ready bottle in Bottles, sign in, then install from here.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button("Open Steam Store Page", systemImage: "safari") {
+                NSWorkspace.shared.open(game.storeURL)
+            }
+            .controlSize(.small)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 9) {
+                if let playtime = GameStatsStore.formattedPlaytime(seconds: TimeInterval(game.playtimeMinutes * 60)) {
+                    fact("Playtime on Steam") { Text(playtime) }
+                }
+                if let last = game.lastPlayed {
+                    fact("Last played") { Text(last, format: .relative(presentation: .named)) }
+                }
+            }
+            .font(.callout)
+
+            Spacer()
+        }
+        .padding(14)
+        .background(FableTheme.surface, in: RoundedRectangle(cornerRadius: FableTheme.cardRadius))
+    }
+
+    private func fact(_ label: LocalizedStringKey, @ViewBuilder value: () -> some View) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            value()
+        }
+    }
+}
+
+// MARK: - Filter column
+
+/// The wall's side filters: installed vs owned, Windows vs Mac, plus the
+/// owned-games status and its one button.
+private struct LibraryFilterColumn: View {
+    @Binding var filter: LibraryFilter
+    let installedCount: Int
+    let ownedCount: Int
+    let windowsCount: Int
+    let macCount: Int
+    let setUpOwned: () -> Void
+
+    @EnvironmentObject private var settingsManager: SettingsManager
+    @EnvironmentObject private var steamOwned: SteamOwnedStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            heading("Show")
+            ForEach(LibraryFilter.Availability.allCases) { option in
+                row(L10n.string(option.labelKey), symbol: option.symbol,
+                    count: count(for: option), isOn: filter.availability == option) {
+                    filter.availability = option
+                }
+            }
+
+            heading("Platform").padding(.top, 10)
+            ForEach(LibraryFilter.Platform.allCases) { option in
+                row(L10n.string(option.labelKey), symbol: option.symbol,
+                    count: count(for: option), isOn: filter.platform == option) {
+                    filter.platform = option
+                }
+            }
+
+            Spacer(minLength: 12)
+            ownedStatus
+        }
+        .padding(12)
+        .background(FableTheme.surface, in: RoundedRectangle(cornerRadius: FableTheme.cardRadius))
+    }
+
+    private func count(for option: LibraryFilter.Availability) -> Int? {
+        switch option {
+        case .all: installedCount + ownedCount
+        case .installed: installedCount
+        case .owned: settingsManager.settings.steamOwnedEnabled ? ownedCount : nil
+        }
+    }
+
+    private func count(for option: LibraryFilter.Platform) -> Int? {
+        switch option {
+        case .all: nil
+        case .windows: windowsCount
+        case .mac: macCount
+        }
+    }
+
+    @ViewBuilder
+    private var ownedStatus: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Steam Library", systemImage: "icloud.and.arrow.down")
+                .font(.caption.weight(.semibold))
+            if settingsManager.settings.steamOwnedEnabled, let fetched = steamOwned.lastFetched {
+                Text(L10n.string("steam_owned.fetched_short", fetched.formatted(.relative(presentation: .named))))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                if case .failed(let message) = steamOwned.phase {
+                    Text(message).font(.caption2).foregroundStyle(.orange).lineLimit(3)
+                }
+                HStack(spacing: 6) {
+                    Button {
+                        Task { await steamOwned.refresh(steamID: settingsManager.settings.steamOwnedSteamID) }
+                    } label: {
+                        if steamOwned.isFetching {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                    .help("Fetch your owned games from Steam again")
+                    .disabled(steamOwned.isFetching)
+                    Button("Manage…") { setUpOwned() }
+                }
+                .controlSize(.small)
+            } else {
+                Text("Show games you own but haven’t installed.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Set Up…") { setUpOwned() }
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    private func heading(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.tertiary)
+    }
+
+    private func row(_ title: String, symbol: String, count: Int?, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).frame(width: 16)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 4)
+                if let count {
+                    Text(count, format: .number)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.callout)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(isOn ? AnyShapeStyle(FableTheme.surfaceSelected) : AnyShapeStyle(.clear),
+                        in: RoundedRectangle(cornerRadius: FableTheme.innerRadius))
+            .contentShape(RoundedRectangle(cornerRadius: FableTheme.innerRadius))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
     }
 }

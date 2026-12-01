@@ -21,6 +21,8 @@ enum Health: Equatable, CaseIterable {
     case played
     case engineChecked
     case untested
+    /// Owned on Steam, not installed — not a verdict, a place on the wall.
+    case owned
 
     var tint: Color {
         switch self {
@@ -33,6 +35,7 @@ enum Health: Equatable, CaseIterable {
         case .engineChecked: .teal
         case .untested: .secondary
         case .native: .blue
+        case .owned: .secondary
         }
     }
 
@@ -45,6 +48,7 @@ enum Health: Equatable, CaseIterable {
         case .engineChecked: "checkmark.shield"
         case .untested: "questionmark"
         case .native: "applelogo"
+        case .owned: "icloud.and.arrow.down"
         }
     }
 
@@ -58,6 +62,7 @@ enum Health: Equatable, CaseIterable {
         case .untested: "health.untested"
         case .crashed: "health.crashed"
         case .native: "health.native"
+        case .owned: "health.owned"
         }
     }
 

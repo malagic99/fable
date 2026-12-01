@@ -220,6 +220,8 @@ private struct LibrarySettingsTab: View {
     @EnvironmentObject private var settingsManager: SettingsManager
     @EnvironmentObject private var userRecipeStore: UserRecipeStore
     @EnvironmentObject private var toastCenter: ToastCenter
+    @EnvironmentObject private var steamOwnedStore: SteamOwnedStore
+    @State private var isShowingSteamOwnedSetup = false
 
     var body: some View {
         Form {
@@ -251,6 +253,33 @@ private struct LibrarySettingsTab: View {
                 Text("When Steam finishes installing a game in a bottle, Fable adds it to your games. It reads Steam's own files on this Mac and uses the program Steam itself would start.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            Section {
+                LabeledContent("Games You Own on Steam") {
+                    HStack(spacing: 8) {
+                        if steamOwnedStore.hasKey {
+                            Label("Key in Keychain", systemImage: "lock.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Button(steamOwnedStore.hasKey ? L10n.string("steam_owned.manage") : L10n.string("steam_owned.set_up")) {
+                            isShowingSteamOwnedSetup = true
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                Toggle("Show Owned Games on the Wall", isOn: $settingsManager.settings.steamOwnedEnabled)
+                    .disabled(steamOwnedStore.lastFetched == nil)
+            } header: {
+                Text("Steam Library")
+            } footer: {
+                Text("Off by default. Uses your own Steam Web API key, kept in the macOS Keychain. Fable contacts Steam only when you press Fetch, and sends your key and SteamID to Valve and nowhere else.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .sheet(isPresented: $isShowingSteamOwnedSetup) {
+                SteamOwnedSetupView()
             }
 
             Section {
