@@ -62,3 +62,6 @@ _local/
 # of the published tree. Both are one stray `git add -A` from being committed.
 archive/
 fable-main/
+
+# Site concepts and retired site versions, kept locally only (never pushed)
+site-archive/

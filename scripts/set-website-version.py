@@ -8,11 +8,12 @@ GitHub's 60-requests-an-hour unauthenticated limit. That fallback is only
 useful if it isn't stale, so release.sh sets it as part of preparing a release
 rather than leaving it to be remembered.
 
-The page is a self-unpacking bundle: the real document is a JSON string on one
-line of index.html, and every closing tag inside it is escaped as `<\\u002F`
-so the payload can't terminate the <script> element that carries it. Both
-properties have to survive editing, so the string is decoded, changed, and
-re-encoded with that escaping restored.
+The page is either plain HTML, edited in place, or a self-unpacking bundle
+(the old site): there the real document is a JSON string on one line of
+index.html, and every closing tag inside it is escaped as `<\\u002F` so the
+payload can't terminate the <script> element that carries it. Both properties
+have to survive editing, so the string is decoded, changed, and re-encoded with
+that escaping restored.
 
 Usage: set-website-version.py 0.23.5 [path/to/index.html]
 """
@@ -32,8 +33,30 @@ VERSION_PATTERN = re.compile(r"v\d+\.\d+\.\d+")
 ESCAPED_CLOSING_TAG = "<" + chr(92) + "u002F"
 
 
+# An opening tag that carries the attribute, plus its text up to the next tag.
+# Anchored on "<tagname" so a script mentioning [data-fable-version] isn't hit.
+PLAIN_ELEMENT = re.compile(rf"<[a-zA-Z][a-zA-Z0-9]*\b[^<>]*\b{VERSION_ATTRIBUTE}\b[^<>]*>[^<]*")
+
+
+def set_version_plain(page: Path, text: str, version: str) -> int:
+    replaced = 0
+
+    def rewrite(match: re.Match) -> str:
+        nonlocal replaced
+        element, count = VERSION_PATTERN.subn(f"v{version}", match.group(0), count=1)
+        replaced += count
+        return element
+
+    text = PLAIN_ELEMENT.sub(rewrite, text)
+    if replaced == 0:
+        raise SystemExit(f"error: found {VERSION_ATTRIBUTE} but no version text to set")
+    page.write_text(text, encoding="utf-8")
+    return replaced
+
+
 def set_version(page: Path, version: str) -> int:
-    lines = page.read_text(encoding="utf-8").split("\n")
+    text = page.read_text(encoding="utf-8")
+    lines = text.split("\n")
 
     template_index = next(
         (i for i, line in enumerate(lines) if VERSION_ATTRIBUTE in line), None
@@ -43,6 +66,9 @@ def set_version(page: Path, version: str) -> int:
             f"error: no element carrying {VERSION_ATTRIBUTE} in {page} — "
             "the page changed shape; update this script with it"
         )
+
+    if not lines[template_index].lstrip().startswith('"'):
+        return set_version_plain(page, text, version)
 
     html = json.loads(lines[template_index])
 
