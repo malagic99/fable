@@ -759,3 +759,12 @@
 "A Web API key works like a password for Steam’s Web API. Don’t share it. You can revoke it at any time on Steam’s API key page." = "Una clave de la API web funciona como una contraseña para la API web de Steam. No la compartas. Puedes revocarla en cualquier momento en la página de claves de API de Steam.";
 "Steam only lists games when your profile’s “Game details” are visible. If the list comes back empty, check your Steam privacy settings." = "Steam solo muestra los juegos si los «Detalles de juegos» de tu perfil son visibles. Si la lista llega vacía, revisa tu configuración de privacidad de Steam.";
 "Getting a key requires Steam Guard Mobile Authenticator on your account. Fable isn’t affiliated with Valve. After a Fable update, macOS may ask whether Fable can use the key in your Keychain; choose Always Allow." = "Para obtener una clave necesitas el autenticador móvil de Steam Guard en tu cuenta. Fable no está afiliado a Valve. Tras una actualización de Fable, macOS puede preguntar si Fable puede usar la clave de tu Llavero; elige Permitir siempre.";
+
+/* One tile per game, bottle choice */
+"wall.bottle_count" = "%@ botellas";
+"wall.bottle_playtime" = "%@ jugado aquí";
+"Plays from" = "Se juega desde";
+"Fable remembers your pick. Each bottle keeps its own engine, settings, playtime and health." = "Fable recuerda tu elección. Cada botella conserva su propio motor, ajustes, tiempo de juego y estado.";
+"In more than one bottle. Pick which one it plays from in the panel on the right." = "Está en más de una botella. Elige desde cuál se juega en el panel de la derecha.";
+"wall.bottle_choice.chosen" = "Jugar usa esta botella";
+"wall.bottle_choice.other" = "Jugar desde esta botella";

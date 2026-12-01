@@ -114,6 +114,10 @@ struct AppSettings: Codable, Equatable, Sendable {
     var libraryFilter: LibraryFilter = LibraryFilter()
     /// Whether the wall's filter column is open.
     var libraryFiltersVisible: Bool = true
+    /// For a game installed in several bottles: the bottle the user chose to
+    /// play it from, keyed by ``LibraryTitles/identity(of:)`` (bottle id as a
+    /// string). Absent = Fable's default choice.
+    var preferredBottleByTitle: [String: String] = [:]
 
     init() {}
 
@@ -153,6 +157,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         steamOwnedSteamID = try container.decodeIfPresent(String.self, forKey: .steamOwnedSteamID) ?? ""
         libraryFilter = (try? container.decodeIfPresent(LibraryFilter.self, forKey: .libraryFilter)) ?? LibraryFilter()
         libraryFiltersVisible = try container.decodeIfPresent(Bool.self, forKey: .libraryFiltersVisible) ?? true
+        preferredBottleByTitle = (try? container.decodeIfPresent([String: String].self, forKey: .preferredBottleByTitle)) ?? [:]
     }
 }
 
