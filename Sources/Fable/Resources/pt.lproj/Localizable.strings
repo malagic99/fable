@@ -768,3 +768,10 @@
 "In more than one bottle. Pick which one it plays from in the panel on the right." = "Está em mais de uma garrafa. Escolha de qual ela joga no painel à direita.";
 "wall.bottle_choice.chosen" = "Jogar usa esta garrafa";
 "wall.bottle_choice.other" = "Jogar a partir desta garrafa";
+"bottle.error.exporting" = "Esta garrafa está sendo exportada. Espere a exportação terminar.";
+"restore.kept" = "Foi mantido o ponto de restauração de “%@” de antes da mudança para um Wine mais novo: é a única forma de voltar ao Wine anterior. Desfazer volta a esse ponto.";
+"restore.delete.title" = "Apagar o ponto de restauração de “%@”?";
+"restore.delete.confirm" = "Apagar ponto de restauração";
+"restore.delete.message" = "Deixará de poder desfazer a última alteração desta garrafa.";
+"restore.delete.message_one_way" = "Deixará de poder desfazer a última alteração desta garrafa. Ela passou para um Wine mais novo, e este ponto de restauração é a única forma de voltar ao anterior.";
+"keychain.denied" = "O macOS não deixou o Fable usar a chave nas suas Chaves. Volte a obter a lista e escolha Sempre Permitir quando o macOS perguntar. Isto acontece uma vez após cada atualização do Fable.";

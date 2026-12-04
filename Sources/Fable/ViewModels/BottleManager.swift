@@ -5,6 +5,7 @@ enum BottleError: LocalizedError, Equatable {
     case duplicateName(String)
     case notFound
     case seedFailed(String)
+    case busyExporting
 
     var errorDescription: String? {
         switch self {
@@ -16,6 +17,8 @@ enum BottleError: LocalizedError, Equatable {
             "This bottle no longer exists."
         case .seedFailed(let detail):
             "Couldn't clone the Steam install: \(detail)"
+        case .busyExporting:
+            L10n.string("bottle.error.exporting")
         }
     }
 }
@@ -26,6 +29,16 @@ enum BottleError: LocalizedError, Equatable {
 @MainActor
 final class BottleManager: ObservableObject {
     @Published private(set) var bottles: [Bottle] = []
+    /// Bottles being exported. Their prefix is read twice (checksum, then
+    /// tar), so nothing may launch, undo or delete in them meanwhile.
+    @Published private(set) var exportingBottles: Set<Bottle.ID> = []
+
+    func setExporting(_ exporting: Bool, _ id: Bottle.ID) {
+        if exporting { exportingBottles.insert(id) } else { exportingBottles.remove(id) }
+    }
+
+    /// Prefix of a folder a deleted bottle is renamed to before it's removed.
+    static let trashPrefix = ".trash-"
     /// What each bottle's Steam library looked like at its last sync, so an
     /// unchanged library costs a few file stats and nothing more.
     private var steamLibraryFingerprints: [Bottle.ID: String] = [:]
@@ -43,6 +56,12 @@ final class BottleManager: ObservableObject {
 
     func directory(for bottle: Bottle) -> URL {
         bottlesDirectory.appending(path: bottle.id.uuidString, directoryHint: .isDirectory)
+    }
+
+    /// The settings saved in every bottle's restore point: the engines Undo
+    /// would bring back, which must not be removed as unused.
+    func restorePointBottles() -> [Bottle] {
+        bottles.compactMap { RestorePoints.load(bottleDirectory: directory(for: $0))?.bottle }
     }
 
     func prefixDirectory(for bottle: Bottle) -> URL {
@@ -63,9 +82,27 @@ final class BottleManager: ObservableObject {
             .compactMap { dir -> Bottle? in
                 let metadata = dir.appending(path: Self.metadataFilename)
                 guard let data = try? Data(contentsOf: metadata) else { return nil }
-                return try? JSONDecoder().decode(Bottle.self, from: data)
+                guard let bottle = try? JSONDecoder().decode(Bottle.self, from: data) else {
+                    NSLog("Fable: skipping %@: its bottle.json can't be read", dir.lastPathComponent)
+                    return nil
+                }
+                // Every path is built from the id, so a bottle must live in
+                // the folder its id names. A Finder copy ("<id> copy") would
+                // otherwise show as a second bottle whose Delete removes the
+                // original folder (scan 2026-12-04, Medium 8).
+                guard dir.lastPathComponent == bottle.id.uuidString else {
+                    NSLog("Fable: skipping %@: it holds bottle %@, which belongs in its own folder",
+                          dir.lastPathComponent, bottle.id.uuidString)
+                    return nil
+                }
+                return bottle
             }
             .sorted { $0.createdAt < $1.createdAt }
+
+        // Finish deletes an earlier run started but didn't get to complete.
+        for dir in contentsIncludingHidden(of: bottlesDirectory) where dir.lastPathComponent.hasPrefix(Self.trashPrefix) {
+            Self.removeInBackground(dir)
+        }
 
         // A bottle still marked "provisioning" at load time was orphaned
         // by an app quit mid-setup — surface it as repairable.
@@ -111,12 +148,28 @@ final class BottleManager: ObservableObject {
         try save(bottles[index])
     }
 
+    /// Deletes a bottle. The folder is first renamed aside, which is instant
+    /// and all-or-nothing, so a failure can't leave a half-deleted bottle;
+    /// the (possibly many-GB) removal then runs off the main thread, and an
+    /// interrupted one is finished at the next launch.
     func deleteBottle(_ id: Bottle.ID) throws {
         guard let index = bottles.firstIndex(where: { $0.id == id }) else {
             throw BottleError.notFound
         }
-        try FileManager.default.removeItem(at: directory(for: bottles[index]))
+        guard !exportingBottles.contains(id) else { throw BottleError.busyExporting }
+        let trash = bottlesDirectory.appending(
+            path: Self.trashPrefix + UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: directory(for: bottles[index]), to: trash)
         bottles.remove(at: index)
+        Self.removeInBackground(trash)
+    }
+
+    private nonisolated static func removeInBackground(_ url: URL) {
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: url) }
+    }
+
+    private func contentsIncludingHidden(of dir: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
     }
 
     /// Recursive copy of an existing bottle: same prefix, same backend,
@@ -306,8 +359,9 @@ final class BottleManager: ObservableObject {
         let seen = known.union(discovered.map(\.appID))
         if !fresh.isEmpty || seen != known {
             for game in fresh {
-                bottles[index].games.append(Game(
-                    name: game.name, executablePath: game.executablePath, arguments: game.arguments))
+                var added = Game(name: game.name, executablePath: game.executablePath, arguments: game.arguments)
+                added.storeAppID = game.appID
+                bottles[index].games.append(added)
             }
             bottles[index].steamSyncedAppIDs = seen
             do {
@@ -633,13 +687,22 @@ final class BottleManager: ObservableObject {
         return RestorePoints.load(bottleDirectory: directory(for: bottle))
     }
 
-    /// Saves the bottle as it is now, replacing its previous restore point.
-    /// Callers stop the bottle's Wine first.
-    func takeRestorePoint(_ id: Bottle.ID, reason: RestorePoint.Reason, at date: Date = .now) throws {
+    /// Saves the bottle as it is now, replacing its previous restore point —
+    /// unless that one was taken before a move to a newer Wine. Wine changes
+    /// a prefix one way, so that point is the only way back to the older
+    /// Wine; replacing it with, say, a point before a DXVK install silently
+    /// lost it (scan 2026-12-04, Medium 9). Returns false when the earlier
+    /// point was kept. Callers stop the bottle's Wine first.
+    @discardableResult
+    func takeRestorePoint(_ id: Bottle.ID, reason: RestorePoint.Reason, at date: Date = .now) throws -> Bool {
         guard let bottle = bottle(with: id) else { throw BottleError.notFound }
+        if let existing = RestorePoints.load(bottleDirectory: directory(for: bottle)), existing.reason.isOneWay {
+            return false
+        }
         try RestorePoints.save(
             RestorePoint(date: date, reason: reason, bottle: bottle),
             prefix: prefixDirectory(for: bottle), bottleDirectory: directory(for: bottle))
+        return true
     }
 
     /// Puts the bottle back as its restore point has it — prefix and

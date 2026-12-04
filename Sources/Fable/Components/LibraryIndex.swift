@@ -50,14 +50,26 @@ enum LibraryTitles {
     /// it, else the executable's path inside the prefix. Never the name alone:
     /// two different games can share a name, and one game can be renamed.
     static func identity(of game: Game) -> String {
-        if let appID = game.steamAppID { return "steam:\(appID)" }
+        if let appID = game.steamAppID ?? game.storeAppID { return "steam:\(appID)" }
         let path = game.executablePath
             .replacingOccurrences(of: "\\", with: "/")
             .split(separator: "/", omittingEmptySubsequences: true)
             .joined(separator: "/")
             .lowercased()
+        // A store client is installed at the same path in every bottle, but
+        // each copy is a different account and library: never one tile
+        // (scan 2026-12-04, Medium 17).
+        if let exe = path.split(separator: "/").last, launcherExecutables.contains(String(exe)) {
+            return "launcher:\(game.id.uuidString)"
+        }
         return "exe:\(path)"
     }
+
+    /// Store clients, by executable name (lowercased).
+    static let launcherExecutables: Set<String> = [
+        "steam.exe", "epicgameslauncher.exe", "galaxyclient.exe", "eadesktop.exe",
+        "origin.exe", "upc.exe", "ubisoftconnect.exe", "battle.net.exe", "battle.net launcher.exe",
+    ]
 
     /// One title: every bottle the game is in, in wall order.
     struct Title: Equatable, Sendable {

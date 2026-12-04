@@ -79,6 +79,25 @@ import Testing
     }
 
     @Test
+    func aPointBeforeANewerWineIsNotReplaced() throws {
+        // The point before a move to a newer Wine is the only way back to
+        // the older one: a later DXVK install must not replace it
+        // (scan 2026-12-04, Medium 9).
+        let (manager, dir) = try makeManager()
+        defer { try? fm.removeItem(at: dir) }
+        let bottle = try manager.createBottle(name: "B")
+        let file = manager.prefixDirectory(for: bottle).appending(path: "drive_c/f.txt")
+        try write("wine 10", to: file)
+        #expect(try manager.takeRestorePoint(bottle.id, reason: .backendSwitch(from: .sikarugir, to: .sikarugir11)))
+        try write("wine 11", to: file)
+        #expect(try manager.takeRestorePoint(bottle.id, reason: .dxvkInstall) == false)
+
+        #expect(manager.restorePoint(for: bottle.id)?.reason == .backendSwitch(from: .sikarugir, to: .sikarugir11))
+        let saved = RestorePoints.folder(in: manager.directory(for: bottle)).appending(path: "prefix/drive_c/f.txt")
+        #expect(read(saved) == "wine 10")
+    }
+
+    @Test
     func undoNamesTheGamesItTakesAway() throws {
         let (manager, dir) = try makeManager()
         defer { try? fm.removeItem(at: dir) }

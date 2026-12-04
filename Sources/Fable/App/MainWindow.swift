@@ -168,6 +168,12 @@ struct FableApp: App {
                     gameLauncher.onGameFullyExited = { [weak bottleManager, weak toastCenter, weak wineManager, weak redistInstaller, weak gameLauncher] bottleID in
                         guard let bottleManager, let bottle = bottleManager.bottle(with: bottleID) else { return }
                         Task {
+                            // Only once the bottle is really idle: the game
+                            // that exited may be one of several, or Steam may
+                            // still be open there, and both of these steps
+                            // change files Steam owns (scan 2026-12-04,
+                            // Medium 14). The next exit tries again.
+                            guard gameLauncher?.isBottleIdle(bottle) == true else { return }
                             let committed = await bottleManager.commitStuckSteamInstalls(in: bottle)
                             if !committed.isEmpty {
                                 toastCenter?.success("Finished installing: \(committed.joined(separator: ", "))")

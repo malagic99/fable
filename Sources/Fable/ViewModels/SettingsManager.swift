@@ -123,40 +123,37 @@ struct AppSettings: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        defaultWindowsVersion = try container
-            .decodeIfPresent(WindowsVersion.self, forKey: .defaultWindowsVersion) ?? .win10
-        defaultDXMTEnabled = try container
-            .decodeIfPresent(Bool.self, forKey: .defaultDXMTEnabled) ?? false
-        defaultDXMTConfig = try container
-            .decodeIfPresent(DXMTConfig.self, forKey: .defaultDXMTConfig) ?? DXMTConfig()
-        advancedMode = try container
-            .decodeIfPresent(Bool.self, forKey: .advancedMode) ?? false
-        onlineCompatibilityLookups = try container
-            .decodeIfPresent(Bool.self, forKey: .onlineCompatibilityLookups) ?? false
-        interfaceStyle = try container
-            .decodeIfPresent(InterfaceStyle.self, forKey: .interfaceStyle) ?? .classic
+        // Each field decodes on its own: one value this version doesn't know
+        // (a newer Fable's option, say) used to fail the whole decode, load
+        // every default and overwrite config.json on the next save — the
+        // SteamGridDB key and all preferences with it (scan 2026-12-04,
+        // Medium 7). Now only that field falls back to its default.
+        defaultWindowsVersion = (try? container.decodeIfPresent(WindowsVersion.self, forKey: .defaultWindowsVersion)) ?? .win10
+        defaultDXMTEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .defaultDXMTEnabled)) ?? false
+        defaultDXMTConfig = (try? container.decodeIfPresent(DXMTConfig.self, forKey: .defaultDXMTConfig)) ?? DXMTConfig()
+        advancedMode = (try? container.decodeIfPresent(Bool.self, forKey: .advancedMode)) ?? false
+        onlineCompatibilityLookups = (try? container.decodeIfPresent(Bool.self, forKey: .onlineCompatibilityLookups)) ?? false
+        interfaceStyle = (try? container.decodeIfPresent(InterfaceStyle.self, forKey: .interfaceStyle)) ?? .classic
         tileScale = TileMetrics.clamp(
-            try container.decodeIfPresent(Double.self, forKey: .tileScale) ?? 1.0
+            (try? container.decodeIfPresent(Double.self, forKey: .tileScale)) ?? 1.0
         )
-        onlineArtwork = try container.decodeIfPresent(Bool.self, forKey: .onlineArtwork) ?? true
-        steamGridDBKey = try container.decodeIfPresent(String.self, forKey: .steamGridDBKey) ?? ""
-        appearance = try container.decodeIfPresent(AppAppearance.self, forKey: .appearance) ?? .system
-        activeThemeID = try container.decodeIfPresent(String.self, forKey: .activeThemeID) ?? FableSkin.standard.id
-        customBackgroundPath = try container.decodeIfPresent(String.self, forKey: .customBackgroundPath)
-        libraryGrouping = try container.decodeIfPresent(LibraryGrouping.self, forKey: .libraryGrouping) ?? .none
-        language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
+        onlineArtwork = (try? container.decodeIfPresent(Bool.self, forKey: .onlineArtwork)) ?? true
+        steamGridDBKey = (try? container.decodeIfPresent(String.self, forKey: .steamGridDBKey)) ?? ""
+        appearance = (try? container.decodeIfPresent(AppAppearance.self, forKey: .appearance)) ?? .system
+        activeThemeID = (try? container.decodeIfPresent(String.self, forKey: .activeThemeID)) ?? FableSkin.standard.id
+        customBackgroundPath = (try? container.decodeIfPresent(String.self, forKey: .customBackgroundPath))
+        libraryGrouping = (try? container.decodeIfPresent(LibraryGrouping.self, forKey: .libraryGrouping)) ?? .none
+        language = (try? container.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? .system
         // Absent in configs written before the pairing existed — decode to the
         // tested pairing rather than silently enabling an experiment.
-        sikarugirUsesGPTK4D3DMetal = try container
-            .decodeIfPresent(Bool.self, forKey: .sikarugirUsesGPTK4D3DMetal) ?? false
-        checkForUpdatesAutomatically = try container
-            .decodeIfPresent(Bool.self, forKey: .checkForUpdatesAutomatically) ?? true
-        autoAddSteamGames = try container.decodeIfPresent(Bool.self, forKey: .autoAddSteamGames) ?? true
-        legacyWine10EngineSetup = try container.decodeIfPresent(Bool.self, forKey: .legacyWine10EngineSetup) ?? false
-        steamOwnedEnabled = try container.decodeIfPresent(Bool.self, forKey: .steamOwnedEnabled) ?? false
-        steamOwnedSteamID = try container.decodeIfPresent(String.self, forKey: .steamOwnedSteamID) ?? ""
+        sikarugirUsesGPTK4D3DMetal = (try? container.decodeIfPresent(Bool.self, forKey: .sikarugirUsesGPTK4D3DMetal)) ?? false
+        checkForUpdatesAutomatically = (try? container.decodeIfPresent(Bool.self, forKey: .checkForUpdatesAutomatically)) ?? true
+        autoAddSteamGames = (try? container.decodeIfPresent(Bool.self, forKey: .autoAddSteamGames)) ?? true
+        legacyWine10EngineSetup = (try? container.decodeIfPresent(Bool.self, forKey: .legacyWine10EngineSetup)) ?? false
+        steamOwnedEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .steamOwnedEnabled)) ?? false
+        steamOwnedSteamID = (try? container.decodeIfPresent(String.self, forKey: .steamOwnedSteamID)) ?? ""
         libraryFilter = (try? container.decodeIfPresent(LibraryFilter.self, forKey: .libraryFilter)) ?? LibraryFilter()
-        libraryFiltersVisible = try container.decodeIfPresent(Bool.self, forKey: .libraryFiltersVisible) ?? true
+        libraryFiltersVisible = (try? container.decodeIfPresent(Bool.self, forKey: .libraryFiltersVisible)) ?? true
         preferredBottleByTitle = (try? container.decodeIfPresent([String: String].self, forKey: .preferredBottleByTitle)) ?? [:]
     }
 }
@@ -175,11 +172,19 @@ final class SettingsManager: ObservableObject {
         // Configs written before v1.3.9 are world-readable and only tighten
         // on the next save, which may never come — so tighten at launch too.
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: configURL.path)
-        if let data = try? Data(contentsOf: configURL),
-           let loaded = try? JSONDecoder().decode(AppSettings.self, from: data) {
+        let data = try? Data(contentsOf: configURL)
+        if let data, let loaded = try? JSONDecoder().decode(AppSettings.self, from: data) {
             settings = loaded
         } else {
-            // Missing or corrupted config: start fresh with defaults.
+            // Missing or unreadable config: start fresh with defaults. An
+            // unreadable one is kept aside first (private, like the config),
+            // since the first save overwrites it.
+            if data != nil {
+                let aside = configURL.appendingPathExtension("unreadable")
+                try? FileManager.default.removeItem(at: aside)
+                try? FileManager.default.copyItem(at: configURL, to: aside)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: aside.path)
+            }
             settings = AppSettings()
         }
     }

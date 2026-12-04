@@ -81,13 +81,21 @@ final class SteamOwnedStore: ObservableObject {
         persist()
     }
 
-    /// Key, cached list and SteamID — all gone.
+    /// Key, cached list and SteamID — all gone. The local list goes first
+    /// and always; a fetch still running is dropped, so it can't write the
+    /// list back. A Keychain refusal is thrown *after* that, so the caller
+    /// can say the key itself is still there (scan 2026-12-04, Medium 16).
     func forgetEverything() throws {
-        try secrets.delete(Self.keyAccount)
+        generation += 1
         snapshot = Snapshot()
         phase = .idle
         try? FileManager.default.removeItem(at: cacheURL)
+        try secrets.delete(Self.keyAccount)
     }
+
+    /// Bumped by ``forgetEverything()``; a fetch that started under an older
+    /// value throws its result away.
+    private var generation = 0
 
     // MARK: Fetch
 
@@ -114,8 +122,10 @@ final class SteamOwnedStore: ObservableObject {
         }
 
         phase = .fetching
+        let started = generation
         do {
             let games = try await fetch(key, steamID)
+            guard started == generation else { return }
             snapshot.steamID = steamID
             snapshot.fetchedAt = Date()
             snapshot.games = games
@@ -123,6 +133,7 @@ final class SteamOwnedStore: ObservableObject {
             persist()
             phase = .idle
         } catch {
+            guard started == generation else { return }
             phase = .failed(error.localizedDescription)
         }
     }

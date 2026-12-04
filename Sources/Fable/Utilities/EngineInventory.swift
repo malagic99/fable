@@ -45,10 +45,14 @@ enum EngineInventory {
     /// count whatever a bottle's policy, so switching a bottle back to pinned
     /// never finds its engine gone; last launches count because a running
     /// game may be on a version nothing pins (a bottle that follows the
-    /// newest, or a launch that fell back from a missing pin). Only the
+    /// newest, or a launch that fell back from a missing pin). Restore points
+    /// count too (`restorePoints`, the bottle settings each one saved):
+    /// Undo brings back a prefix pinned to its old engine, so deleting that
+    /// engine would leave Undo restoring a bottle that can't start. Only the
     /// pinnable engines are considered.
     static func unusedVersions(
         bottles: [Bottle],
+        restorePoints: [Bottle] = [],
         componentManager: ComponentManager,
         keep: [String: String]
     ) -> [Unused] {
@@ -56,7 +60,7 @@ enum EngineInventory {
         for id in pinnableComponentIDs {
             let versions = componentManager.installedVersions(for: id)
             guard let newest = componentManager.newestInstalledDirectory(for: id)?.lastPathComponent else { continue }
-            let inUse = Set(bottles.flatMap { bottle in
+            let inUse = Set((bottles + restorePoints).flatMap { bottle in
                 [bottle.runtime?.pins[id], bottle.runtime?.lastLaunch?.versions[id]].compactMap { $0 }
             })
             for version in versions.sorted()

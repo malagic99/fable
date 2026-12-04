@@ -255,6 +255,23 @@ import Testing
         let none = EngineInventory.unusedVersions(bottles: [], componentManager: manager, keep: [:])
         #expect(none.map(\.version) == ["11.10_1", "11.2_1", "11.9_1"])
     }
+
+    @Test
+    func unusedKeepsAnEngineARestorePointNeeds() throws {
+        // After a move to newer engines the bottle no longer pins 11.2, but
+        // its restore point does: Undo would bring back a prefix on 11.2
+        // (scan 2026-12-04, Medium 4).
+        let (manager, root) = try makeManager(["wine": ["11.2_1", "11.9_1", "11.12_1"]])
+        defer { try? fm.removeItem(at: root) }
+        var moved = Bottle(name: "Moved")
+        moved.runtime = BottleRuntime(pins: ["wine": "11.12_1"])
+        var before = moved
+        before.runtime = BottleRuntime(pins: ["wine": "11.2_1"])
+
+        let unused = EngineInventory.unusedVersions(
+            bottles: [moved], restorePoints: [before], componentManager: manager, keep: [:])
+        #expect(unused.map(\.version) == ["11.9_1"])
+    }
 }
 
 @MainActor

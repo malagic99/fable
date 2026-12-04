@@ -16,6 +16,7 @@ struct BottleEngineSection: View {
 
     @State private var isConfirmingMove = false
     @State private var isConfirmingUndo = false
+    @State private var isConfirmingDelete = false
     @State private var isRestoring = false
     @State private var isChecking = false
     /// One line per engine from the last check, nil before the first.
@@ -81,8 +82,10 @@ struct BottleEngineSection: View {
                         .font(.callout)
                     HStack {
                         Button(L10n.string("restore.undo_button")) { isConfirmingUndo = true }
-                            .disabled(isBusy || isRestoring || bottle.status != .ready)
-                        Button(L10n.string("restore.delete_button"), role: .destructive) { deleteRestorePoint() }
+                            .disabled(isBusy || isRestoring || bottle.status != .ready
+                                      || bottleManager.exportingBottles.contains(bottle.id))
+                        // The only way back after a one-way move: ask first.
+                        Button(L10n.string("restore.delete_button"), role: .destructive) { isConfirmingDelete = true }
                             .disabled(isRestoring)
                         if isRestoring { ProgressView().controlSize(.small) }
                     }
@@ -98,6 +101,15 @@ struct BottleEngineSection: View {
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text(Self.undoMessage(point, current: bottle))
+                }
+                .confirmationDialog(
+                    L10n.string("restore.delete.title", bottle.name),
+                    isPresented: $isConfirmingDelete
+                ) {
+                    Button(L10n.string("restore.delete.confirm"), role: .destructive) { deleteRestorePoint() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(L10n.string(point.reason.isOneWay ? "restore.delete.message_one_way" : "restore.delete.message"))
                 }
             }
 
@@ -406,6 +418,7 @@ struct UnusedEnginesSection: View {
     private func refresh() async {
         let found = EngineInventory.unusedVersions(
             bottles: bottleManager.bottles,
+            restorePoints: bottleManager.restorePointBottles(),
             componentManager: componentManager,
             keep: catalogVersions
         )
@@ -422,6 +435,7 @@ struct UnusedEnginesSection: View {
         // or moved since the list was drawn.
         let current = EngineInventory.unusedVersions(
             bottles: bottleManager.bottles,
+            restorePoints: bottleManager.restorePointBottles(),
             componentManager: componentManager,
             keep: catalogVersions
         )

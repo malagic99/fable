@@ -133,6 +133,10 @@ final class GameLauncher: ObservableObject {
     /// Wire the launcher's collaborators. Called once from the app root.
     func configure(_ dependencies: Dependencies) {
         deps = dependencies
+        // DXMT keeps its older versions while a game still runs on one.
+        dependencies.dxmtManager.isInUse = { [weak self] in
+            self?.runningBackend.values.contains(.dxmt) ?? false
+        }
     }
 
     /// Adapts the configured managers to the runtime-resolution seam.
@@ -927,6 +931,13 @@ final class GameLauncher: ObservableObject {
     /// installers, winecfg/regedit) MUST call this with `.off` first;
     /// `launch()` calls it with the game's effective backend. See
     /// docs/wine-quirks.md "mixed wineservers".
+    /// True when nothing runs in the bottle: no game Fable started and no
+    /// process carrying the bottle's identity (Steam above all).
+    func isBottleIdle(_ bottle: Bottle) -> Bool {
+        !bottle.games.contains { isRunning($0.id) }
+            && !PrefixRuntimeGate.hasProcesses(commands: ProcessActivity.runningCommands(), bottleID: bottle.id)
+    }
+
     func prepareExclusivePrefix(for bottle: Bottle, runtime: GraphicsBackend) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
 
@@ -1044,6 +1055,11 @@ final class GameLauncher: ObservableObject {
             throw GameLaunchError.notConfigured
         }
         guard running[game.id] == nil else { return }
+        // An export reads the prefix twice; a game writing to it in between
+        // fails the archive's checksum on the recipient's Mac.
+        guard !deps.bottleManager.exportingBottles.contains(bottle.id) else {
+            throw BottleError.busyExporting
+        }
 
         // Self-heal the standard drive mappings (esp. Z: → /) before launch, so
         // an exe anywhere outside C: resolves. Cheap + idempotent.
@@ -1105,13 +1121,14 @@ final class GameLauncher: ObservableObject {
         Task { [weak self] in
             let code = await process.waitForExit()
             // Let an alternate runtime's wineserver release the prefix
-            // before the bottle is considered free again.
+            // before the bottle is considered free again — but not forever:
+            // a launcher-style exe leaves the real game (or a hung helper)
+            // running, and an unbounded `-w` kept the game "running" with a
+            // Stop that did nothing (scan 2026-12-04, Medium 13). Whatever
+            // still runs after that is found by the process-table check.
             if let releaseWineserver {
-                _ = try? await ProcessRunner.run(
-                    releaseWineserver,
-                    arguments: ["-w"],
-                    environment: ["WINEPREFIX": prefixPath]
-                )
+                await Self.waitForPrefixRelease(
+                    wineserver: releaseWineserver, prefix: prefixPath, upTo: Self.prefixReleaseTimeout)
             }
             let backend = self?.runningBackend[game.id]
             self?.running[game.id] = nil
@@ -1140,7 +1157,52 @@ final class GameLauncher: ObservableObject {
     }
 
     func stop(_ gameID: Game.ID) {
-        running[gameID]?.terminate()
+        guard let process = running[gameID] else { return }
+        if process.isRunning {
+            process.terminate()
+        } else if let deps, let bottleID = runningBottle[gameID],
+                  let bottle = deps.bottleManager.bottle(with: bottleID) {
+            // The launched exe already exited (a launcher that started the
+            // real game); terminating it does nothing. Stop what still runs
+            // in the bottle instead.
+            let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+            Task { try? await deps.wineManager.forceKillPrefix(prefix) }
+        }
+    }
+
+    /// How long a finished game's runtime may take to release its bottle
+    /// before Fable stops waiting.
+    nonisolated static let prefixReleaseTimeout: Duration = .seconds(30)
+
+    /// Waits for `wineserver -w` (the prefix going idle) up to `limit`, then
+    /// stops waiting. Only the waiter is ended at the limit, never the
+    /// prefix: a launcher's game may still be running there. Its output goes
+    /// nowhere, so no thread blocks reading it — ProcessRunner reads on
+    /// blocking threads, and a waiter left running held two of Swift's shared
+    /// threads until the bottle went idle, which could be hours.
+    nonisolated static func waitForPrefixRelease(wineserver: URL, prefix: String, upTo limit: Duration) async {
+        let process = Process()
+        process.executableURL = wineserver
+        process.arguments = ["-w"]
+        process.environment = ProcessInfo.processInfo.environment.merging(["WINEPREFIX": prefix]) { _, new in new }
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let waiter = WaiterProcess(process)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let once = ResumeOnce(continuation)
+            process.terminationHandler = { _ in once.resume() }
+            do {
+                try process.run()
+            } catch {
+                once.resume()
+                return
+            }
+            Task.detached {
+                try? await Task.sleep(for: limit)
+                waiter.endIfRunning()
+                once.resume()
+            }
+        }
     }
 
     /// Last ~64 KB of a log — enough for the crash tail without reading a
@@ -1162,5 +1224,28 @@ extension GameLauncher {
     /// this so the rule can't drift between call sites.
     func isRunning(_ game: Game, in bottle: Bottle, activity: ActivityMonitor) -> Bool {
         isRunning(game.id) || activity.isRunning(game, in: bottle)
+    }
+}
+
+/// A `wineserver -w` waiter, shared with the timeout task.
+private final class WaiterProcess: @unchecked Sendable {
+    private let process: Process
+    init(_ process: Process) { self.process = process }
+    func endIfRunning() { if process.isRunning { process.terminate() } }
+}
+
+/// Resumes a continuation exactly once, whichever caller comes first.
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(_ continuation: CheckedContinuation<Void, Never>) { self.continuation = continuation }
+
+    func resume() {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume()
     }
 }

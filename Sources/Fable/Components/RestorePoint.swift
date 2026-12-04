@@ -20,6 +20,15 @@ struct RestorePoint: Codable, Equatable {
         case dxvkInstall
         /// The state an undo replaced.
         case undo
+
+        /// Taken before a change to a newer Wine, which can't be reversed
+        /// any other way.
+        var isOneWay: Bool {
+            switch self {
+            case .engineMove, .backendSwitch: true
+            case .dxvkInstall, .undo: false
+            }
+        }
     }
 
     var schemaVersion = currentSchemaVersion

@@ -22,6 +22,35 @@ import Testing
     }
 
     @Test
+    func anUnknownValueResetsOnlyItsOwnSetting() throws {
+        // A newer Fable's option this version doesn't know must not throw
+        // away the rest — the SteamGridDB key above all (scan 2026-12-04).
+        let url = tempConfig()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"steamGridDBKey":"secret-key","libraryGrouping":"some-future-grouping","advancedMode":true}"#.utf8)
+            .write(to: url)
+
+        let manager = SettingsManager(configURL: url)
+        #expect(manager.settings.steamGridDBKey == "secret-key")
+        #expect(manager.settings.advancedMode)
+        #expect(manager.settings.libraryGrouping == .none)
+    }
+
+    @Test
+    func anUnreadableConfigIsKeptAside() throws {
+        let url = tempConfig()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: url)
+
+        let manager = SettingsManager(configURL: url)
+        #expect(manager.settings == AppSettings())
+        let aside = url.appendingPathExtension("unreadable")
+        #expect(try String(contentsOf: aside, encoding: .utf8) == "not json")
+    }
+
+    @Test
     func theConfigIsReadableOnlyByThisUser() throws {
         let url = tempConfig()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

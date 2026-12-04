@@ -53,7 +53,14 @@ struct SteamOwnedSetupView: View {
         .onAppear(perform: loadAccounts)
         .confirmationDialog("Forget your Steam key and owned-games list?", isPresented: $isConfirmingForget) {
             Button("Forget", role: .destructive) {
-                try? ownedStore.forgetEverything()
+                do {
+                    try ownedStore.forgetEverything()
+                    keyError = nil
+                } catch {
+                    // The list and SteamID are gone; only the Keychain item
+                    // couldn't be removed. Say so instead of claiming success.
+                    keyError = error.localizedDescription
+                }
                 settingsManager.settings.steamOwnedEnabled = false
                 settingsManager.settings.steamOwnedSteamID = ""
                 if settingsManager.settings.libraryFilter.availability == .owned {
