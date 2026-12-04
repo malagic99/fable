@@ -298,8 +298,8 @@ final class GameLauncher: ObservableObject {
             ) { _, new in new }
             environment.merge(bottle.performance.gptkEnvironment()) { _, new in new }
         case .dxvk:
-            // DXVK runs on the modern wine — same binary as .off/.dxmt but
-            // with d3d11/d3d12/dxgi routed to native so DXVK's prefix DLLs
+            // DXVK runs on the modern wine (11.10) — same binary as .off
+            // (DXMT has its own engine copy), but with d3d11/d3d12/dxgi routed to native so DXVK's prefix DLLs
             // win over Wine's stubs.
             runtimeKey = "wine"
             // Memory Diet: cap the VRAM DXVK advertises to what the unified

@@ -101,7 +101,8 @@ struct Game: Codable, Identifiable, Hashable, Sendable {
 enum GraphicsBackend: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Wine's built-in wined3d (DirectX→OpenGL→Metal). For older games.
     case off
-    /// DXMT: D3D10/11 → Metal. Runs on the modern Wine (11.10).
+    /// DXMT: D3D10/11 → Metal. Runs on DXMT's own copy of Sikarugir's
+    /// Wine 11 engine (see `DXMTManager`), not on Wine 11.10.
     case dxmt
     /// Apple Game Porting Toolkit: DirectX → Metal via D3DMetal, but on
     /// the GPTK Wine (7.7 base) — can't unwind modern MSVC SEH, so it's a
