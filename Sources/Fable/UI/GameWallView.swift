@@ -535,7 +535,12 @@ private struct GameInspector: View {
     @EnvironmentObject private var quirkService: QuirkService
     @EnvironmentObject private var userRecipeStore: UserRecipeStore
     @EnvironmentObject private var gameStats: GameStatsStore
-    @State private var isShowingTune = false
+    /// The game Tune was opened for. Captured on open, so the sheet keeps
+    /// editing that game even if the inspector moves on to another entry
+    /// while it's open: the sheet loads its fields once, and saving them
+    /// onto whatever `entry` had become wrote one game's name, arguments
+    /// and environment onto another (scan 2026-12-04, High 2).
+    @State private var tuneEntry: LibraryEntry?
 
     /// The same assessment the cover badge uses, stats included — this
     /// used to leave them out, so a game could read "Played on this Mac" on
@@ -566,7 +571,7 @@ private struct GameInspector: View {
             HStack(spacing: 10) {
                 GamePlayButton(game: entry.game, bottle: entry.bottle, size: 42)
                 Button {
-                    isShowingTune = true
+                    tuneEntry = entry
                 } label: {
                     Label("Tune", systemImage: "slider.horizontal.3")
                         .frame(maxWidth: .infinity)
@@ -665,8 +670,8 @@ private struct GameInspector: View {
         }
         .padding(14)
         .background(FableTheme.surface, in: RoundedRectangle(cornerRadius: FableTheme.cardRadius))
-        .sheet(isPresented: $isShowingTune) {
-            GameSettingsView(game: entry.game, bottle: entry.bottle)
+        .sheet(item: $tuneEntry) { tuned in
+            GameSettingsView(game: tuned.game, bottle: tuned.bottle)
         }
     }
 

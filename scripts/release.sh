@@ -66,8 +66,9 @@ prepare)
     ;;
 publish)
     TITLE="${3:?title required for publish}"
-    [ "$(git rev-parse --abbrev-ref HEAD)" != "gptk4-heroic-patcher" ] || true
     [ -z "$(git status --porcelain)" ] || { echo "error: dirty tree — commit or stash first" >&2; exit 1; }
+    # Compare against the real main, not a stale local copy of it.
+    git fetch -q origin main
     [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || {
         echo "error: HEAD != origin/main — realign first (reset --hard origin/main)" >&2; exit 1
     }
@@ -88,10 +89,15 @@ publish)
         exit 1
     fi
 
-    git tag -a "v$VERSION" -m "Fable v$VERSION — $TITLE"
-    git push -q origin "v$VERSION"
+    if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+        echo "error: tag v$VERSION already exists on GitHub — pick a new version" >&2; exit 1
+    fi
 
-    pkill -f "Fable.app/Contents/MacOS/Fable" 2>/dev/null || true
+    # Nothing public happens until the app is built, zipped and checked: the
+    # tag used to be pushed first, so a failed build left a public tag with
+    # no release, and the rerun then failed at `git tag`.
+    # Only the copy built here is stopped, never one in /Applications.
+    pkill -f "$PWD/Fable.app/Contents/MacOS/Fable" 2>/dev/null || true
     sleep 1
     ./scripts/make-app.sh >/dev/null
     ZIP="Fable-$VERSION.zip"
@@ -119,8 +125,15 @@ publish)
         # Not "latest": the updater and the site keep offering the stable one.
         RELEASE_FLAGS+=(--prerelease --latest=false)
     fi
+    git tag -a "v$VERSION" -m "Fable v$VERSION — $TITLE"
+    git push -q origin "v$VERSION"
     gh release create "v$VERSION" "$ZIP" "$PROVENANCE" ${RELEASE_FLAGS[@]+"${RELEASE_FLAGS[@]}"} \
-        --title "Fable v$VERSION — $TITLE" --notes "$NOTES"
+        --title "Fable v$VERSION — $TITLE" --notes "$NOTES" || {
+        # Don't leave a tag behind that no release explains.
+        git push -q origin ":refs/tags/v$VERSION" || true
+        git tag -d "v$VERSION" >/dev/null || true
+        echo "error: creating the GitHub release failed; tag v$VERSION removed again" >&2; exit 1
+    }
     rm -f "$ZIP" "$PROVENANCE"
     open Fable.app
     echo "published v$VERSION"
