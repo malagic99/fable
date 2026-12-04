@@ -344,7 +344,7 @@ html { scroll-snap-type: y mandatory; }
       <button class="look" id="playBtn" type="button">Or look inside the bottle ↓</button>
       <details class="first"><summary>Opening it the first time</summary>
       <ol class="steps">
-        <li><span><b>Move Fable to Applications.</b>About 18 MB.</span></li>
+        <li><span><b>Move Fable to Applications.</b>About 18 MB. Fable needs macOS 14 or later; its DXMT engine needs macOS 15.</span></li>
         <li><span><b>Allow it once.</b>Fable isn't notarized yet, so macOS blocks it the first time. Paste this in Terminal and press Return, or use System Settings › Privacy &amp; Security › Open Anyway.<div class="cmd"><code id="cmd">xattr -dr com.apple.quarantine /Applications/Fable.app</code><button type="button" id="copy">Copy</button></div></span></li>
         <li><span><b>Add a game. Press Play.</b>On first use Fable installs Rosetta and downloads the engines you use, each checked against a pinned checksum.</span></li>
       </ol>
@@ -442,7 +442,7 @@ html { scroll-snap-type: y mandatory; }
   const engines = [
     ['Sikarugir', 'The flagship: Wine 10 with a matched D3DMetal. Every DirectX version, and Steam’s client.', '#2f4bff', '#f0582e', 1],
     ['Sikarugir 11', 'The same route on Wine 11, for games that newer anti-tamper stops on Wine 10.', '#2f4bff', '#f0582e', 1.15],
-    ['DXMT', 'DirectX 10 and 11 straight to Metal, on its own copy of Sikarugir’s Wine 11. Tested with one game so far.', '#6a5cff', '#ffb000', 1.35],
+    ['DXMT', 'DirectX 10 and 11 straight to Metal, on its own copy of Sikarugir’s Wine 11. Needs macOS 15. Tested with one game so far.', '#6a5cff', '#ffb000', 1.35],
     ['DXVK + vkd3d', 'An extra hop through Vulkan and MoltenVK. A dependable fallback.', '#2f4bff', '#c13cff', .8],
     ['Built-in Wine', 'Wine’s own Direct3D through OpenGL, for older and 2D games.', '#2f4bff', '#1f9d57', .65],
     ['Apple GPTK', 'D3DMetal on the legacy Wine 7.7, kept for older setups.', '#2f4bff', '#f0582e', .55],
