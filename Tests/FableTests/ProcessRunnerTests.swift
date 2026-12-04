@@ -57,4 +57,31 @@ import Testing
         #expect(result.exitCode == 0)
         #expect(result.standardOutput.count == 1_000_000)
     }
+
+    @Test
+    func longRunningChildrenDoNotHoldSharedThreads() async throws {
+        // More running children than Swift has shared threads. If reading
+        // their pipes blocked a cooperative thread (as `readToEnd()` inside
+        // a Task did), the pool would be full and the short sleep below
+        // couldn't resume until the children exit.
+        let count = ProcessInfo.processInfo.activeProcessorCount + 2
+        let start = ContinuousClock.now
+        let elapsed = await withTaskGroup(of: Duration?.self) { group in
+            for _ in 0..<count {
+                group.addTask {
+                    _ = try? await ProcessRunner.run(URL(filePath: "/bin/sh"), arguments: ["-c", "sleep 4"])
+                    return nil
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(for: .milliseconds(100))
+                return ContinuousClock.now - start
+            }
+            var timer: Duration?
+            for await value in group { if let value { timer = value } }
+            return timer
+        }
+        let timer = try #require(elapsed)
+        #expect(timer < .seconds(2), "a 100 ms sleep took \(timer)")
+    }
 }

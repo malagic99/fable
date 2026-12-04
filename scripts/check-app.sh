@@ -1,0 +1,39 @@
+#!/bin/zsh
+# Checks a Fable.app built by make-app.sh for the mistakes that have shipped
+# before: a missing executable, .lproj folders or resource bundle in the wrong
+# place (v0.23.3), or CFBundleLocalizations not naming the shipped languages.
+# Each of those still launches on the build machine, so only a check catches
+# them. CI runs it after make-app.sh; run it by hand before a release.
+# Usage: check-app.sh [path-to-Fable.app]   (default: Fable.app at the repo root)
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+APP="${1:-Fable.app}"
+LANGUAGES=(en es pt)
+failures=0
+fail() { echo "error: $*" >&2; failures=$((failures + 1)); }
+
+[[ -d "$APP" ]] || { echo "error: $APP not found — run scripts/make-app.sh first" >&2; exit 1; }
+
+[[ -x "$APP/Contents/MacOS/Fable" ]] || fail "executable Contents/MacOS/Fable is missing"
+plutil -lint -s "$APP/Contents/Info.plist" || fail "Info.plist does not parse"
+[[ -d "$APP/Contents/Resources/Fable_Fable.bundle" ]] || fail "resource bundle Fable_Fable.bundle is not in Contents/Resources"
+
+localizations=$(plutil -extract CFBundleLocalizations json -o - "$APP/Contents/Info.plist" 2>/dev/null || echo "")
+for lang in $LANGUAGES; do
+    lproj="$APP/Contents/Resources/$lang.lproj"
+    if [[ ! -f "$lproj/Localizable.strings" ]]; then
+        fail "$lang.lproj/Localizable.strings is not in Contents/Resources"
+    else
+        plutil -lint -s "$lproj/Localizable.strings" || fail "$lang.lproj/Localizable.strings does not parse"
+    fi
+    [[ "$localizations" == *"\"$lang\""* ]] || fail "CFBundleLocalizations ($localizations) does not list $lang"
+done
+
+codesign --verify --strict "$APP" || fail "code signature does not verify"
+
+if (( failures > 0 )); then
+    echo "$APP: $failures problem(s)" >&2
+    exit 1
+fi
+echo "$APP: executable, resource bundle, ${(j:, :)LANGUAGES} localizations and signature OK"
