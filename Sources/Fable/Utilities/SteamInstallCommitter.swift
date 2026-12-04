@@ -65,8 +65,12 @@ enum SteamInstallCommitter {
         guard let installdir = app.string("installdir"), SteamPaths.isSafeFolderName(installdir),
               let bytesToStage = app.int("BytesToStage"), bytesToStage > 0
         else { return nil }
-        // Already installed — nothing to do.
-        if app.int("StateFlags") == 4 { return nil }
+        // Only a fresh install is finished here. With the "fully installed"
+        // bit (4) set — 4 itself, or 6, 1030… while an update is pending —
+        // the game is already in common/, and `downloading/` may hold just
+        // the changed files of an update. Committing that would mark a
+        // partial update as done; Steam finishes its own updates.
+        if (app.int("StateFlags") ?? 0) & 4 != 0 { return nil }
         // Ready only when the extracted payload matches the staged size. Both
         // measures must agree: Steam PRE-ALLOCATES depot files sparsely during
         // download, so logical size alone can look "complete" for a paused
@@ -93,14 +97,16 @@ enum SteamInstallCommitter {
             return nil
         }
 
-        // Rebuild InstalledDepots: depot ids from the per-depot state files,
-        // manifest ids from depotcache (<depot>_<manifest>.manifest). Preserve
-        // any sizes Steam already recorded.
+        // InstalledDepots: keep every depot Steam already recorded, and add or
+        // update the ones just downloaded (depot ids from the per-depot state
+        // files, manifest ids from depotcache/<depot>_<manifest>.manifest),
+        // keeping any size Steam recorded for them.
         let existingDepots = app["InstalledDepots"]
-        var depots = VDFValue.object([])
+        var depots: VDFValue
+        if case .object = existingDepots { depots = existingDepots! } else { depots = .object([]) }
         for depot in depotIDs(forApp: appid, in: appDir.deletingLastPathComponent(), fm: fm) {
             guard let manifest = manifestID(forDepot: depot, steamRoot: steamRoot, fm: fm) else { continue }
-            let size = existingDepots?.string(depot).flatMap { _ in existingDepots?[depot]?.string("size") } ?? "0"
+            let size = existingDepots?[depot]?.string("size") ?? "0"
             depots.set(depot, object: .object([("manifest", .string(manifest)), ("size", .string(size))]))
         }
 
@@ -188,19 +194,31 @@ enum SteamInstallCommitter {
         (try? fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeSymbolicLink
     }
 
-    /// Moves every child of `src` into `dest` (created if absent), replacing
-    /// same-named children, then removes the emptied `src`.
-    private static func mergeMove(from src: URL, into dest: URL, fm: FileManager) throws {
-        if !fm.fileExists(atPath: dest.path) {
+    /// Moves `src`'s contents into `dest` file by file: folders present on
+    /// both sides are merged recursively, and only a same-named *file* (or
+    /// a symlink, never followed) is replaced. Replacing whole top-level
+    /// folders would delete every file in them the download didn't carry.
+    /// Removes the emptied `src` afterwards.
+    static func mergeMove(from src: URL, into dest: URL, fm: FileManager = .default) throws {
+        if !fm.fileExists(atPath: dest.path) && !isSymlink(dest, fm: fm) {
             try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fm.moveItem(at: src, to: dest)
             return
         }
         for child in (try? fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil)) ?? [] {
             let target = dest.appending(path: child.lastPathComponent)
-            try? fm.removeItem(at: target)
-            try fm.moveItem(at: child, to: target)
+            if isRealDirectory(child, fm: fm) && isRealDirectory(target, fm: fm) {
+                try mergeMove(from: child, into: target, fm: fm)
+            } else {
+                try? fm.removeItem(at: target)
+                try fm.moveItem(at: child, to: target)
+            }
         }
         try? fm.removeItem(at: src)
+    }
+
+    /// A directory that is not a symlink to one.
+    private static func isRealDirectory(_ url: URL, fm: FileManager) -> Bool {
+        (try? fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeDirectory
     }
 }

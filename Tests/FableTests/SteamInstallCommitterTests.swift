@@ -143,4 +143,81 @@ import Testing
         #expect(committed == ["My Game"])
         #expect(fm.fileExists(atPath: dest.appending(path: "game.bin").path))
     }
+
+    /// Rewrites one top-level value of the fake app manifest.
+    private func setManifest(_ root: URL, _ edit: (String) -> String) throws {
+        let url = root.appending(path: "steamapps/appmanifest_999.acf")
+        try edit(try String(contentsOf: url, encoding: .utf8)).write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    @Test(arguments: ["4", "6", "1030"])
+    func leavesAnInstalledGameMidUpdateAlone(stateFlags: String) throws {
+        // The "fully installed" bit is set: the game is in common/ and the
+        // download may hold only an update's changed files. Committing it
+        // would delete the unchanged ones (scan 2026-12-04, High 1).
+        let root = try makeSteam(bytesToStage: 300, extractedBytes: 300)
+        defer { try? fm.removeItem(at: root) }
+        try setManifest(root) { $0.replacingOccurrences(of: "\"StateFlags\"\t\t\"1026\"", with: "\"StateFlags\"\t\t\"\(stateFlags)\"") }
+        let game = root.appending(path: "steamapps/common/My Game", directoryHint: .isDirectory)
+        try fm.createDirectory(at: game, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: game.appending(path: "unchanged.pak"))
+
+        #expect(SteamInstallCommitter.commitStuckInstalls(steamRoot: root).isEmpty)
+        #expect(fm.fileExists(atPath: game.appending(path: "unchanged.pak").path))
+        #expect(!fm.fileExists(atPath: game.appending(path: "game.bin").path))
+        #expect(fm.fileExists(atPath: root.appending(path: "steamapps/downloading/999/game.bin").path))
+    }
+
+    @Test
+    func mergeKeepsFilesTheDownloadDidNotCarry() throws {
+        // A folder on both sides is merged, not replaced: files only in the
+        // destination survive, same-named files are overwritten.
+        let base = fm.temporaryDirectory.appending(path: "Merge-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: base) }
+        let src = base.appending(path: "src/data/levels", directoryHint: .isDirectory)
+        let dest = base.appending(path: "dest/data/levels", directoryHint: .isDirectory)
+        try fm.createDirectory(at: src, withIntermediateDirectories: true)
+        try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: src.appending(path: "changed.pak"))
+        try Data("old".utf8).write(to: dest.appending(path: "changed.pak"))
+        try Data("keep".utf8).write(to: dest.appending(path: "unchanged.pak"))
+        try Data("keep".utf8).write(to: base.appending(path: "dest/data/readme.txt"))
+
+        try SteamInstallCommitter.mergeMove(from: base.appending(path: "src"), into: base.appending(path: "dest"))
+
+        #expect(try String(contentsOf: dest.appending(path: "changed.pak"), encoding: .utf8) == "new")
+        #expect(fm.fileExists(atPath: dest.appending(path: "unchanged.pak").path))
+        #expect(fm.fileExists(atPath: base.appending(path: "dest/data/readme.txt").path))
+        #expect(!fm.fileExists(atPath: base.appending(path: "src").path))
+    }
+
+    @Test
+    func keepsDepotsSteamAlreadyRecorded() throws {
+        let root = try makeSteam(bytesToStage: 200, extractedBytes: 200, depot: "111")
+        defer { try? fm.removeItem(at: root) }
+        try setManifest(root) {
+            $0.replacingOccurrences(of: "\"InstalledDepots\"\n\t{\n\t}", with: """
+            "InstalledDepots"
+            \t{
+            \t\t"555"
+            \t\t{
+            \t\t\t"manifest"\t\t"777"
+            \t\t\t"size"\t\t"42"
+            \t\t}
+            \t\t"111"
+            \t\t{
+            \t\t\t"manifest"\t\t"1"
+            \t\t\t"size"\t\t"99"
+            \t\t}
+            \t}
+            """)
+        }
+        #expect(SteamInstallCommitter.commitStuckInstalls(steamRoot: root) == ["My Game"])
+        let acf = try String(contentsOf: root.appending(path: "steamapps/appmanifest_999.acf"), encoding: .utf8)
+        let depots = try #require(SteamKeyValues.parse(acf)).value["InstalledDepots"]
+        #expect(depots?["555"]?.string("manifest") == "777")
+        #expect(depots?["555"]?.string("size") == "42")
+        #expect(depots?["111"]?.string("manifest") == "222333")
+        #expect(depots?["111"]?.string("size") == "99")
+    }
 }
