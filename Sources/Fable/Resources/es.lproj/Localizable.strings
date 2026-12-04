@@ -774,3 +774,4 @@
 "restore.delete.confirm" = "Eliminar punto de restauración";
 "restore.delete.message" = "Ya no podrás deshacer el último cambio de esta botella.";
 "restore.delete.message_one_way" = "Ya no podrás deshacer el último cambio de esta botella. Pasó a un Wine más nuevo, y este punto de restauración es la única forma de volver al anterior.";
+"keychain.denied" = "macOS no dejó que Fable usara la clave de tu Llavero. Vuelve a obtener la lista y elige Permitir siempre cuando macOS pregunte. Pasa una vez tras cada actualización de Fable.";

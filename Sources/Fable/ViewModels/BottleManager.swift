@@ -359,8 +359,9 @@ final class BottleManager: ObservableObject {
         let seen = known.union(discovered.map(\.appID))
         if !fresh.isEmpty || seen != known {
             for game in fresh {
-                bottles[index].games.append(Game(
-                    name: game.name, executablePath: game.executablePath, arguments: game.arguments))
+                var added = Game(name: game.name, executablePath: game.executablePath, arguments: game.arguments)
+                added.storeAppID = game.appID
+                bottles[index].games.append(added)
             }
             bottles[index].steamSyncedAppIDs = seen
             do {

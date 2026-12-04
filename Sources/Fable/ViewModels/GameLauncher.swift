@@ -931,6 +931,13 @@ final class GameLauncher: ObservableObject {
     /// installers, winecfg/regedit) MUST call this with `.off` first;
     /// `launch()` calls it with the game's effective backend. See
     /// docs/wine-quirks.md "mixed wineservers".
+    /// True when nothing runs in the bottle: no game Fable started and no
+    /// process carrying the bottle's identity (Steam above all).
+    func isBottleIdle(_ bottle: Bottle) -> Bool {
+        !bottle.games.contains { isRunning($0.id) }
+            && !PrefixRuntimeGate.hasProcesses(commands: ProcessActivity.runningCommands(), bottleID: bottle.id)
+    }
+
     func prepareExclusivePrefix(for bottle: Bottle, runtime: GraphicsBackend) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
 

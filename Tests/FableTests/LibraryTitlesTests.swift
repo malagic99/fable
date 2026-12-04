@@ -27,6 +27,26 @@ import Testing
     }
 
     @Test
+    func steamClientsInTwoBottlesStayApart() {
+        // Each bottle's Steam is its own account and library (scan 2026-12-04).
+        let path = "Program Files (x86)/Steam/Steam.exe"
+        let titles = LibraryTitles.titles([entry("Steam", path, in: wine10), entry("Steam", path, in: wine11)])
+        #expect(titles.count == 2)
+    }
+
+    @Test
+    func aStoreAppIDMergesCopiesAtDifferentPaths() {
+        // Auto-added Steam games carry their app id, so a copy installed at
+        // another path (another library folder, say) is still the same game.
+        var a = Game(name: "Hades", executablePath: "Program Files (x86)/Steam/steamapps/common/Hades/x64/Hades.exe")
+        a.storeAppID = 1145360
+        var b = Game(name: "Hades", executablePath: "Games/SteamLibrary/steamapps/common/Hades/x64/Hades.exe")
+        b.storeAppID = 1145360
+        let titles = LibraryTitles.titles([LibraryEntry(game: a, bottle: wine10), LibraryEntry(game: b, bottle: wine11)])
+        #expect(titles.count == 1)
+    }
+
+    @Test
     func pathMatchingIgnoresCaseAndSlashStyle() {
         let titles = LibraryTitles.titles([
             entry("A", controlPath, in: wine10),

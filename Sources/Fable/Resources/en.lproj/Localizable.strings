@@ -344,3 +344,4 @@
 "restore.delete.confirm" = "Delete Restore Point";
 "restore.delete.message" = "You won’t be able to undo the last change to this bottle.";
 "restore.delete.message_one_way" = "You won’t be able to undo the last change to this bottle. It moved to a newer Wine, and this restore point is the only way back to the older one.";
+"keychain.denied" = "macOS didn’t let Fable use the key in your Keychain. Fetch again and choose Always Allow when macOS asks. This happens once after each Fable update.";

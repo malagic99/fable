@@ -36,6 +36,11 @@ struct Game: Codable, Identifiable, Hashable, Sendable {
     /// id, which steam_api reports to the Mac Steam client. nil = an ordinary
     /// launch. See `SteamBridge`.
     var steamAppID: Int?
+    /// The Steam app id of a game Steam installed in this bottle (added by
+    /// the Steam library sync). Only says which game it is — for one tile per
+    /// game across bottles — and changes nothing about how it launches;
+    /// `steamAppID` is the bridge's.
+    var storeAppID: Int?
 
     init(
         id: UUID = UUID(),
@@ -67,6 +72,7 @@ struct Game: Codable, Identifiable, Hashable, Sendable {
         graphicsBackend = try container.decodeIfPresent(GraphicsBackend.self, forKey: .graphicsBackend)
         triggerProfile = try container.decodeIfPresent(TriggerProfile.self, forKey: .triggerProfile)
         steamAppID = try container.decodeIfPresent(Int.self, forKey: .steamAppID)
+        storeAppID = try? container.decodeIfPresent(Int.self, forKey: .storeAppID)
     }
 
     /// The trigger profile actually in effect: the game's override, else the
