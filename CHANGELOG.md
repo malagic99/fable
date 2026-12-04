@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.4.1 — 2026-12-04
+
+**One tile per game, and fixes from a code-quality scan.** Pre-release.
+
+- **A game in several bottles shows once on the wall.** The panel on the
+  right lists every bottle it's in, with each bottle's engine and label, and
+  Play uses the one you pick. Fable remembers your pick. Store clients such
+  as Steam stay separate, one per bottle, since each is its own account.
+- **Steam no longer finishes an update itself.** The step that completes
+  installs stuck at 99% now handles only fresh installs, and it merges file
+  by file. Before, an update stalled in that state could lose the game's
+  unchanged files. That step also waits until nothing runs in the bottle.
+- **Tune always saves to the game you opened it on,** even if the wall's
+  selection changes while it's open.
+- **Exports can't destroy your old backup.** A new `.fbottle` is written
+  beside the old one and replaces it only once it's complete. While a bottle
+  exports, nothing can play, undo or delete in it.
+- **Undo is harder to lose.** Removing unused engines keeps the ones a
+  restore point needs. A later restore point no longer replaces the one from
+  before a move to a newer Wine, which is the only way back. Deleting a
+  restore point asks first.
+- **Settings survive a value Fable doesn't know.** Only that one setting
+  resets, not the whole file. An unreadable settings file is kept aside.
+- **Safer bottles:**
+  - A copy of a bottle's folder made in Finder no longer shows up as a
+    second bottle whose Delete removes the original.
+  - Delete Bottle is all-or-nothing and no longer freezes the app.
+- **Engines:**
+  - An interrupted Wine 10 setup is finished at the next Play rather than
+    launched half-built.
+  - DXMT installs no longer collide.
+  - A game started by a launcher no longer stays "running" forever, and
+    Stop works on it.
+- **Steam library:**
+  - Clicking Deny on macOS's Keychain prompt now explains how to allow it.
+  - Forget Key and List always clears the list and reports if the key
+    couldn't be removed.
+
 ## v1.4.0 — 2026-12-01
 
 **Fable says how sure it is, and big changes can be undone.** Pre-release.
