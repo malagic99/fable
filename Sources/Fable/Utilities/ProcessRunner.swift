@@ -170,9 +170,29 @@ enum ProcessRunner {
         )
     }
 
+    /// Reads a pipe to EOF without holding one of Swift's shared threads.
+    ///
+    /// `readToEnd()` blocks until the writer closes, which for a child that
+    /// keeps its pipes open (`wineserver -w`, a lingering helper) can be
+    /// minutes. Done inside a Task — even a detached one — that occupies a
+    /// cooperative-pool thread the whole time, and the pool is only as wide
+    /// as the CPU count: a few such reads starve every other task, timeouts
+    /// included. The blocking read runs on `pipeReads` instead, a GCD queue
+    /// outside the pool that grows a thread when one blocks, and the
+    /// awaiting task is suspended (not parked) until it finishes.
     private static func read(_ pipe: Pipe) async -> Data {
-        await Task.detached {
-            (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
-        }.value
+        let handle = pipe.fileHandleForReading
+        return await withCheckedContinuation { continuation in
+            pipeReads.async {
+                continuation.resume(returning: (try? handle.readToEnd()) ?? Data())
+            }
+        }
     }
+
+    /// Where blocking pipe reads run. A queue created here (not a global
+    /// one) is overcommitting: GCD starts another thread rather than queue a
+    /// read behind one that is blocked.
+    private static let pipeReads = DispatchQueue(
+        label: "Fable.ProcessRunner.pipeReads", attributes: .concurrent
+    )
 }

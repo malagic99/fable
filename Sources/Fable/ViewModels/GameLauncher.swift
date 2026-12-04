@@ -1177,9 +1177,9 @@ final class GameLauncher: ObservableObject {
     /// Waits for `wineserver -w` (the prefix going idle) up to `limit`, then
     /// stops waiting. Only the waiter is ended at the limit, never the
     /// prefix: a launcher's game may still be running there. Its output goes
-    /// nowhere, so no thread blocks reading it — ProcessRunner reads on
-    /// blocking threads, and a waiter left running held two of Swift's shared
-    /// threads until the bottle went idle, which could be hours.
+    /// nowhere, so nothing reads it at all — a waiter left running (before
+    /// ProcessRunner moved its pipe reads off Swift's shared threads) held two
+    /// of those threads until the bottle went idle, which could be hours.
     nonisolated static func waitForPrefixRelease(wineserver: URL, prefix: String, upTo limit: Duration) async {
         let process = Process()
         process.executableURL = wineserver
