@@ -133,6 +133,10 @@ final class GameLauncher: ObservableObject {
     /// Wire the launcher's collaborators. Called once from the app root.
     func configure(_ dependencies: Dependencies) {
         deps = dependencies
+        // DXMT keeps its older versions while a game still runs on one.
+        dependencies.dxmtManager.isInUse = { [weak self] in
+            self?.runningBackend.values.contains(.dxmt) ?? false
+        }
     }
 
     /// Adapts the configured managers to the runtime-resolution seam.
@@ -1110,13 +1114,14 @@ final class GameLauncher: ObservableObject {
         Task { [weak self] in
             let code = await process.waitForExit()
             // Let an alternate runtime's wineserver release the prefix
-            // before the bottle is considered free again.
+            // before the bottle is considered free again — but not forever:
+            // a launcher-style exe leaves the real game (or a hung helper)
+            // running, and an unbounded `-w` kept the game "running" with a
+            // Stop that did nothing (scan 2026-12-04, Medium 13). Whatever
+            // still runs after that is found by the process-table check.
             if let releaseWineserver {
-                _ = try? await ProcessRunner.run(
-                    releaseWineserver,
-                    arguments: ["-w"],
-                    environment: ["WINEPREFIX": prefixPath]
-                )
+                await Self.waitForPrefixRelease(
+                    wineserver: releaseWineserver, prefix: prefixPath, upTo: Self.prefixReleaseTimeout)
             }
             let backend = self?.runningBackend[game.id]
             self?.running[game.id] = nil
@@ -1145,7 +1150,38 @@ final class GameLauncher: ObservableObject {
     }
 
     func stop(_ gameID: Game.ID) {
-        running[gameID]?.terminate()
+        guard let process = running[gameID] else { return }
+        if process.isRunning {
+            process.terminate()
+        } else if let deps, let bottleID = runningBottle[gameID],
+                  let bottle = deps.bottleManager.bottle(with: bottleID) {
+            // The launched exe already exited (a launcher that started the
+            // real game); terminating it does nothing. Stop what still runs
+            // in the bottle instead.
+            let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+            Task { try? await deps.wineManager.forceKillPrefix(prefix) }
+        }
+    }
+
+    /// How long a finished game's runtime may take to release its bottle
+    /// before Fable stops waiting.
+    nonisolated static let prefixReleaseTimeout: Duration = .seconds(30)
+
+    /// Waits for `wineserver -w` (the prefix going idle) up to `limit`. The
+    /// waiter is left running past the limit: it's harmless, and stopping
+    /// the prefix would stop a game a launcher started.
+    nonisolated static func waitForPrefixRelease(wineserver: URL, prefix: String, upTo limit: Duration) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let once = ResumeOnce(continuation)
+            Task.detached {
+                _ = try? await ProcessRunner.run(wineserver, arguments: ["-w"], environment: ["WINEPREFIX": prefix])
+                once.resume()
+            }
+            Task.detached {
+                try? await Task.sleep(for: limit)
+                once.resume()
+            }
+        }
     }
 
     /// Last ~64 KB of a log — enough for the crash tail without reading a
@@ -1167,5 +1203,21 @@ extension GameLauncher {
     /// this so the rule can't drift between call sites.
     func isRunning(_ game: Game, in bottle: Bottle, activity: ActivityMonitor) -> Bool {
         isRunning(game.id) || activity.isRunning(game, in: bottle)
+    }
+}
+
+/// Resumes a continuation exactly once, whichever caller comes first.
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(_ continuation: CheckedContinuation<Void, Never>) { self.continuation = continuation }
+
+    func resume() {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume()
     }
 }

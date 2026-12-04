@@ -640,6 +640,15 @@ final class SikarugirManager: ObservableObject {
         guard let root = componentManager.installedDirectory(for: Self.componentID) else {
             throw ComponentError.notInstalled(Self.componentID)
         }
+        // The version folder exists as soon as the engine archive is
+        // extracted; the marker is written last, once D3DMetal and the
+        // support libraries are in. Without it the engine was interrupted
+        // half-built and launching it crashes in dyld, so it counts as not
+        // installed and the next Play assembles it again (scan 2026-12-04,
+        // Medium 11), as Sikarugir 11 already does.
+        guard FileManager.default.fileExists(atPath: root.appending(path: Self.assembledMarker).path) else {
+            throw ComponentError.notInstalled(Self.componentID)
+        }
         let candidate = root
             .appending(path: "wswine.bundle/bin/wine64")
         if FileManager.default.isExecutableFile(atPath: candidate.path) {
