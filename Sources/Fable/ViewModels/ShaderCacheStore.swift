@@ -45,18 +45,23 @@ final class ShaderCacheStore: ObservableObject {
 
     /// Copy the current live wine Metal caches into the durable snapshot
     /// (live is newest, so it wins). Called automatically after a session.
-    func snapshot() async {
+    /// Returns false when a cache couldn't be copied.
+    @discardableResult
+    func snapshot() async -> Bool {
         let dest = snapshotDir
-        await runWork {
+        let ok = await runWork { () -> Bool in
             let fm = FileManager.default
             try? fm.createDirectory(at: dest, withIntermediateDirectories: true)
+            var ok = true
             for cache in ShaderCache.wineMetalCaches(in: ShaderCache.darwinCacheRoot()) {
                 let target = dest.appending(path: cache.lastPathComponent, directoryHint: .isDirectory)
                 try? fm.removeItem(at: target)
-                try? fm.copyItem(at: cache, to: target)
+                if (try? fm.copyItem(at: cache, to: target)) == nil { ok = false }
             }
+            return ok
         }
         await refresh()
+        return ok
     }
 
     /// If the live cache was purged (reboot/cleanup) but we hold a snapshot,
@@ -79,40 +84,58 @@ final class ShaderCacheStore: ObservableObject {
     }
 
     /// Move the local snapshot to an external folder to reclaim local space.
-    func offload(to externalParent: URL) async {
+    /// Moves the local snapshot to `externalParent`. Returns false when it
+    /// couldn't: then the earlier backup there and the local copy are both
+    /// kept, and nothing records a backup that doesn't exist (scan
+    /// 2026-12-04: the old one was deleted first and success always shown).
+    @discardableResult
+    func offload(to externalParent: URL) async -> Bool {
         let dest = externalParent.appending(path: "FableShaderCache", directoryHint: .isDirectory)
         let snapshot = snapshotDir
         let marker = markerFile
-        await runWork {
+        let ok = await runWork { () -> Bool in
             let fm = FileManager.default
-            try? fm.removeItem(at: dest)
-            try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            // Copy then clear local (copy-then-delete is safer than move across volumes).
-            if (try? fm.copyItem(at: snapshot, to: dest)) != nil {
-                try? fm.removeItem(at: snapshot)
+            guard fm.fileExists(atPath: snapshot.path) else { return false }
+            // Copy beside the old backup, swap in only when complete, then
+            // clear local (copy-then-delete is safer than move across volumes).
+            let partial = externalParent.appending(path: ".FableShaderCache.partial", directoryHint: .isDirectory)
+            try? fm.removeItem(at: partial)
+            guard (try? fm.copyItem(at: snapshot, to: partial)) != nil else {
+                try? fm.removeItem(at: partial)
+                return false
             }
-            try? Data(dest.path.utf8).write(to: marker, options: .atomic)
+            try? fm.removeItem(at: dest)
+            guard (try? fm.moveItem(at: partial, to: dest)) != nil else { return false }
+            try? fm.removeItem(at: snapshot)
+            return (try? Data(dest.path.utf8).write(to: marker, options: .atomic)) != nil
         }
         externalLocation = Self.readMarker(marker)
         await refresh()
+        return ok
     }
 
     /// Copy the offloaded snapshot back to local storage (so it can restore to
     /// the live cache). Clears the external marker.
-    func bringBack() async {
-        guard let external = externalLocation else { return }
+    /// Returns false when the backup couldn't be brought back (the drive
+    /// isn't connected, say). Its location is then kept, so a later try can
+    /// still find it; it used to be forgotten either way.
+    @discardableResult
+    func bringBack() async -> Bool {
+        guard let external = externalLocation else { return false }
         let snapshot = snapshotDir
         let marker = markerFile
-        await runWork {
+        let ok = await runWork { () -> Bool in
             let fm = FileManager.default
-            guard fm.fileExists(atPath: external.path) else { return }
+            guard fm.fileExists(atPath: external.path) else { return false }
             try? fm.removeItem(at: snapshot)
             try? fm.createDirectory(at: snapshot.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? fm.copyItem(at: external, to: snapshot)
+            guard (try? fm.copyItem(at: external, to: snapshot)) != nil else { return false }
             try? fm.removeItem(at: marker)
+            return true
         }
-        externalLocation = nil
+        if ok { externalLocation = nil }
         await refresh()
+        return ok
     }
 
     // MARK: Internals
@@ -121,6 +144,12 @@ final class ShaderCacheStore: ObservableObject {
         isWorking = true
         await Task.detached(priority: .utility, operation: work).value
         isWorking = false
+    }
+
+    private func runWork<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        isWorking = true
+        defer { isWorking = false }
+        return await Task.detached(priority: .utility, operation: work).value
     }
 
     private static func readMarker(_ file: URL) -> URL? {

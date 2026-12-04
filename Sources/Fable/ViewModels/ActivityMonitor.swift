@@ -18,12 +18,26 @@ final class ActivityMonitor: ObservableObject {
                 // mid-session (same policy as the metrics poll).
                 if Stability.shouldSampleMetrics(fableActive: NSApplication.shared.isActive) {
                     let scanned = await Task.detached(priority: .utility) {
-                        ProcessActivity.runningCommands()
+                        Self.relevant(ProcessActivity.runningCommands())
                     }.value
-                    self?.commands = scanned
+                    // Publish only on a change: every publish redraws each
+                    // view watching the monitor, the whole game wall
+                    // included, which used to happen every 3 s with nothing
+                    // running (scan 2026-12-04).
+                    if let self, self.commands != scanned { self.commands = scanned }
                 }
                 try? await Task.sleep(for: .seconds(3))
             }
+        }
+    }
+
+    /// The command lines that can matter here: Wine processes and Windows
+    /// programs. The rest of the Mac's processes come and go constantly and
+    /// would make every scan look like a change. Every check below needs a
+    /// bottle's id, a `.exe` or a Windows path in the line, so none is lost.
+    nonisolated static func relevant(_ commands: [String]) -> [String] {
+        commands.filter {
+            $0.contains(".exe") || $0.contains("/bottles/") || $0.contains("wine") || $0.contains(":\\")
         }
     }
 

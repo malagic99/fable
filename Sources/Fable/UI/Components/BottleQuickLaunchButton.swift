@@ -41,6 +41,7 @@ struct BottleQuickLaunchButton: View {
             .buttonStyle(.plain)
             .disabled(bottle.status != .ready)
             .help(L10n.string(isRunning ? "game.action.stop_named" : "game.action.launch_named", primaryGame.name))
+            .accessibilityLabel(L10n.string(isRunning ? "game.action.stop_named" : "game.action.launch_named", primaryGame.name))
             .contextMenu {
                 Button("Create Desktop Shortcut") { createShortcut(primaryGame) }
             }

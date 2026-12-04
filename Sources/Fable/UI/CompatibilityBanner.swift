@@ -172,7 +172,7 @@ struct CompatibilityBanner: View {
             } else if backend.usesD3DMetal {
                 bottleManager.applyRecommendedPerformanceIfDefault(for: bottle.id)
             }
-            toastCenter.success("\(game.name) will use \(backend.shortName)")
+            toastCenter.success(L10n.string("toast.game.will_use", game.name, backend.shortName))
             // DXVK needs its DLLs in the bottle — install them automatically so
             // applying the recommendation is self-contained (no terminal step).
             if backend == .dxvk, winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager) {
@@ -199,7 +199,7 @@ struct CompatibilityBanner: View {
             } else {
                 bottleManager.applyRecommendedPerformanceIfDefault(for: bottle.id)
             }
-            toastCenter.success("“\(bottle.name)” now uses \(backend.shortName) — Steam included. Its engine (about 260 MB) downloads on the next launch, and the bottle moves to Wine 11.")
+            toastCenter.success(L10n.string("toast.bottle.now_uses_wine11", bottle.name, backend.shortName))
             if let recipe {
                 installMissingDependencies(recipe.dependencies)
             }
@@ -214,29 +214,29 @@ struct CompatibilityBanner: View {
             DependencyCatalog.all.first { $0.id == id }
         }.filter { !installer.isInstalled($0, bottle: bottle, bottleManager: bottleManager) }
         guard !missing.isEmpty else { return }
-        toastCenter.success("Installing \(missing.map(\.name).joined(separator: ", "))…")
+        toastCenter.success(L10n.string("toast.dependencies.installing", missing.map(\.name).joined(separator: ", ")))
         Task {
             for dep in missing {
                 do {
                     try await installer.install(dep, bottle: bottle, bottleManager: bottleManager, wineManager: wineManager)
                 } catch {
-                    toastCenter.error("\(dep.name) install failed: \(error.localizedDescription)")
+                    toastCenter.error(L10n.string("toast.dependency.install_failed", dep.name, error.localizedDescription))
                 }
             }
-            toastCenter.success("Dependencies ready — launch \(game.name).")
+            toastCenter.success(L10n.string("toast.dependencies.ready", game.name))
         }
     }
 
     private func installDXVK() {
-        toastCenter.success("Installing DXVK… this takes about a minute.")
+        toastCenter.success(L10n.string("toast.dxvk.installing"))
         Task {
             do {
                 try await winetricksManager.installDXVKIfNeeded(
                     in: bottle, bottleManager: bottleManager, wineManager: wineManager
                 )
-                toastCenter.success("DXVK installed — launch \(game.name).")
+                toastCenter.success(L10n.string("toast.dxvk.installed_launch", game.name))
             } catch {
-                toastCenter.error("DXVK install failed: \(error.localizedDescription)")
+                toastCenter.error(L10n.string("toast.dxvk.install_failed", error.localizedDescription))
             }
         }
     }

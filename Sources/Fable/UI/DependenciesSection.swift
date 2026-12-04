@@ -72,9 +72,9 @@ struct DependenciesSection: View {
                     bottleManager: bottleManager,
                     wineManager: wineManager
                 )
-                toastCenter.success("\(dependency.name) installed")
+                toastCenter.success(L10n.string("toast.dependency.installed", dependency.name))
             } catch {
-                toastCenter.error("\(dependency.name): \(error.localizedDescription)")
+                toastCenter.error(L10n.string("toast.dependency.failed", dependency.name, error.localizedDescription))
             }
         }
     }
