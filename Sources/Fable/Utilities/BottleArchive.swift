@@ -221,6 +221,13 @@ enum BottleArchive {
         return clone
     }
 
+    /// Where an export is written before it replaces `destination`: hidden,
+    /// in the same folder. Export progress watches this file grow.
+    nonisolated static func partialURL(for destination: URL) -> URL {
+        destination.deletingLastPathComponent()
+            .appending(path: ".\(destination.lastPathComponent).partial")
+    }
+
     @MainActor
     private static func packTree(
         _ bottle: Bottle, prefixSource: URL, staging: URL, catalog: VersionCatalog,
@@ -273,17 +280,20 @@ enum BottleArchive {
             at: destination.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        // Wipe a pre-existing archive at the destination so tar can
-        // write fresh — tar's --zstd doesn't truncate.
-        if fm.fileExists(atPath: destination.path) {
-            try fm.removeItem(at: destination)
-        }
+        // Write beside the destination and swap in only on success: deleting
+        // an existing archive first meant a failed re-export (disk full,
+        // cancel) destroyed the old backup and left a truncated file that
+        // looked whole (scan 2026-12-04, Medium 5). Same folder, so the
+        // final rename can't cross volumes.
+        let partial = partialURL(for: destination)
+        try? fm.removeItem(at: partial)
+        defer { try? fm.removeItem(at: partial) }
 
         let result = try await ProcessRunner.run(
             URL(filePath: "/usr/bin/tar"),
             arguments: excluding.map { "--exclude=\($0)" } + [
                 "--zstd",
-                "-cf", destination.path,
+                "-cf", partial.path,
                 "-C", staging.path,
                 manifestEntryName,
                 bottleEntryName,
@@ -293,6 +303,11 @@ enum BottleArchive {
         )
         guard result.succeeded else {
             throw ArchiveError.tarFailed(result.standardError)
+        }
+        if fm.fileExists(atPath: destination.path) {
+            _ = try fm.replaceItemAt(destination, withItemAt: partial)
+        } else {
+            try fm.moveItem(at: partial, to: destination)
         }
         return destination
     }

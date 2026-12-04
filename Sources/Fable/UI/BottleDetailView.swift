@@ -31,7 +31,6 @@ struct BottleDetailView: View {
     @State private var importExe: PickedExecutable?
     @State private var gogInstallerExe: PickedExecutable?
     @State private var isShowingWinetricks = false
-    @State private var isExporting = false
     @State private var exportProgress: String?
     @State private var isShowingExportChoice = false
     @State private var isShowingTriggers = false
@@ -407,7 +406,7 @@ struct BottleDetailView: View {
                         exportBottle(bottle)
                     }
                 } label: {
-                    if isExporting {
+                    if bottleManager.exportingBottles.contains(bottle.id) {
                         // The button IS the progress readout — a 56 GB donor
                         // bottle streams for minutes and must not look frozen.
                         HStack(spacing: 6) {
@@ -419,7 +418,8 @@ struct BottleDetailView: View {
                         Label("Export", systemImage: "square.and.arrow.up")
                     }
                 }
-                .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle) || isExporting)
+                .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle)
+                          || bottleManager.exportingBottles.contains(bottle.id))
                 .help("Pack this bottle into a shareable .fbottle archive — the Friend Kit donor")
 
                 Button(role: .destructive) {
@@ -427,6 +427,9 @@ struct BottleDetailView: View {
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
+                // Not under a running game (its wineserver would lose the
+                // prefix) or an export (which is reading it).
+                .disabled(isAnyGameRunning(in: bottle) || bottleManager.exportingBottles.contains(bottle.id))
                 .help("Delete this bottle")
             }
         }
@@ -597,16 +600,17 @@ struct BottleDetailView: View {
             return
         }
 
-        isExporting = true
+        bottleManager.setExporting(true, bottle.id)
         exportProgress = nil
+        let partial = BottleArchive.partialURL(for: destination)
         Task {
-            defer { isExporting = false; exportProgress = nil }
+            defer { bottleManager.setExporting(false, bottle.id); exportProgress = nil }
             // Progress = the destination archive growing. Checked once a
             // second off the file system — no plumbing through tar needed.
             let progressTask = Task {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
-                    let written = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) }
+                    let written = (try? partial.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) }
                     if let written, written > 0 {
                         var text = BottleDiskUsage.formatted(written)
                         if let bottleBytes, bottleBytes > 0 {
@@ -618,6 +622,10 @@ struct BottleDetailView: View {
             }
             defer { progressTask.cancel() }
             do {
+                // Stop the bottle's Wine first, so Steam or a helper can't
+                // change the prefix between the checksum pass and the tar
+                // pass. Refuses while a game or Steam runs there.
+                try await gameLauncher.stopWine(in: bottle)
                 try await BottleArchive.pack(
                     bottle,
                     bottleManager: bottleManager,
@@ -736,10 +744,10 @@ struct BottleDetailView: View {
                 let oneWay = RestorePoints.isOneWay(from: bottle.graphicsBackend, to: backend)
                 if oneWay || installsDXVK {
                     try await gameLauncher.stopWine(in: bottle)
-                    try bottleManager.takeRestorePoint(
+                    let saved = try bottleManager.takeRestorePoint(
                         bottle.id,
                         reason: oneWay ? .backendSwitch(from: bottle.graphicsBackend, to: backend) : .dxvkInstall)
-                    toastCenter.success(L10n.string("restore.saved", bottle.name))
+                    toastCenter.success(L10n.string(saved ? "restore.saved" : "restore.kept", bottle.name))
                 }
                 switch backend {
                 case .dxmt:

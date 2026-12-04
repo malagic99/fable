@@ -115,6 +115,22 @@ import Testing
     }
 
     @Test
+    func aFinderCopyOfABottleFolderIsNotLoaded() throws {
+        // "<id> copy" holds the same bottle id; loading it gave two bottles
+        // whose Delete both removed the original folder (scan 2026-12-04).
+        let (manager, dir) = try makeTempManager()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bottle = try manager.createBottle(name: "Original")
+        let original = manager.directory(for: bottle)
+        try FileManager.default.copyItem(
+            at: original, to: dir.appending(path: "\(bottle.id.uuidString) copy", directoryHint: .isDirectory))
+
+        let reloaded = BottleManager(bottlesDirectory: dir)
+        reloaded.loadBottles()
+        #expect(reloaded.bottles.map(\.name) == ["Original"])
+    }
+
+    @Test
     func loadBottlesRoundTripsAcrossInstances() throws {
         let (manager, dir) = try makeTempManager()
         defer { try? FileManager.default.removeItem(at: dir) }

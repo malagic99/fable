@@ -338,3 +338,9 @@
 "wall.bottle_playtime" = "%@ played here";
 "wall.bottle_choice.chosen" = "Play uses this bottle";
 "wall.bottle_choice.other" = "Play from this bottle instead";
+"bottle.error.exporting" = "This bottle is being exported. Wait until the export finishes.";
+"restore.kept" = "Kept the restore point of “%@” from before its move to a newer Wine: it’s the only way back to the older Wine. Undo goes back to that.";
+"restore.delete.title" = "Delete the restore point of “%@”?";
+"restore.delete.confirm" = "Delete Restore Point";
+"restore.delete.message" = "You won’t be able to undo the last change to this bottle.";
+"restore.delete.message_one_way" = "You won’t be able to undo the last change to this bottle. It moved to a newer Wine, and this restore point is the only way back to the older one.";

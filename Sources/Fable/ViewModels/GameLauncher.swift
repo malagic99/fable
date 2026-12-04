@@ -1044,6 +1044,11 @@ final class GameLauncher: ObservableObject {
             throw GameLaunchError.notConfigured
         }
         guard running[game.id] == nil else { return }
+        // An export reads the prefix twice; a game writing to it in between
+        // fails the archive's checksum on the recipient's Mac.
+        guard !deps.bottleManager.exportingBottles.contains(bottle.id) else {
+            throw BottleError.busyExporting
+        }
 
         // Self-heal the standard drive mappings (esp. Z: → /) before launch, so
         // an exe anywhere outside C: resolves. Cheap + idempotent.
