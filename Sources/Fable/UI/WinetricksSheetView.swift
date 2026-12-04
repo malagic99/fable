@@ -192,7 +192,7 @@ struct WinetricksSheetView: View {
                     bottleManager: bottleManager,
                     wineManager: wineManager
                 )
-                toastCenter.success("Winetricks: \(verb.id) installed")
+                toastCenter.success(L10n.string("toast.winetricks.installed", verb.id))
             } catch {
                 toastCenter.error(error.localizedDescription)
             }

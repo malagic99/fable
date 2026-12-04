@@ -186,9 +186,9 @@ private struct AppearanceSettingsTab: View {
         do {
             let skin = try themeStore.importSkin(from: url)
             applyTheme(id: skin.id)
-            toastCenter.success("Theme imported: \(skin.name)")
+            toastCenter.success(L10n.string("toast.theme.imported", skin.name))
         } catch {
-            toastCenter.error("Couldn't import that theme file.")
+            toastCenter.error(L10n.string("toast.theme.import_failed"))
         }
     }
 
@@ -200,7 +200,7 @@ private struct AppearanceSettingsTab: View {
         do {
             try themeStore.exportData(for: skin).write(to: url, options: .atomic)
         } catch {
-            toastCenter.error("Couldn't export the theme.")
+            toastCenter.error(L10n.string("toast.theme.export_failed"))
         }
     }
 
@@ -209,7 +209,7 @@ private struct AppearanceSettingsTab: View {
         do {
             settingsManager.settings.customBackgroundPath = try themeStore.storeCustomBackground(from: url)
         } catch {
-            toastCenter.error("Couldn't use that image.")
+            toastCenter.error(L10n.string("toast.theme.image_failed"))
         }
     }
 }
@@ -302,9 +302,9 @@ private struct LibrarySettingsTab: View {
         guard let url = FilePicker.chooseFile(extension: "fablerecipe") else { return }
         do {
             let recipe = try userRecipeStore.importRecipe(from: url)
-            toastCenter.success("Imported recipe: \(recipe.name)")
+            toastCenter.success(L10n.string("toast.recipe.imported", recipe.name))
         } catch {
-            toastCenter.error("Couldn't import that recipe file.")
+            toastCenter.error(L10n.string("toast.recipe.import_failed"))
         }
     }
 }
@@ -429,7 +429,13 @@ private struct AdvancedSettingsTab: View {
                         Text(external.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                     }
                     Button("Bring Shaders Back to Mac") {
-                        Task { await shaderCacheStore.bringBack(); toastCenter.success("Shaders restored to this Mac.") }
+                        Task {
+                            if await shaderCacheStore.bringBack() {
+                                toastCenter.success(L10n.string("shaders.restored"))
+                            } else {
+                                toastCenter.error(L10n.string("shaders.restore_failed"))
+                            }
+                        }
                     }
                     .disabled(shaderCacheStore.isWorking)
                 } else {
@@ -482,8 +488,11 @@ private struct AdvancedSettingsTab: View {
         guard let dir = FilePicker.chooseFolder(prompt: "Back Up Here") else { return }
         Task {
             await shaderCacheStore.snapshot()       // capture the latest warmed shaders first
-            await shaderCacheStore.offload(to: dir)
-            toastCenter.success("Shaders backed up to \(dir.lastPathComponent).")
+            if await shaderCacheStore.offload(to: dir) {
+                toastCenter.success(L10n.string("shaders.backed_up", dir.lastPathComponent))
+            } else {
+                toastCenter.error(L10n.string("shaders.backup_failed", dir.lastPathComponent))
+            }
         }
     }
 }

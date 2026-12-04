@@ -9,6 +9,13 @@ struct LogViewerView: View {
 
     @State private var content = ""
     @State private var errorsOnly = false
+    /// True when the file is bigger than what's shown.
+    @State private var isTail = false
+
+    /// How much of the end of the log is shown. Wine logs can grow to many
+    /// GB; reading the whole file every second on the main thread froze the
+    /// app (scan 2026-12-04). The full file is one click away in Finder.
+    nonisolated private static let shownBytes = 256 * 1024
 
     private var displayedLines: [String] {
         let lines = content.components(separatedBy: "\n")
@@ -32,6 +39,15 @@ struct LogViewerView: View {
                     .toggleStyle(.checkbox)
             }
             .padding(12)
+
+            if isTail {
+                Text(L10n.string("log.showing_tail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+            }
 
             Divider()
 
@@ -68,9 +84,24 @@ struct LogViewerView: View {
         }
         .frame(width: 640, height: 420)
         .task {
-            // Refresh while open; cheap for the file sizes Wine produces.
+            // Refresh while open: off the main thread, the end of the file
+            // only, and only when it changed since the last look.
+            var lastSize: Int64 = -1
             while !Task.isCancelled {
-                content = (try? String(contentsOf: logURL, encoding: .utf8)) ?? "(log file unavailable)"
+                let url = logURL
+                let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1)
+                if size < 0 {
+                    content = L10n.string("log.unavailable")
+                    isTail = false
+                } else if size != lastSize {
+                    lastSize = size
+                    let tail = await Task.detached(priority: .utility) {
+                        GameLauncher.logTail(of: url, maxBytes: Self.shownBytes)
+                    }.value
+                    isTail = size > Int64(Self.shownBytes)
+                    // A cut can land mid-line: drop the partial first line.
+                    content = isTail ? String(tail.drop { $0 != "\n" }.dropFirst()) : tail
+                }
                 try? await Task.sleep(for: .seconds(1))
             }
         }

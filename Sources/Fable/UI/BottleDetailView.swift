@@ -539,15 +539,15 @@ struct BottleDetailView: View {
     /// when there was nothing to do (manual button vs. silent auto-heal).
     private func commitStuckSteam(_ bottle: Bottle, announce: Bool) {
         guard !isAnyGameRunning(in: bottle) else {
-            if announce { toastCenter.error("Stop Steam before finishing downloads.") }
+            if announce { toastCenter.error(L10n.string("toast.steam.stop_before_finish")) }
             return
         }
         Task {
             let committed = await bottleManager.commitStuckSteamInstalls(in: bottle)
             if !committed.isEmpty {
-                toastCenter.success("Finished installing: \(committed.joined(separator: ", "))")
+                toastCenter.success(L10n.string("toast.steam.finished_installing", committed.joined(separator: ", ")))
             } else if announce {
-                toastCenter.success("No stuck downloads to finish.")
+                toastCenter.success(L10n.string("toast.steam.nothing_stuck"))
             }
         }
     }
@@ -674,7 +674,7 @@ struct BottleDetailView: View {
                     windowsVersion: bottle.windowsVersion
                 )
                 try bottleManager.setStatus(.ready, for: bottle.id)
-                toastCenter.success("“\(bottle.name)” repaired")
+                toastCenter.success(L10n.string("toast.bottle.repaired", bottle.name))
                 errorMessage = nil
             } catch {
                 errorMessage = error.localizedDescription
@@ -764,11 +764,11 @@ struct BottleDetailView: View {
                     // doesn't have it yet, so picking the backend just works —
                     // no manual "winetricks dxvk" step.
                     if winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager) {
-                        toastCenter.success("Installing DXVK… this takes about a minute.")
+                        toastCenter.success(L10n.string("toast.dxvk.installing"))
                         try await winetricksManager.installDXVKIfNeeded(
                             in: bottle, bottleManager: bottleManager, wineManager: wineManager
                         )
-                        toastCenter.success("DXVK installed.")
+                        toastCenter.success(L10n.string("toast.dxvk.installed"))
                     }
                 case .crossover:
                     // CrossOver is auto-detected; nothing to install on our side.
@@ -783,7 +783,7 @@ struct BottleDetailView: View {
                 case .sikarugir11:
                     // Downloads Sikarugir's Wine 11 engine + template and
                     // assembles them (one-time).
-                    toastCenter.success("Downloading Sikarugir's Wine 11 engine… about 260 MB.")
+                    toastCenter.success(L10n.string("toast.sikarugir11.downloading"))
                     try await sikarugir11Manager.ensureInstalled()
                 case .off:
                     // Launches route around any installed DLLs.
@@ -800,7 +800,7 @@ struct BottleDetailView: View {
                 // Heavy D3DMetal backends get a steady-FPS default (60 cap +
                 // MetalFX) — only when the user hasn't tuned performance yet.
                 if bottleManager.applyRecommendedPerformanceIfDefault(for: bottle.id) {
-                    toastCenter.success("Applied recommended performance: 60 fps cap + MetalFX")
+                    toastCenter.success(L10n.string("toast.performance.recommended"))
                 }
                 errorMessage = nil
             } catch {
@@ -879,7 +879,7 @@ struct BottleDetailView: View {
         try? bottleManager.setPerformance(
             .rockSolid(for: bottle.graphicsBackend), for: bottle.id
         )
-        toastCenter.success("Rock Solid applied: 60 fps cap\(bottle.graphicsBackend.usesD3DMetal ? " + MetalFX" : "").")
+        toastCenter.success(L10n.string(bottle.graphicsBackend.usesD3DMetal ? "toast.performance.rock_solid_metalfx" : "toast.performance.rock_solid"))
     }
 
     private func setMetalHUD(_ enabled: Bool, bottle: Bottle) {

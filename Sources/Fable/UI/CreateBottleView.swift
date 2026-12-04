@@ -250,7 +250,7 @@ struct CreateBottleView: View {
 
                 try bottleManager.setStatus(.ready, for: bottle.id)
                 if !verbFailures.isEmpty {
-                    toastCenter.error("Bottle ready, but some optional setup didn't finish (a download mirror was likely down): \(verbFailures.joined(separator: ", ")). Retry it from the bottle's Winetricks button.")
+                    toastCenter.error(L10n.string("toast.bottle.optional_setup_failed", verbFailures.joined(separator: ", ")))
                 }
                 dismiss()
             } catch is CancellationError {

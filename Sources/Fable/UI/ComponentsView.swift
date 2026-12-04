@@ -140,7 +140,7 @@ private struct GPTKOverlayRow: View {
             do {
                 let label = dmg.deletingPathExtension().lastPathComponent
                 try await gptkManager.overlayEvaluationLibraries(fromDMG: dmg, versionLabel: label)
-                toastCenter.success("D3DMetal updated from \(dmg.lastPathComponent)")
+                toastCenter.success(L10n.string("toast.d3dmetal.updated", dmg.lastPathComponent))
             } catch {
                 toastCenter.error(error.localizedDescription)
             }
@@ -242,7 +242,7 @@ private struct ComponentRow: View {
                         )
                     }
                 }
-                toastCenter.success("\(component.name) \(component.version) installed")
+                toastCenter.success(L10n.string("toast.component.installed", component.name, component.version))
             } catch {
                 toastCenter.error(error.localizedDescription)
             }

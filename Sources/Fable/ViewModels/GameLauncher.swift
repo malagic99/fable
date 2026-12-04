@@ -725,7 +725,7 @@ final class GameLauncher: ObservableObject {
                 $0.executablePath.lowercased().hasSuffix("steam.exe") && isRunning($0.id)
             }
             if !steamTracked && !deps.activityMonitor.isSteamRunning(in: bottle) {
-                deps.toastCenter.error("“\(game.name)” is a Steam game — start Steam in this bottle first, then launch it from your Steam library.")
+                deps.toastCenter.error(L10n.string("toast.steam.start_first", game.name))
             }
         }
 
@@ -886,12 +886,12 @@ final class GameLauncher: ObservableObject {
             (try? deps.sikarugir11Manager.wineBinary()) != nil
         }
         if !pinnedAvailable {
-            deps.toastCenter.success("Downloading Sikarugir's Wine 11 engine for “\(game.name)”… about 260 MB, one time.")
+            deps.toastCenter.success(L10n.string("toast.sikarugir11.downloading_for", game.name))
             do {
                 try await deps.sikarugir11Manager.ensureInstalled()
             } catch {
                 // Some callers (the Game Wall's double-click) drop the error.
-                deps.toastCenter.error("Sikarugir's Wine 11 engine couldn't be set up: \(error.localizedDescription)")
+                deps.toastCenter.error(L10n.string("toast.sikarugir11.failed", error.localizedDescription))
                 throw error
             }
         }

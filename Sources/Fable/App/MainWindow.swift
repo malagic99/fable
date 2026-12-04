@@ -176,7 +176,7 @@ struct FableApp: App {
                             guard gameLauncher?.isBottleIdle(bottle) == true else { return }
                             let committed = await bottleManager.commitStuckSteamInstalls(in: bottle)
                             if !committed.isEmpty {
-                                toastCenter?.success("Finished installing: \(committed.joined(separator: ", "))")
+                                toastCenter?.success(L10n.string("toast.steam.finished_installing", committed.joined(separator: ", ")))
                             }
                             // Run any bundled VC++/DirectX redists the install left behind.
                             if let wineManager, let redistInstaller {
@@ -188,7 +188,7 @@ struct FableApp: App {
                                     in: bottle, redistInstaller: redistInstaller, wineManager: wineManager
                                 )
                                 if !runtimes.isEmpty {
-                                    toastCenter?.success("Installed game runtimes: \(runtimes.joined(separator: ", "))")
+                                    toastCenter?.success(L10n.string("toast.runtimes.installed", runtimes.joined(separator: ", ")))
                                 }
                             }
                             // Persist the shaders this session warmed, so a macOS
@@ -201,7 +201,7 @@ struct FableApp: App {
                     // Rock Solid — only if a game is actually running.
                     thermalMonitor.onThrottleOnset = { [weak gameLauncher, weak toastCenter] in
                         guard let gameLauncher, !gameLauncher.running.isEmpty else { return }
-                        toastCenter?.error("Your Mac is thermal-throttling. Open the bottle's Performance section and tap Rock Solid to hold a steadier frame rate.")
+                        toastCenter?.error(L10n.string("nudge.thermal"))
                     }
                     // Unified memory is shared with the GPU, so a texture-hungry
                     // game can walk the Mac into an OOM crash. Warn on the

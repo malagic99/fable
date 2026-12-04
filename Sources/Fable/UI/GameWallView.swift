@@ -90,6 +90,20 @@ struct GameWallView: View {
         }
     }
 
+    /// Double-click and VoiceOver's Play: the same launch as the Play
+    /// button, with its errors shown. The double-click used to drop them,
+    /// so a launch that couldn't start did nothing visible.
+    private func play(_ entry: LibraryEntry) {
+        guard entry.bottle.status == .ready else { return }
+        Task {
+            do {
+                try await gameLauncher.launchSmart(entry.game, in: entry.bottle)
+            } catch {
+                toastCenter.error(error.localizedDescription)
+            }
+        }
+    }
+
     /// Remembers which bottle a multi-bottle game plays from, and keeps the
     /// selection on that game.
     private func choose(_ entry: LibraryEntry) {
@@ -275,6 +289,12 @@ struct GameWallView: View {
                         // Once per render, not per owned tile: it reads each
                         // Steam bottle's sign-in list.
                         let copiesByID = copiesIndex
+                        // Also once per render: each of these regroups the
+                        // whole library (and the Steam check reads the disk),
+                        // and asking per tile made a redraw grow with the
+                        // square of the library (scan 2026-12-04).
+                        let highlightedWineID = (selectedOwned == nil && selectedNative == nil) ? selectedWine?.id : nil
+                        let hasNativeSteam = SteamAppManifest.nativeSteamRoot() != nil
                         let steamBottles = ownedEntries.isEmpty ? [] : bottleManager.steamBottles(
                             preferring: settingsManager.settings.steamOwnedSteamID)
                         LazyVStack(alignment: .leading, spacing: 18) {
@@ -292,14 +312,20 @@ struct GameWallView: View {
                                             ? 1 : copies.count
                                         GameCoverCard(
                                             entry: entry,
-                                            isSelected: entry.id == selectedWine?.id && selectedOwned == nil && selectedNative == nil,
+                                            isSelected: entry.id == highlightedWineID,
                                             isRunning: bottleCount > 1 ? copies.contains(where: isRunning) : isRunning(entry),
                                             bottleCount: bottleCount
                                         )
-                                        .onTapGesture(count: 2) {
-                                            Task { try? await gameLauncher.launchSmart(entry.game, in: entry.bottle) }
-                                        }
+                                        .onTapGesture(count: 2) { play(entry) }
                                         .onTapGesture { selection = .wine(entry.id) }
+                                        // Taps alone left VoiceOver and keyboard
+                                        // users unable to select or play a game.
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityAddTraits(.isButton)
+                                        .accessibilityAction { selection = .wine(entry.id) }
+                                        .accessibilityAction(named: Text(L10n.string("game.action.launch_named", entry.game.name))) {
+                                            play(entry)
+                                        }
                                     }
                                     ForEach(section.native) { game in
                                         NativeCoverCard(
@@ -309,6 +335,12 @@ struct GameWallView: View {
                                         )
                                         .onTapGesture(count: 2) { launchNative(game) }
                                         .onTapGesture { selection = .native(game.id) }
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityAddTraits(.isButton)
+                                        .accessibilityAction { selection = .native(game.id) }
+                                        .accessibilityAction(named: Text(L10n.string("game.action.launch_named", game.name))) {
+                                            launchNative(game)
+                                        }
                                     }
                                     ForEach(section.owned) { game in
                                         OwnedCoverCard(
@@ -318,12 +350,15 @@ struct GameWallView: View {
                                             install: { installThroughSteam(game, in: $0) }
                                         )
                                         .onTapGesture { selection = .owned(game.id) }
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityAddTraits(.isButton)
+                                        .accessibilityAction { selection = .owned(game.id) }
                                     }
                                     // The add tile lives in the last installed
                                     // section so the grid always ends with a way in.
                                     if section.id == (sections.last { $0.id != "steam-owned" }?.id ?? "all") {
                                         AddGameTile(
-                                            hasNativeSteam: SteamAppManifest.nativeSteamRoot() != nil,
+                                            hasNativeSteam: hasNativeSteam,
                                             importSteam: { isShowingSteamImport = true },
                                             importHeroic: { isShowingHeroicImport = true },
                                             addSteamBridge: { isShowingSteamBridgeAdd = true },
@@ -616,7 +651,7 @@ private struct GameInspector: View {
                     .fixedSize(horizontal: false, vertical: true)
                 fact("Backend") { BackendBadge(backend: entry.effectiveBackend) }
                 fact("Frame cap") {
-                    Text(entry.bottle.performance.frameRateCap.map { "\($0) fps" } ?? "Uncapped")
+                    Text(entry.bottle.performance.frameRateCap.map { "\($0) fps" } ?? L10n.string("Uncapped"))
                 }
                 fact("MetalFX") {
                     Image(systemName: entry.bottle.performance.metalFXUpscaling ? "checkmark" : "minus")

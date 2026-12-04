@@ -40,7 +40,7 @@ struct HeroicImportView: View {
             }
             Spacer()
             if !games.isEmpty {
-                Button(selection.count == games.count ? "Deselect All" : "Select All") {
+                Button(LocalizedStringKey(selection.count == games.count ? "Deselect All" : "Select All")) {
                     selection = selection.count == games.count ? [] : Set(games.map(\.id))
                 }
                 .font(.caption)
@@ -147,9 +147,9 @@ struct HeroicImportView: View {
         do {
             let imported = try bottleManager.importHeroicGames(chosen, into: target)
             if imported.isEmpty {
-                toastCenter.success("Those games were already imported.")
+                toastCenter.success(L10n.string("toast.heroic.already_imported"))
             } else {
-                toastCenter.success("Imported \(imported.count) game\(imported.count == 1 ? "" : "s") from Heroic.")
+                toastCenter.success(imported.count == 1 ? L10n.string("toast.heroic.imported_one") : L10n.string("toast.heroic.imported_many", String(imported.count)))
             }
             dismiss()
         } catch {
