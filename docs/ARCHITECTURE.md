@@ -27,13 +27,22 @@ CrossOver's dispatch on a from-source wine) → `c0000142` DLL-init failure or
 recompiled against THAT wine.** Two products ship one:
 
 - **Sikarugir** (free, GPL): wine-10.0 + `renderer/d3dmetal/` built against
-  it. This is Fable's flagship backend (`SikarugirManager`).
+  it. This is Fable's flagship backend (`SikarugirManager`). Its Wine 11
+  engine plus the newer template's renderer is a second pair
+  (`Sikarugir11Manager`, the `sikarugir11` backend): a renderer is tied to
+  one Wine generation, so each engine gets its own template.
 - **CrossOver** (paid): its own wine fork + D3DMetal licensed and rebuilt
   against it.
 
 Only `D3DMetal.framework` itself is Apple's and **cannot be redistributed** —
-Fable discovers/imports it from the user's Sikarugir or GPTK install (the
-onboarding D3DMetal step), never bundles it.
+Fable never bundles it. It arrives inside Sikarugir's template, downloaded
+from Sikarugir's own GitHub releases and pinned by SHA-256 in
+`versions.json` (`sikarugir-template-wine10` for Wine 10,
+`sikarugir-template` for Wine 11) — the onboarding graphics-engine step does
+this, no Homebrew or Terminal. Until v1.2 it came from the user's Sikarugir
+install, which the Wine 10 path still reads as a fallback when the catalog
+has no entry; Settings can also pair Wine 10 with Apple's GPTK 4 framework
+from an installed GPTK instead (`D3DMetalSource.gptk4`).
 
 ## The stack
 
@@ -45,20 +54,35 @@ game.exe (x86_64 Windows)
         → Metal
 ```
 
-`ROSETTA_ADVERTISE_AVX=1` on every launch: Rosetta hides AVX by default and
-games CPU-gate on it (`rosetta-avx-flag`). Sync primitive is **msync**
-(`WINEMSYNC=1`) on Sikarugir — see the WoW64 section for why esync is poison.
+`ROSETTA_ADVERTISE_AVX=1` on every launch under Rosetta (every engine Fable
+ships today; `WineLayout`): Rosetta hides AVX by default and games CPU-gate
+on it (`rosetta-avx-flag`). Sync primitive is **msync** (`WINEMSYNC=1`) on
+both Sikarugir engines — see the WoW64 section for why esync is poison.
 
-## The six backends
+## The seven backends
 
 | Backend | What it is | When |
 |---|---|---|
 | `sikarugir` | wine-10.0 + matched D3DMetal (flagship) | D3D12, Steam client, modern AAA |
-| `dxmt` | DirectX 10/11 → Metal directly | D3D11 games, often fastest for them |
-| `dxvk` | DX → Vulkan → MoltenVK → Metal | D3D9–11 fallback, quirky titles |
+| `sikarugir11` | Sikarugir's Wine 11 + the D3DMetal renderer built for it | Games Wine 10 can't run (newer Denuvo builds crash at their first anti-tamper check); opt-in per bottle, since Wine 11 upgrades the prefix one way and the native Steam bridge is built for Wine 10 |
+| `dxmt` | DirectX 10/11 → Metal directly (Fable's own DXMT build), on its own APFS-clone copy of Sikarugir's Wine 11 with Wine's own d3d12 in place of D3DMetal's | D3D11 games; needs macOS 15. Not on Fable's Wine 11.10, whose display driver lacks the `macdrv_functions` DXMT draws into a window with (`DXMTManager`) |
+| `dxvk` | DX → Vulkan → MoltenVK → Metal, on Fable's Wine 11.10 | D3D9–11 fallback, quirky titles |
 | `crossover` | Runs the bottle on the user's installed CrossOver | If they own it; reference renderer |
 | `gptk` | Apple GPTK, wine-7.7 | Legacy; broken for modern SEH — kept for the few titles that want it |
-| `off` | Wine's built-in wined3d ("Built-in") | D3D9–11 older games; NOT "no Wine" |
+| `off` | Wine's built-in wined3d ("Built-in"), on Fable's Wine 11.10 | D3D9–11 older games; NOT "no Wine" |
+
+Not a backend: the **installer engine** (`InstallerEngineManager`,
+Sikarugir's build of CrossOver 24's source, Wine 9) runs 32-bit Windows
+installers: measured on five InstallShield installers, it finished 5 of 5,
+Fable's Wine 11.10 2 of 5.
+
+Every engine is a checksum-pinned download in `versions.json`. A bottle
+records the versions it first ran on (`BottleRuntime`, pinned by default) and
+stays on them until the user moves it to newer ones, so an engine update
+doesn't move a pinned bottle. Because a newer Wine upgrades a prefix one way, the
+move — like a switch to a backend on a newer Wine, or a DXVK install — first
+takes a **restore point** (`RestorePoints`): an APFS clone of the prefix plus
+the bottle's settings, one per bottle, which Undo swaps back.
 
 ## The renderer-directory mechanism (validated against CrossOver 26.2)
 

@@ -4,10 +4,11 @@
 
 **Play Windows games on your Mac — for free, including Steam.** Fable is a
 native macOS app that manages Wine bottles with a choice of DirectX-to-Metal
-translation layers. It's a free, open alternative to CrossOver (€76): it
-renders Steam's login, installs games end-to-end, and plays modern DirectX 12
-titles — no paid engine required. The name is the point: games are fables,
-stories you play — Fable's job is getting out of the way of them.
+translation layers. It's a free, open alternative to CrossOver ($74 at its
+regular price): it renders Steam's login, installs games end-to-end, and plays
+modern DirectX 12 titles — no paid engine required. The name is the point:
+games are fables, stories you play — Fable's job is getting out of the way of
+them.
 
 > Tested on Apple Silicon (M-series), macOS 14+. Built with Command-Line-Tools
 > Swift — no Xcode required. English · Español · Português.
@@ -32,7 +33,7 @@ stories you play — Fable's job is getting out of the way of them.
   even games with zero native support get resistive triggers. Per-bottle
   default, per-game override, live preview. Confirmed in real gameplay.
 - **Fable Doctor.** When a game misbehaves, one click reads its Wine log
-  against 20 known failure signatures and says what's wrong in plain language
+  against 32 known failure signatures and says what's wrong in plain language
   — including the verdict nobody else gives you: *the identical crash on two
   different backends means it's the game's anti-tamper; stop switching
   backends and stream it.*
@@ -42,6 +43,16 @@ stories you play — Fable's job is getting out of the way of them.
   game setups as `.fablerecipe`, whole bottles as `.fbottle` — and
   `scripts/friend-kit.sh` bundles the lot for handing to a friend
   ([the friend README](docs/FRIEND-README.md)).
+- **New in the v1.4 pre-releases.** Your **owned Steam games** on the wall,
+  dimmed until installed — opt-in, with your own Steam Web API key kept in the
+  macOS Keychain and sent only to Valve. **Restore points:** before an engine
+  move, a switch to a newer Wine, or a DXVK install, Fable saves the bottle as
+  an APFS clone, and **Undo** puts it back. An **"Engine checked"** label for
+  games whose bottle engine passed Fable's engine test on this Mac. **Grouped
+  engine pickers** that note each engine's test result, and a recommended
+  backend with its reason in a game's Tune sheet. And **one tile per game**
+  when it's installed in several bottles, with the bottle picked in the side
+  panel (v1.4.1).
 
 ## Graphics backends
 
@@ -50,9 +61,10 @@ Pick per bottle (or per game); Smart Bottle suggests the right one.
 | Backend | Path | Best for |
 |---|---|---|
 | **Built-in Wine** | wined3d (DirectX → OpenGL → Metal) | older DirectX 9–11 games |
-| **DXMT** | DirectX 10/11 → Metal | modern D3D11 games |
+| **DXMT** | DirectX 10/11 → Metal, on its own copy of Sikarugir's Wine 11 | modern D3D11 games; needs macOS 15 |
 | **DXVK + vkd3d** | DirectX 9–12 → Vulkan → MoltenVK → Metal | Vulkan-friendly / D3D9 (e.g. NewDark) |
 | **Sikarugir** | Wine 10 + D3DMetal → Metal | **DirectX 12 and Steam's CEF — the free flagship** |
+| **Sikarugir 11** | Wine 11 + D3DMetal → Metal | games Wine 10 can't run, e.g. newer Denuvo builds |
 | **Apple GPTK** | Game Porting Toolkit + D3DMetal (Wine 7.7) | legacy fallback |
 | **CrossOver** | your installed CrossOver engine | optional, requires the paid app |
 
@@ -85,9 +97,11 @@ Pick per bottle (or per game); Smart Bottle suggests the right one.
 - **Rosetta 2** — Windows games are x86. Fable's setup installs it for you
   if this Mac doesn't have it yet
 - A few hundred MB for components, plus your games
-- For the D3DMetal-backed paths (Sikarugir / GPTK), Fable doesn't bundle
-  Apple's D3DMetal framework. It comes inside Sikarugir's template, which
-  Fable downloads from Sikarugir's own releases — no Homebrew, no Terminal.
+- For the D3DMetal-backed paths (Sikarugir / Sikarugir 11), Fable doesn't
+  bundle Apple's D3DMetal framework. It comes inside Sikarugir's template,
+  which Fable downloads from Sikarugir's own releases — no Homebrew, no
+  Terminal.
+- The DXMT backend needs macOS 15 (its Metal bridge is built for it).
 
 ## Installing
 
@@ -112,7 +126,7 @@ cd fable
 ./scripts/make-app.sh   # release build → ./Fable.app
 ```
 
-`swift run` works for development; `swift test` runs the suite (~400 tests,
+`swift run` works for development; `swift test` runs the suite (800+ tests,
 also run in CI on every PR; swift-testing is pulled as a pinned SwiftPM
 dependency because CLT ships neither XCTest nor swift-testing). `make-app.sh`
 embeds `innoextract` and `cabextract` if Homebrew's copies are present.

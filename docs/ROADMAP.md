@@ -1,6 +1,7 @@
 # Fable — Roadmap
 
-> **Status: living document, last updated 2026-11-30 (v1.3.14).**
+> **Status: living document, last updated 2026-12-04 (v1.4.1, a
+> pre-release; v1.3.14 is still Latest).**
 > A themed plan, not a burndown. Real-game debugging *will* interrupt it —
 > that's fine, it has found every important bug so far.
 > Earlier versions of this page (the three "rocks" up to 1.0) are in git.
@@ -19,14 +20,14 @@ Runtime Integrity & Compatibility Lab (FRICL), one slice per release.
 *This goal was inferred from the launch and FRICL conversations of November
 2026, not written by the owner. Correct it here if it's wrong.*
 
-## Where we are (v1.3.14, 741 tests, CI required on main)
+## Where we are (v1.4 pre-releases, 800+ tests, CI required on main)
 
 - **Seven backends.** Flagship Sikarugir (Wine 10 + matched D3DMetal): Steam's
   client renders, AAA D3D12 plays. Sikarugir 11 (Wine 11) for newer Denuvo
-  games, recipe-only until more games are confirmed. DXMT (DirectX 10/11 over
-  Metal) on its own copy of the Sikarugir 11 engine. A dedicated installer
-  engine for 32-bit installers. Why: [ARCHITECTURE.md](ARCHITECTURE.md). Fix
-  map: [wine-quirks.md](wine-quirks.md).
+  games, offered to every bottle since v1.4.0. DXMT (DirectX 10/11 over
+  Metal, needs macOS 15) on its own copy of the Sikarugir 11 engine. A
+  dedicated installer engine for 32-bit installers. Why:
+  [ARCHITECTURE.md](ARCHITECTURE.md). Fix map: [wine-quirks.md](wine-quirks.md).
 - **Setup needs no Terminal.** Engines are checksum-pinned downloads, Rosetta
   is installed from the wizard, `cabextract` and `innoextract` ship in the
   app. Not yet proven on a Mac that never had Homebrew or Rosetta.
@@ -38,13 +39,17 @@ Runtime Integrity & Compatibility Lab (FRICL), one slice per release.
   move. The engine benchmark times a fixed D3D12 scene.
 - **Evidence-based labels.** Verified only on the backend a recipe was tested
   on; play time counts per engine; the reason is shown beside the label.
+  "Engine checked" (v1.4) sits between "untested" and "played".
+- **Undo (v1.4).** One restore point per bottle, an APFS clone taken before an
+  engine move, a switch to a newer Wine, or a DXVK install.
 - **Provenance.** Each build records its source commit; each release ships
   its checksum and build record. Fable's own DXMT build ships with its
   source.
 - **Native Steam bridge** (experimental, since v1.0.3): Windows games in a
   Sikarugir bottle talking to the Mac Steam client. Built on the user's Mac,
   which still needs Homebrew. Plan: [NATIVE-STEAM-BRIDGE.md](NATIVE-STEAM-BRIDGE.md).
-- **One library** (Wine + native Mac), themes, DualSense triggers,
+- **One library** (Wine + native Mac, one tile per game across bottles,
+  owned-but-uninstalled Steam games opt-in), themes, DualSense triggers,
   playtime/notes/health, hardware-aware performance, en/es/pt with a
   build-breaking coverage gate.
 - **Fable Doctor** log signatures, the anti-cheat list, and sharing formats
@@ -61,7 +66,7 @@ One slice per release. Each one must leave working bottles alone.
 |---|---|---|
 | **v1.2** | Runtime identity and pinning; no-Terminal setup; evidence-based labels; provenance | **Shipped 2026-11-12** |
 | **v1.3** | Integrity manifests; the first canaries (D3D12 through D3DMetal first) | **Shipped 2026-11-12 → 11-30** (v1.3.0–v1.3.14) |
-| **v1.4** | Say how sure; undo for engine and backend changes | **Next** |
+| **v1.4** | Say how sure; undo for engine and backend changes | **Pre-releases 2026-12-01 →** (v1.4.0, v1.4.1); 32-bit installer check still open |
 | **Later** | Community recipes as real-game evidence; Lab screen; command-line tool | When run history justifies them |
 
 ### v1.3 — prove the runtime
@@ -138,7 +143,8 @@ Wine 7.7 and a newer renderer, found without being told.
 ### v1.4 — say how sure, and make it undoable
 
 One minor release, built on branches, tried as a pre-release before it
-reaches the updater.
+reaches the updater. Shipped as the v1.4.0 (2026-12-01) and v1.4.1
+pre-releases; v1.3.14 stays the Latest release until v1.4 is promoted.
 
 1. **The "validated runtime" level.** A passed engine test on the engine a
    bottle is pinned to becomes the level between "untested" and "played":
@@ -151,6 +157,22 @@ reaches the updater.
    engine or switched backend can go back. FRICL's first recovery slice.
 4. **The installer engine's 32-bit check,** the failure that engine exists
    to avoid.
+
+**Where it ended up:**
+
+- Landed: the "Engine checked" label (1), with the engine and date as its
+  reason; grouped engine pickers with each engine's test result and, in a
+  game's Tune sheet, a recommended backend with its reason — nothing switches
+  on its own (2); restore points with Undo before an engine move, a switch
+  to a newer Wine and a DXVK install (3). Sikarugir 11 is offered to every
+  bottle, not only through a recipe.
+- Also landed, outside the plan: owned Steam games on the wall (opt-in, the
+  user's own Steam Web API key in the Keychain), and one tile per game across
+  bottles (v1.4.1).
+- Not done: the installer engine's 32-bit check (4), and engine tests for
+  DXVK and CrossOver (carried from v1.3). Smart Bottle's own backend pick
+  doesn't read the engine test yet; the recommendation shows in the Tune
+  sheet.
 
 ### Fixed in v1.2.1: engine assembly needed Apple's developer tools
 
@@ -322,7 +344,9 @@ already be done.*
   a non-technical user opens the menu — and even perfect auto-selection leaves
   that list sitting there. Hiding backends whose components aren't installed,
   or that this hardware can't benefit from, removes more confusion than smarter
-  picking does. Pairs with the item above; do them together.
+  picking does. Pairs with the item above; do them together. *Partly done in
+  v1.4:* the pickers are grouped (Sikarugir, DXMT, Built-in first; the rest
+  under "Other engines"; CrossOver only when installed), not filtered.
 - **Feasibility precheck (Smart Bottle)** — the recurring expensive lesson: verify
   a title is even *possible* (framework/runtime it needs, anti-cheat present,
   known-working version) before the user sinks an afternoon. Surface it up front,
