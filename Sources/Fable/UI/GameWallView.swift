@@ -39,8 +39,63 @@ struct GameWallView: View {
     /// read from Steam's manifests off the main thread.
     @State private var installedSteamAppIDs: Set<Int> = []
 
+    /// Every game in every bottle, unfiltered.
+    private var allEntries: [LibraryEntry] {
+        LibraryIndex.entries(from: bottleManager.bottles)
+    }
+
+    /// The same game in several bottles, grouped.
+    private var titles: [LibraryTitles.Title] {
+        LibraryTitles.titles(allEntries)
+    }
+
+    /// The bottles a game is in (one entry for most games), looked up by any
+    /// of its entries' ids.
+    private func copies(of entry: LibraryEntry) -> [LibraryEntry] {
+        titles.first { title in title.entries.contains { $0.id == entry.id } }?.entries ?? [entry]
+    }
+
+    /// Every entry id → all copies of its game. Built once per render for the
+    /// grid, so a tile doesn't regroup the whole library.
+    private var copiesIndex: [LibraryEntry.ID: [LibraryEntry]] {
+        var index: [LibraryEntry.ID: [LibraryEntry]] = [:]
+        for title in titles {
+            for entry in title.entries { index[entry.id] = title.entries }
+        }
+        return index
+    }
+
+    private func chosenEntry(_ title: LibraryTitles.Title) -> LibraryEntry {
+        let preferred = settingsManager.settings.preferredBottleByTitle[title.key].flatMap(UUID.init(uuidString:))
+        return LibraryTitles.choose(
+            title, preferredBottle: preferred,
+            lastPlayed: { gameStats.stats[$0.game.id]?.lastPlayedAt },
+            confidence: confidence)
+    }
+
+    /// What the wall shows. Grouped by bottle, every copy stays in its own
+    /// bottle's section; otherwise a game in several bottles is one tile,
+    /// played from the chosen bottle (``LibraryTitles/choose``). The search
+    /// matches a game's name or any of its bottles' names.
     private var entries: [LibraryEntry] {
-        LibraryIndex.entries(from: bottleManager.bottles, query: searchText)
+        guard settingsManager.settings.libraryGrouping != .bottle else {
+            return LibraryIndex.entries(from: bottleManager.bottles, query: searchText)
+        }
+        let needle = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return titles.compactMap { title in
+            let matches = needle.isEmpty || title.entries.contains {
+                $0.game.name.lowercased().contains(needle) || $0.bottle.name.lowercased().contains(needle)
+            }
+            return matches ? chosenEntry(title) : nil
+        }
+    }
+
+    /// Remembers which bottle a multi-bottle game plays from, and keeps the
+    /// selection on that game.
+    private func choose(_ entry: LibraryEntry) {
+        guard let title = titles.first(where: { title in title.entries.contains { $0.id == entry.id } }) else { return }
+        settingsManager.settings.preferredBottleByTitle[title.key] = entry.bottle.id.uuidString
+        selection = .wine(entry.id)
     }
 
     private var nativeEntries: [NativeGame] {
@@ -70,6 +125,12 @@ struct GameWallView: View {
         let visible = filter.apply(entries: entries, natives: [], owned: []).entries
         if case .wine(let id) = selection, let entry = visible.first(where: { $0.id == id }) {
             return entry
+        }
+        // A copy that isn't the shown one (selected under "by bottle", say):
+        // stay on the same game, as the wall shows it.
+        if case .wine(let id) = selection, let picked = allEntries.first(where: { $0.id == id }) {
+            let siblings = Set(copies(of: picked).map(\.id))
+            if let shown = visible.first(where: { siblings.contains($0.id) }) { return shown }
         }
         // Default focus: the first wine game when nothing valid is selected.
         if case .native = selection { return nil }
@@ -213,6 +274,7 @@ struct GameWallView: View {
                         let columns = [GridItem(.adaptive(minimum: coverMin, maximum: coverMin * 1.25), spacing: 16)]
                         // Once per render, not per owned tile: it reads each
                         // Steam bottle's sign-in list.
+                        let copiesByID = copiesIndex
                         let steamBottles = ownedEntries.isEmpty ? [] : bottleManager.steamBottles(
                             preferring: settingsManager.settings.steamOwnedSteamID)
                         LazyVStack(alignment: .leading, spacing: 18) {
@@ -225,10 +287,14 @@ struct GameWallView: View {
                                 }
                                 LazyVGrid(columns: columns, spacing: 16) {
                                     ForEach(section.wine) { entry in
+                                        let copies = copiesByID[entry.id] ?? [entry]
+                                        let bottleCount = settingsManager.settings.libraryGrouping == .bottle
+                                            ? 1 : copies.count
                                         GameCoverCard(
                                             entry: entry,
-                                            isSelected: selection == .wine(entry.id) || (selection == nil && entry.id == selectedWine?.id),
-                                            isRunning: isRunning(entry)
+                                            isSelected: entry.id == selectedWine?.id && selectedOwned == nil && selectedNative == nil,
+                                            isRunning: bottleCount > 1 ? copies.contains(where: isRunning) : isRunning(entry),
+                                            bottleCount: bottleCount
                                         )
                                         .onTapGesture(count: 2) {
                                             Task { try? await gameLauncher.launchSmart(entry.game, in: entry.bottle) }
@@ -293,7 +359,12 @@ struct GameWallView: View {
                            maxWidth: Self.inspectorIdealWidth)
                     .padding([.trailing, .vertical], 14)
             } else if let selectedWine {
-                GameInspector(entry: selectedWine, isRunning: isRunning(selectedWine))
+                GameInspector(
+                    entry: selectedWine,
+                    isRunning: isRunning(selectedWine),
+                    copies: copies(of: selectedWine),
+                    choose: choose
+                )
                     .frame(minWidth: Self.inspectorMinimumWidth, idealWidth: Self.inspectorIdealWidth,
                            maxWidth: Self.inspectorIdealWidth)
                     .padding([.trailing, .vertical], 14)
@@ -387,6 +458,8 @@ private struct GameCoverCard: View {
     let entry: LibraryEntry
     let isSelected: Bool
     let isRunning: Bool
+    /// How many bottles this game is in (it shows once on the wall).
+    var bottleCount: Int = 1
 
     @EnvironmentObject private var quirkService: QuirkService
     @EnvironmentObject private var userRecipeStore: UserRecipeStore
@@ -426,6 +499,18 @@ private struct GameCoverCard: View {
                 }
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if bottleCount > 1 {
+                Label(L10n.string("wall.bottle_count", String(bottleCount)), systemImage: "wineglass")
+                    .font(.caption2.weight(.medium))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(10)
+                    .help("In more than one bottle. Pick which one it plays from in the panel on the right.")
+            }
+        }
         .task(id: entry.id) {
             await artworkStore.fetchIfNeeded(
                 game: entry.game, bottle: entry.bottle,
@@ -442,6 +527,10 @@ private struct GameCoverCard: View {
 private struct GameInspector: View {
     let entry: LibraryEntry
     let isRunning: Bool
+    /// Every bottle this game is in, the shown one included.
+    var copies: [LibraryEntry] = []
+    /// Makes another copy the one Play uses.
+    var choose: (LibraryEntry) -> Void = { _ in }
 
     @EnvironmentObject private var quirkService: QuirkService
     @EnvironmentObject private var userRecipeStore: UserRecipeStore
@@ -483,6 +572,22 @@ private struct GameInspector: View {
                         .frame(maxWidth: .infinity)
                 }
                 .controlSize(.large)
+            }
+
+            if copies.count > 1 {
+                Divider()
+                Text("Plays from")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.tertiary)
+                VStack(spacing: 6) {
+                    ForEach(copies) { copy in
+                        BottleChoiceRow(copy: copy, isChosen: copy.id == entry.id) { choose(copy) }
+                    }
+                }
+                Text("Fable remembers your pick. Each bottle keeps its own engine, settings, playtime and health.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
@@ -582,6 +687,57 @@ private struct GameInspector: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
         .background(FableTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: FableTheme.innerRadius))
+    }
+}
+
+/// One bottle a game is in, as a choice: its engine, its own verdict and its
+/// own playtime, because those can differ bottle to bottle.
+private struct BottleChoiceRow: View {
+    let copy: LibraryEntry
+    let isChosen: Bool
+    let action: () -> Void
+
+    @EnvironmentObject private var quirkService: QuirkService
+    @EnvironmentObject private var userRecipeStore: UserRecipeStore
+    @EnvironmentObject private var gameStats: GameStatsStore
+
+    var body: some View {
+        let stats = gameStats.stats[copy.game.id]
+        let confidence = GameConfidence.assessment(
+            copy.game, in: copy.bottle, recipes: userRecipeStore, quirks: quirkService,
+            stats: stats).confidence
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: isChosen ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(isChosen ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(copy.bottle.name)
+                        .font(.callout.weight(isChosen ? .semibold : .regular))
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        BackendBadge(backend: copy.effectiveBackend)
+                        HStack(spacing: 4) {
+                            Circle().fill(confidence.tint).frame(width: 6, height: 6)
+                            Text(confidence.label).foregroundStyle(confidence.tint)
+                        }
+                        .font(.caption2)
+                        .lineLimit(1)
+                    }
+                    if let playtime = GameStatsStore.formattedPlaytime(seconds: stats?.totalSeconds ?? 0) {
+                        Text(L10n.string("wall.bottle_playtime", playtime))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+            .background(isChosen ? AnyShapeStyle(FableTheme.surfaceSelected) : AnyShapeStyle(FableTheme.surfaceRaised),
+                        in: RoundedRectangle(cornerRadius: FableTheme.innerRadius))
+            .contentShape(RoundedRectangle(cornerRadius: FableTheme.innerRadius))
+        }
+        .buttonStyle(.plain)
+        .help(L10n.string(isChosen ? "wall.bottle_choice.chosen" : "wall.bottle_choice.other"))
     }
 }
 

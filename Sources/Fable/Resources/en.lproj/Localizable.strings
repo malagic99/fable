@@ -332,3 +332,9 @@
 "filter.platform.all" = "Any platform";
 "filter.platform.windows" = "Windows";
 "filter.platform.mac" = "Mac";
+
+/* One tile per game, bottle choice */
+"wall.bottle_count" = "%@ bottles";
+"wall.bottle_playtime" = "%@ played here";
+"wall.bottle_choice.chosen" = "Play uses this bottle";
+"wall.bottle_choice.other" = "Play from this bottle instead";
