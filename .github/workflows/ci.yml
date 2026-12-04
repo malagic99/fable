@@ -1,12 +1,18 @@
 name: CI
 
 # The gates only protect the codebase if they run without anyone remembering
-# to run them: 392 tests including the localization coverage gate (missing
-# es/pt strings fail the build) and the Doctor/recipe data invariants.
+# to run them: the full test suite (including the localization coverage gate,
+# where missing es/pt strings fail the build, and the Doctor/recipe data
+# invariants), the Release build that actually ships, and a smoke test of
+# scripts/make-app.sh, which assembles Fable.app and has broken a release
+# before (v0.23.3: resource bundle in the wrong place).
 on:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -18,7 +24,7 @@ jobs:
     # restored .build (prebuilt swift-syntax macros are compiler-version-locked
     # → "module compiled with Swift X cannot be imported by Y").
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -37,8 +43,26 @@ jobs:
           key: spm-${{ runner.os }}-${{ steps.swift.outputs.v }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
           restore-keys: spm-${{ runner.os }}-${{ steps.swift.outputs.v }}-
 
+      # Cheap, and a malformed .strings file otherwise surfaces only as raw
+      # keys in the running app.
+      - name: Localization files parse
+        run: plutil -lint Sources/Fable/Resources/*.lproj/*.strings
+
       - name: Build
         run: swift build
 
       - name: Test
         run: swift test
+
+      - name: Build (Release)
+        run: swift build -c release
+
+      # make-app.sh needs no signing identity (it signs ad hoc) and no
+      # network; innoextract and cabextract are bundled only if the runner
+      # has them, as on any release machine. It reuses the Release build
+      # above, so this step is mostly copying.
+      - name: Assemble Fable.app
+        run: scripts/make-app.sh
+
+      - name: Check Fable.app
+        run: scripts/check-app.sh Fable.app
