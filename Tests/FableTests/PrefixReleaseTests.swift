@@ -18,11 +18,20 @@ import Testing
 
     @Test
     func aWaiterThatNeverFinishesIsCutOffAtTheLimit() async throws {
-        let server = try script("sleep 30")
-        defer { try? FileManager.default.removeItem(at: server.deletingLastPathComponent()) }
+        let pidFile = FileManager.default.temporaryDirectory.appending(path: "waiter-\(UUID().uuidString).pid")
+        let server = try script("echo $$ > '\(pidFile.path)'; exec sleep 30")
+        defer {
+            try? FileManager.default.removeItem(at: server.deletingLastPathComponent())
+            try? FileManager.default.removeItem(at: pidFile)
+        }
         let start = ContinuousClock.now
         await GameLauncher.waitForPrefixRelease(wineserver: server, prefix: "/tmp", upTo: .milliseconds(300))
         #expect(ContinuousClock.now - start < .seconds(10))
+        // The waiter itself is ended at the limit, not left running.
+        let pid = try #require(Int32(String(contentsOf: pidFile, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(kill(pid, 0) != 0)
     }
 
     @Test

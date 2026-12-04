@@ -1174,18 +1174,32 @@ final class GameLauncher: ObservableObject {
     /// before Fable stops waiting.
     nonisolated static let prefixReleaseTimeout: Duration = .seconds(30)
 
-    /// Waits for `wineserver -w` (the prefix going idle) up to `limit`. The
-    /// waiter is left running past the limit: it's harmless, and stopping
-    /// the prefix would stop a game a launcher started.
+    /// Waits for `wineserver -w` (the prefix going idle) up to `limit`, then
+    /// stops waiting. Only the waiter is ended at the limit, never the
+    /// prefix: a launcher's game may still be running there. Its output goes
+    /// nowhere, so no thread blocks reading it — ProcessRunner reads on
+    /// blocking threads, and a waiter left running held two of Swift's shared
+    /// threads until the bottle went idle, which could be hours.
     nonisolated static func waitForPrefixRelease(wineserver: URL, prefix: String, upTo limit: Duration) async {
+        let process = Process()
+        process.executableURL = wineserver
+        process.arguments = ["-w"]
+        process.environment = ProcessInfo.processInfo.environment.merging(["WINEPREFIX": prefix]) { _, new in new }
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let waiter = WaiterProcess(process)
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let once = ResumeOnce(continuation)
-            Task.detached {
-                _ = try? await ProcessRunner.run(wineserver, arguments: ["-w"], environment: ["WINEPREFIX": prefix])
+            process.terminationHandler = { _ in once.resume() }
+            do {
+                try process.run()
+            } catch {
                 once.resume()
+                return
             }
             Task.detached {
                 try? await Task.sleep(for: limit)
+                waiter.endIfRunning()
                 once.resume()
             }
         }
@@ -1211,6 +1225,13 @@ extension GameLauncher {
     func isRunning(_ game: Game, in bottle: Bottle, activity: ActivityMonitor) -> Bool {
         isRunning(game.id) || activity.isRunning(game, in: bottle)
     }
+}
+
+/// A `wineserver -w` waiter, shared with the timeout task.
+private final class WaiterProcess: @unchecked Sendable {
+    private let process: Process
+    init(_ process: Process) { self.process = process }
+    func endIfRunning() { if process.isRunning { process.terminate() } }
 }
 
 /// Resumes a continuation exactly once, whichever caller comes first.
