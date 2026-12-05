@@ -20,6 +20,7 @@ struct GameSettingsView: View {
     @State private var environmentText = ""
     @State private var backendOverride: GraphicsBackend? = nil
     @State private var triggerOverride: TriggerProfile? = nil
+    @State private var controllerMode: ControllerMode = .automatic
     @State private var performance = PerformanceOptions()
     @State private var notes = ""
     @State private var isShowingTriggers = false
@@ -159,6 +160,19 @@ struct GameSettingsView: View {
                 }
 
                 Section {
+                    Picker("PlayStation Pads", selection: $controllerMode) {
+                        ForEach(ControllerMode.allCases) { mode in
+                            Text(Self.controllerModeLabel(mode)).tag(mode)
+                        }
+                    }
+                } header: {
+                    Text("Controllers")
+                } footer: {
+                    Text(controllerFooter)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                Section {
                     Toggle("Override bottle's DualSense triggers", isOn: Binding(
                         get: { triggerOverride != nil },
                         set: { triggerOverride = $0 ? (triggerOverride ?? bottle.triggerProfile) : nil }
@@ -232,6 +246,7 @@ struct GameSettingsView: View {
             environmentText = ArgumentTokenizer.lines(fromEnvironment: game.environment)
             backendOverride = game.graphicsBackend
             triggerOverride = game.triggerProfile
+            controllerMode = game.controllerMode
             performance = bottle.performance
             notes = gameStats.notes(for: game.id)
             dietStatus = MemoryDietLocator.status(
@@ -245,6 +260,43 @@ struct GameSettingsView: View {
                                 profile: triggerOverride ?? bottle.triggerProfile) { profile in
                 triggerOverride = profile
             }
+        }
+    }
+
+    nonisolated static func controllerModeLabel(_ mode: ControllerMode) -> String {
+        switch mode {
+        case .automatic: L10n.string("game.controller.mode.automatic")
+        case .playStation: L10n.string("game.controller.route.playstation")
+        case .xbox: L10n.string("game.controller.route.xbox")
+        }
+    }
+
+    /// What the picker's choice means for this game, and when it applies.
+    private var controllerFooter: String {
+        var unsaved = game
+        unsaved.controllerMode = controllerMode
+        let decision = ControllerRouting.decision(
+            for: unsaved, in: bottle, driveC: bottleManager.driveCDirectory(for: bottle))
+        var text = Self.controllerFooterText(decision)
+        if decision.needsNewerEngine, decision.reason != .sonyPadLibraryOldEngine {
+            text += " " + L10n.string("game.controller.footer.engine_note", GraphicsBackend.sikarugir11.shortName)
+        }
+        return text + " " + L10n.string("game.controller.footer.applies")
+    }
+
+    nonisolated static func controllerFooterText(_ decision: ControllerRouting.Decision) -> String {
+        let route = L10n.string(decision.route == .xinput
+                                ? "game.controller.route.xbox" : "game.controller.route.playstation")
+        switch decision.reason {
+        case .gameSetting:
+            return L10n.string(decision.route == .xinput
+                               ? "game.controller.footer.xbox" : "game.controller.footer.playstation")
+        case .recipe: return L10n.string("game.controller.footer.recipe", route)
+        case .sonyPadLibrary: return L10n.string("game.controller.footer.sony_library")
+        case .sonyPadLibraryOldEngine:
+            return L10n.string("game.controller.footer.sony_old_engine", GraphicsBackend.sikarugir11.shortName)
+        case .xinputOnly: return L10n.string("game.controller.footer.xinput_only")
+        case .bottleDefault: return L10n.string("game.controller.footer.bottle", route)
         }
     }
 
@@ -348,6 +400,7 @@ struct GameSettingsView: View {
         updated.environment = ArgumentTokenizer.environment(fromLines: environmentText)
         updated.graphicsBackend = backendOverride
         updated.triggerProfile = triggerOverride
+        updated.controllerMode = controllerMode
         do {
             try bottleManager.updateGame(updated, in: bottle.id)
             if performance != bottle.performance {
@@ -369,6 +422,7 @@ struct GameSettingsView: View {
     private func shareSetupOnGitHub() {
         var staged = game
         staged.graphicsBackend = backendOverride
+        staged.controllerMode = controllerMode
         let recipe = UserRecipeStore.recipe(from: staged, in: bottle)
         let recipeJSON = (try? UserRecipeStore.encoded(recipe))
             .map { String(decoding: $0, as: UTF8.self) } ?? "{}"
@@ -399,6 +453,7 @@ struct GameSettingsView: View {
         // Capture the in-effect override the user may have just picked here.
         var staged = game
         staged.graphicsBackend = backendOverride
+        staged.controllerMode = controllerMode
         let recipe = UserRecipeStore.recipe(from: staged, in: bottle)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(game.name).fablerecipe"

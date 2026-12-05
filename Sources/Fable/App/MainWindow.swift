@@ -243,6 +243,7 @@ struct FableApp: App {
                 // inside Steam), re-match the DualSense trigger profile to it.
                 .onReceive(activityMonitor.$commands) { _ in
                     gameLauncher.refreshTriggers()
+                    gameLauncher.refreshControllerAdvice()
                 }
                 .environmentObject(appState)
                 .environmentObject(bottleManager)

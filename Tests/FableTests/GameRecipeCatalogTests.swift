@@ -88,18 +88,14 @@ import Testing
     }
 
     @Test
-    func aceCombat3RemixRecipeNamesTheControllerToggle() throws {
+    func aceCombat3RemixRecipePinsXboxControllers() throws {
         let r = try #require(GameRecipeCatalog.recipe(forExecutablePath: #"Program Files\ac3r-3d98f42\AC3R.exe"#))
         #expect(r.backend == .sikarugir)
         #expect(r.performance.frameRateCap == 60)
-        // The note sends DualSense users to a toggle by its label; if the
-        // label is renamed in BottleDetailView, this keeps the note honest.
-        let view = try String(contentsOf: URL(filePath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "Sources/Fable/UI/BottleDetailView.swift"), encoding: .utf8)
-        let label = "PlayStation Pads as Xbox (XInput)"
-        #expect(view.contains("Toggle(\"\(label)\""))
-        #expect(r.note.contains(label))
+        // XInput only: Fable switches PlayStation pads to Xbox mode for it,
+        // so the note no longer sends anyone to the bottle's toggle.
+        #expect(r.controllerMode == .xbox)
+        #expect(r.note.contains("XInput"))
     }
 
     @Test

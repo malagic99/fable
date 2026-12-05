@@ -69,7 +69,9 @@ final class UserRecipeStore: ObservableObject {
             backend: game.graphicsBackend ?? bottle.graphicsBackend,
             metalFX: bottle.performance.metalFXUpscaling,
             frameRateCap: bottle.performance.frameRateCap,
-            note: "Shared Fable recipe for \(game.name)."
+            note: "Shared Fable recipe for \(game.name).",
+            // Only a choice someone made carries over; automatic re-detects.
+            controllerMode: game.controllerMode == .automatic ? nil : game.controllerMode
         )
     }
 
