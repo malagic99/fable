@@ -396,6 +396,7 @@ final class GameLauncher: ObservableObject {
         // per-game layer so the bridge's own variables always hold.
         var launched = executable
         var arguments = ArgumentTokenizer.tokenize(game.arguments)
+        arguments = Self.steamClientArguments(arguments, executablePath: game.executablePath, runtime: runtimeBackend)
         if let appID = game.steamAppID {
             guard effectiveBackend == .sikarugir else { throw GameLaunchError.steamBridgeNeedsSikarugir }
             let bridge = try runtime.steamBridge().get()
@@ -431,6 +432,23 @@ final class GameLauncher: ObservableObject {
 
     /// Resolves the backend, Wine binary, and environment for a game using the
     /// configured managers. Throws if the executable is missing.
+    /// Steam's own client on Sikarugir's Wine 11 engine needs its embedded
+    /// browser fully in software: with only `-cef-disable-gpu-compositing`
+    /// (the template's default) every web helper runs but the window stays
+    /// black. Adding `-cef-disable-gpu` drew it (user-confirmed 2026-12-05,
+    /// Steam Ready (Wine 11 test)). DXMT runs on a copy of the same engine.
+    /// Any other launch passes through unchanged.
+    nonisolated static func steamClientArguments(
+        _ arguments: [String], executablePath: String, runtime: GraphicsBackend
+    ) -> [String] {
+        let exe = (executablePath.replacingOccurrences(of: "\\", with: "/") as NSString)
+            .lastPathComponent.lowercased()
+        guard exe == "steam.exe", runtime == .sikarugir11 || runtime == .dxmt,
+              !arguments.contains(where: { $0.lowercased() == "-cef-disable-gpu" })
+        else { return arguments }
+        return arguments + ["-cef-disable-gpu"]
+    }
+
     func makeLaunchPlan(_ game: Game, in bottle: Bottle) throws -> LaunchPlan {
         guard let deps else {
             assertionFailure("GameLauncher used before configure(_:)")
@@ -770,6 +788,10 @@ final class GameLauncher: ObservableObject {
             )
         }
 
+        // PlayStation pads: raw for games that read them natively, Xbox-style
+        // for XInput-only games. Settable only while the bottle is cold.
+        applyControllerRoute(for: prepared, in: fresh, bottleIsIdle: idle)
+
         try await prepareEngine(for: prepared, in: fresh)
 
         // Read before launching: launch() records the session, after which
@@ -920,6 +942,102 @@ final class GameLauncher: ObservableObject {
             }
         }
         deps.triggerController.reset()
+    }
+
+    // MARK: Controller routing
+
+    /// Games already checked this session (dropped once they stop), so a
+    /// warning shows once per run rather than on every activity scan.
+    private var controllerChecked: Set<Game.ID> = []
+
+    /// How PlayStation pads should reach `game`; see `ControllerRouting`.
+    func controllerDecision(for game: Game, in bottle: Bottle) -> ControllerRouting.Decision? {
+        guard let deps else { return nil }
+        return ControllerRouting.decision(
+            for: game, in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle))
+    }
+
+    /// Sets winebus's mode for `game` before its launch. A cold bottle gets
+    /// the game's route written; a running one can't change (winebus read
+    /// its setting at start), so a game that needs the other mode gets told
+    /// how to fix it instead of silently ignoring the pad.
+    private func applyControllerRoute(for game: Game, in bottle: Bottle, bottleIsIdle: Bool) {
+        guard let deps, let decision = controllerDecision(for: game, in: bottle) else { return }
+        controllerChecked.insert(game.id)
+        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+        let current = WineManager.currentPlayStationPadsAsXInput(at: prefix) ?? false
+        if current != decision.route.disableHidraw {
+            if bottleIsIdle {
+                deps.wineManager.writePlayStationPadsAsXInputOffline(decision.route.disableHidraw, at: prefix)
+            } else if decision.isGameSpecific {
+                deps.toastCenter.error(Self.controllerMismatchMessage(
+                    game: game.name, bottle: bottle.name, route: decision.route))
+                return
+            }
+        }
+        adviseEngine(for: game, in: bottle, decision: decision)
+        adviseBluetooth(for: game, decision: decision)
+    }
+
+    /// The same check for games started from inside Steam, which Fable only
+    /// sees through activity detection. Nothing can be changed by then, so
+    /// it only warns, once per run.
+    func refreshControllerAdvice() {
+        guard let deps else { return }
+        var active: Set<Game.ID> = []
+        for bottle in deps.bottleManager.bottles {
+            for game in bottle.games {
+                let launchedHere = isRunning(game.id)
+                guard launchedHere || deps.activityMonitor.isRunning(game, in: bottle) else { continue }
+                active.insert(game.id)
+                guard !launchedHere, controllerChecked.insert(game.id).inserted,
+                      let decision = controllerDecision(for: game, in: bottle),
+                      decision.isGameSpecific else { continue }
+                let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+                let current = WineManager.currentPlayStationPadsAsXInput(at: prefix) ?? false
+                if current != decision.route.disableHidraw {
+                    deps.toastCenter.error(Self.controllerMismatchMessage(
+                        game: game.name, bottle: bottle.name, route: decision.route))
+                } else {
+                    adviseEngine(for: game, in: bottle, decision: decision)
+                    adviseBluetooth(for: game, decision: decision)
+                }
+            }
+        }
+        controllerChecked.formIntersection(active)
+    }
+
+    /// Warns when the game reads the DualSense through Sony's library and
+    /// the engine can't run it, and names the engine that can.
+    private func adviseEngine(for game: Game, in bottle: Bottle, decision: ControllerRouting.Decision) {
+        guard let deps, decision.needsNewerEngine else { return }
+        let engine = game.graphicsBackend ?? bottle.graphicsBackend
+        deps.toastCenter.show(Self.controllerEngineMessage(
+            game: game.name, engine: engine.shortName, route: decision.route))
+    }
+
+    nonisolated static func controllerEngineMessage(
+        game: String, engine: String, route: ControllerRouting.Route
+    ) -> String {
+        L10n.string(route == .xinput ? "controller.engine.xinput_fallback" : "controller.engine.no_fallback",
+                    game, engine, GraphicsBackend.sikarugir11.shortName)
+    }
+
+    /// Warns when a game that reads PlayStation pads itself meets one on
+    /// Bluetooth, which Wine doesn't pass through intact yet.
+    private func adviseBluetooth(for game: Game, decision: ControllerRouting.Decision) {
+        guard let deps, decision.route == .playStationNative, decision.isGameSpecific,
+              !decision.needsNewerEngine,
+              let pad = HIDControllerScanner.playStationPadOnBluetooth(in: HIDControllerScanner.scan())
+        else { return }
+        deps.toastCenter.show(L10n.string("controller.bluetooth_native", game.name, pad.name))
+    }
+
+    nonisolated static func controllerMismatchMessage(
+        game: String, bottle: String, route: ControllerRouting.Route
+    ) -> String {
+        L10n.string(route == .playStationNative ? "controller.mismatch.playstation" : "controller.mismatch.xbox",
+                    game, bottle)
     }
 
     // MARK: One runtime per prefix (the version-mismatch gate)

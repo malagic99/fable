@@ -499,7 +499,6 @@
 "Get Homebrew"                 = "Obtener Homebrew";
 "Fable will run:"              = "Fable ejecutará:";
 "PlayStation Pads as Xbox (XInput)" = "Mandos PlayStation como Xbox (XInput)";
-"Turn on if a game ignores your DualSense or DualShock but supports Xbox controllers. Leave off for games with built-in PlayStation support." = "Actívalo si un juego ignora tu DualSense o DualShock pero admite mandos de Xbox. Déjalo desactivado en juegos con soporte nativo de PlayStation.";
 
 /* Health badge (glyph + label + colour; never colour alone) */
 "health.verified"               = "Verificado";
@@ -831,3 +830,24 @@
 "Couldn't Launch Game" = "No se pudo iniciar el juego";
 "Rename Bottle" = "Renombrar botella";
 "Deselect All" = "Deseleccionar todo";
+
+/* Per-game controller mode */
+"controller.mismatch.playstation" = "%1$@ lee los mandos PlayStation directamente, pero %2$@ ya se está ejecutando con los mandos en modo Xbox, así que el juego puede no ver tu mando. Cierra todo en la botella, Steam incluido, y luego inicia %1$@ desde Fable.";
+"controller.mismatch.xbox" = "%1$@ solo lee mandos a través de XInput, pero %2$@ ya se está ejecutando con los mandos PlayStation en modo directo, así que el juego puede no ver tu mando. Cierra todo en la botella, Steam incluido, y luego inicia %1$@ desde Fable.";
+"controller.bluetooth_native" = "%1$@ lee tu %2$@ directamente, y Wine todavía no puede pasar intacta la entrada Bluetooth de un mando PlayStation. Si el mando no responde, conéctalo con un cable USB.";
+"game.controller.mode.automatic" = "Automático";
+"game.controller.route.playstation" = "PlayStation (nativo)";
+"game.controller.route.xbox" = "Xbox (XInput)";
+"game.controller.footer.playstation" = "El juego recibe el mando PlayStation directamente, para juegos con soporte propio de DualSense o DualShock.";
+"game.controller.footer.xbox" = "El juego ve los mandos PlayStation como un mando de Xbox, para juegos que de otro modo los ignoran.";
+"game.controller.footer.recipe" = "Automático elige %@: lo indica la receta probada de Fable para este juego.";
+"game.controller.footer.sony_library" = "Automático elige PlayStation (nativo): el juego incluye la biblioteca de mandos de Sony.";
+"game.controller.footer.xinput_only" = "Automático elige Xbox (XInput): el juego solo lee mandos a través de XInput.";
+"game.controller.footer.bottle" = "Automático sigue el ajuste de la botella, %@: Fable no puede deducirlo del juego.";
+"game.controller.footer.applies" = "Se aplica cuando arranca la botella; si Steam u otro juego ya se está ejecutando en ella, ciérralos primero.";
+"PlayStation Pads" = "Mandos PlayStation";
+"The default for games Fable can't classify. Fable picks per game when it can tell, and each game's settings can override it." = "El valor predeterminado para juegos que Fable no puede clasificar. Fable elige por juego cuando puede deducirlo, y los ajustes de cada juego pueden cambiarlo.";
+"controller.engine.xinput_fallback" = "%1$@ lee el DualSense con la biblioteca propia de Sony, que no funciona en %2$@. Fable le presenta tu mando como un mando de Xbox. Para el soporte completo de DualSense, cambia el backend gráfico del juego a %3$@.";
+"controller.engine.no_fallback" = "%1$@ lee el DualSense con la biblioteca propia de Sony, que no funciona en %2$@, así que el juego puede no ver tu mando. Cambia el backend gráfico del juego a %3$@.";
+"game.controller.footer.sony_old_engine" = "Automático elige Xbox (XInput): el juego incluye la biblioteca de mandos de Sony, que no funciona en este motor. %@ la ejecuta, con soporte completo de DualSense.";
+"game.controller.footer.engine_note" = "La biblioteca de mandos de Sony de este juego necesita %@ para funcionar.";

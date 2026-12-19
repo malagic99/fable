@@ -394,3 +394,22 @@
 "shaders.backup_failed" = "Couldn’t back the shaders up to %@. Nothing was removed from this Mac.";
 "log.showing_tail" = "Showing the end of a large log. Reveal in Finder for all of it.";
 "log.unavailable" = "(log file unavailable)";
+
+/* Per-game controller mode */
+"controller.mismatch.playstation" = "%1$@ reads PlayStation pads directly, but %2$@ is already running with pads set to Xbox mode, so the game may not see your controller. Quit everything in the bottle, Steam included, then start %1$@ from Fable.";
+"controller.mismatch.xbox" = "%1$@ reads controllers through XInput only, but %2$@ is already running with PlayStation pads passed through raw, so the game may not see your controller. Quit everything in the bottle, Steam included, then start %1$@ from Fable.";
+"controller.bluetooth_native" = "%1$@ reads your %2$@ directly, and Wine can't pass a PlayStation pad's Bluetooth input through intact yet. If the controller does nothing, connect it with a USB cable.";
+"game.controller.mode.automatic" = "Automatic";
+"game.controller.route.playstation" = "PlayStation (native)";
+"game.controller.route.xbox" = "Xbox (XInput)";
+"game.controller.footer.playstation" = "The game gets the PlayStation pad itself, for games with built-in DualSense or DualShock support.";
+"game.controller.footer.xbox" = "The game sees PlayStation pads as an Xbox controller, for games that ignore them otherwise.";
+"game.controller.footer.recipe" = "Automatic picks %@: Fable's tested recipe for this game says so.";
+"game.controller.footer.sony_library" = "Automatic picks PlayStation (native): the game ships Sony's own pad library.";
+"game.controller.footer.xinput_only" = "Automatic picks Xbox (XInput): the game reads controllers through XInput only.";
+"game.controller.footer.bottle" = "Automatic follows the bottle's setting, %@: Fable can't tell from the game.";
+"game.controller.footer.applies" = "Applies when the bottle starts; if Steam or another game is already running in it, quit them first.";
+"controller.engine.xinput_fallback" = "%1$@ reads the DualSense through Sony's own library, which can't run on %2$@. Fable is presenting your pad to it as an Xbox controller instead. For full DualSense support, switch the game's graphics backend to %3$@.";
+"controller.engine.no_fallback" = "%1$@ reads the DualSense through Sony's own library, which can't run on %2$@, so the game may not see your pad. Switch the game's graphics backend to %3$@.";
+"game.controller.footer.sony_old_engine" = "Automatic picks Xbox (XInput): the game ships Sony's pad library, which can't run on this engine. %@ runs it, with full DualSense support.";
+"game.controller.footer.engine_note" = "Sony's pad library in this game needs %@ to work.";

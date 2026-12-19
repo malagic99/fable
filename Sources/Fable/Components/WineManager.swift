@@ -204,6 +204,46 @@ final class WineManager: ObservableObject {
         return nil
     }
 
+    /// `system.reg` text with winebus's `DisableHidraw` set to `enabled`, or
+    /// nil when it already is, or the winebus key isn't there (wineboot
+    /// creates it in every prefix; without it there's no safe place to write).
+    nonisolated static func settingPlayStationPadsAsXInput(_ enabled: Bool, inSystemReg text: String) -> String? {
+        let value = #""DisableHidraw"=dword:"# + (enabled ? "00000001" : "00000000")
+        var lines = text.components(separatedBy: "\n")
+        guard let header = lines.firstIndex(where: {
+            $0.hasPrefix("[") && $0.contains(#"\\Services\\winebus]"#)
+        }) else { return nil }
+        // The section runs to the next blank line or header.
+        var end = header + 1
+        while end < lines.count, !lines[end].isEmpty, !lines[end].hasPrefix("[") { end += 1 }
+        if let existing = (header + 1..<end).first(where: { lines[$0].hasPrefix(#""DisableHidraw"="#) }) {
+            guard lines[existing] != value else { return nil }
+            lines[existing] = value
+        } else {
+            // After the header's metadata lines (#time, #class).
+            var insert = header + 1
+            while insert < end, lines[insert].hasPrefix("#") { insert += 1 }
+            lines.insert(value, at: insert)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Sets winebus's `DisableHidraw` by editing `system.reg` directly. For a
+    /// cold prefix only, right before a launch: `wine reg add` would start the
+    /// prefix's services first, and winebus would read the old value before
+    /// the write landed. The CALLER must ensure no wineserver is live on the
+    /// prefix (it holds the registry in memory and would overwrite the file).
+    /// Returns false when nothing could be written.
+    @discardableResult
+    nonisolated func writePlayStationPadsAsXInputOffline(_ enabled: Bool, at prefix: URL) -> Bool {
+        let systemReg = prefix.appending(path: "system.reg")
+        guard let text = try? String(contentsOf: systemReg, encoding: .utf8) else { return false }
+        guard let updated = Self.settingPlayStationPadsAsXInput(enabled, inSystemReg: text) else {
+            return (Self.currentPlayStationPadsAsXInput(at: prefix) ?? false) == enabled
+        }
+        return (try? updated.write(to: systemReg, atomically: true, encoding: .utf8)) != nil
+    }
+
     /// Makes the prefix's winebus setting match `enabled`, writing only when
     /// it has drifted. A missing value already means "off" (Wine's default),
     /// so nothing is written for an untouched bottle.

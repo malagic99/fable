@@ -29,6 +29,8 @@ enum HIDControllerScanner {
         /// True when the device declares itself a joystick or gamepad, so
         /// macOS and Wine will both route it as one.
         let presentsAsGamepad: Bool
+        /// The connection as IOKit names it ("USB", "Bluetooth", …).
+        var transport: String? = nil
 
         var id: String { "\(vendorID):\(productID):\(name)" }
     }
@@ -45,6 +47,21 @@ enum HIDControllerScanner {
     private static let controllerVendors: Set<Int> = [
         0x28DE,   // Valve — Steam Controller, incl. the 2026 model (0x1303)
     ]
+
+    /// Sony's USB vendor id, shared by the DualSense, DualSense Edge and
+    /// DualShock 4.
+    static let sonyVendorID = 0x054C
+
+    /// The first PlayStation pad among `devices` that is connected over
+    /// Bluetooth. Wine rewrites such a pad's input into a cut-down report
+    /// until a game writes to it, so a game that reads the pad itself
+    /// (Sony's library) can get nothing usable. USB has no such step.
+    static func playStationPadOnBluetooth(in devices: [Device]) -> Device? {
+        devices.first {
+            $0.vendorID == sonyVendorID && $0.presentsAsGamepad
+                && $0.transport?.caseInsensitiveCompare("Bluetooth") == .orderedSame
+        }
+    }
 
     /// Every HID device that is, or plausibly is, a game controller.
     static func scan() -> [Device] {
@@ -70,7 +87,8 @@ enum HIDControllerScanner {
             name: stringProperty(device, kIOHIDProductKey) ?? "Unknown controller",
             vendorID: vendorID,
             productID: intProperty(device, kIOHIDProductIDKey) ?? 0,
-            presentsAsGamepad: presentsAsGamepad
+            presentsAsGamepad: presentsAsGamepad,
+            transport: stringProperty(device, kIOHIDTransportKey)
         )
     }
 

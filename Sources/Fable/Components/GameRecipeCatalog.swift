@@ -15,11 +15,14 @@ struct GameRecipe: Codable, Hashable, Sendable {
     let note: String
     /// Dependency ids from `DependencyCatalog` the game needs installed.
     let dependencies: [String]
+    /// How PlayStation pads should reach the game, when testing showed it
+    /// matters. nil = let Fable decide from the executable.
+    let controllerMode: ControllerMode?
 
     init(
         name: String, executables: [String], backend: GraphicsBackend,
         metalFX: Bool, frameRateCap: Int?, note: String,
-        dependencies: [String] = []
+        dependencies: [String] = [], controllerMode: ControllerMode? = nil
     ) {
         self.name = name
         self.executables = executables
@@ -28,6 +31,7 @@ struct GameRecipe: Codable, Hashable, Sendable {
         self.frameRateCap = frameRateCap
         self.note = note
         self.dependencies = dependencies
+        self.controllerMode = controllerMode
     }
 
     init(from decoder: Decoder) throws {
@@ -39,6 +43,7 @@ struct GameRecipe: Codable, Hashable, Sendable {
         frameRateCap = try container.decodeIfPresent(Int.self, forKey: .frameRateCap)
         note = try container.decode(String.self, forKey: .note)
         dependencies = try container.decodeIfPresent([String].self, forKey: .dependencies) ?? []
+        controllerMode = try? container.decodeIfPresent(ControllerMode.self, forKey: .controllerMode)
     }
 
     /// The performance preset this recipe prescribes.
@@ -119,7 +124,8 @@ enum GameRecipeCatalog {
         GameRecipe(
             name: "Ace Combat 3 Remix", executables: ["ac3r.exe"],
             backend: .sikarugir, metalFX: true, frameRateCap: 60,
-            note: "D3D12 PC port (development build). Validated ~3 h on an M4 Pro (24 GB). In settings.exe turn OFF ray tracing and DLSS — DLSS isn't available on a Mac GPU, and with them on the game crashes 1–3 minutes into a mission. It reads controllers through XInput only: for a DualSense, turn on the bottle's \"PlayStation Pads as Xbox (XInput)\"."
+            note: "D3D12 PC port (development build). Validated ~3 h on an M4 Pro (24 GB). In settings.exe turn OFF ray tracing and DLSS — DLSS isn't available on a Mac GPU, and with them on the game crashes 1–3 minutes into a mission. It reads controllers through XInput only, so Fable presents PlayStation pads to it as an Xbox controller.",
+            controllerMode: .xbox
         ),
     ]
 

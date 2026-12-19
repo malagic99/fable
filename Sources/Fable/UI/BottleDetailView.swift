@@ -172,7 +172,7 @@ struct BottleDetailView: View {
                     set: { setPlayStationPadsAsXInput($0, bottle: bottle) }
                 ))
                 .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle))
-                .help("Turn on if a game ignores your DualSense or DualShock but supports Xbox controllers. Leave off for games with built-in PlayStation support.")
+                .help("The default for games Fable can't classify. Fable picks per game when it can tell, and each game's settings can override it.")
             } header: {
                 Text("Controllers")
             }

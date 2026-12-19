@@ -41,6 +41,9 @@ struct Game: Codable, Identifiable, Hashable, Sendable {
     /// game across bottles — and changes nothing about how it launches;
     /// `steamAppID` is the bridge's.
     var storeAppID: Int?
+    /// How PlayStation pads reach this game. `automatic` decides from the
+    /// recipe and the executable; see `ControllerRouting`.
+    var controllerMode: ControllerMode = .automatic
 
     init(
         id: UUID = UUID(),
@@ -73,6 +76,9 @@ struct Game: Codable, Identifiable, Hashable, Sendable {
         triggerProfile = try container.decodeIfPresent(TriggerProfile.self, forKey: .triggerProfile)
         steamAppID = try container.decodeIfPresent(Int.self, forKey: .steamAppID)
         storeAppID = try? container.decodeIfPresent(Int.self, forKey: .storeAppID)
+        // An unknown value (a newer Fable's) falls back to automatic instead
+        // of failing the whole bottle.
+        controllerMode = (try? container.decodeIfPresent(ControllerMode.self, forKey: .controllerMode)) ?? .automatic
     }
 
     /// The trigger profile actually in effect: the game's override, else the
