@@ -26,7 +26,7 @@ struct LibrarySection: Identifiable {
     var wine: [LibraryEntry] = []
     var native: [NativeGame] = []
     /// Owned on Steam, not installed — only ever in the trailing "owned" section.
-    var owned: [SteamOwnedGame] = []
+    var owned: [SteamOwnedTitle] = []
 
     var isEmpty: Bool { wine.isEmpty && native.isEmpty && owned.isEmpty }
 }
@@ -137,8 +137,8 @@ struct LibraryFilter: Codable, Equatable, Sendable {
 
     /// What survives the filter. Pure.
     func apply(
-        entries: [LibraryEntry], natives: [NativeGame], owned: [SteamOwnedGame]
-    ) -> (entries: [LibraryEntry], natives: [NativeGame], owned: [SteamOwnedGame]) {
+        entries: [LibraryEntry], natives: [NativeGame], owned: [SteamOwnedTitle]
+    ) -> (entries: [LibraryEntry], natives: [NativeGame], owned: [SteamOwnedTitle]) {
         let showInstalled = availability != .owned
         let showOwned = availability != .installed
         return (
@@ -157,7 +157,7 @@ extension LibraryGrouping {
         filter: LibraryFilter,
         entries: [LibraryEntry],
         natives: [NativeGame],
-        owned: [SteamOwnedGame],
+        owned: [SteamOwnedTitle],
         bottles: [Bottle],
         confidence: (LibraryEntry) -> GameConfidence
     ) -> [LibrarySection] {

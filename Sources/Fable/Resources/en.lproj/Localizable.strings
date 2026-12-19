@@ -324,6 +324,12 @@
 "steam_owned.install_started" = "Steam is opening the install for “%1$@” in %2$@.";
 "steam_owned.manage" = "Manage…";
 "steam_owned.set_up" = "Set Up…";
+"steam_owned.fetched_summary_accounts" = "%1$@ games across %2$@ accounts · fetched %3$@";
+"steam_owned.error.for_account" = "%1$@: %2$@";
+"steam_owned.all_installed_account" = "Every game on your Steam account is already on the wall.";
+"steam_owned.all_installed_accounts" = "Every game on your Steam accounts is already on the wall.";
+"steam_owned.tile_help" = "Owned on Steam, not installed";
+"steam_owned.owned_by" = "Owned on Steam by %@, not installed";
 "wall.section.owned" = "Owned on Steam — not installed";
 "health.owned" = "Owned";
 "filter.availability.all" = "All games";
