@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.4.2 — 2026-12-19
+
+**Every Steam account on the wall, and PlayStation pads that reach the game.** Pre-release.
+
+- **Owned games from every signed-in Steam account.** The wall merges each
+  account's library into one tile per game. A badge shows which account owns
+  it, or "2" when both do, and the side panel has an "Owned by" line with
+  Steam playtime added up across accounts.
+  - A new account picker (All Accounts or one account) appears when more than
+    one account is signed in.
+  - Switching accounts in Steam refreshes the list by itself; no Refresh
+    needed. Fable now reads Steam's current sign-in files, which no longer
+    mark the active account the old way.
+  - "Install with Steam" prefers a bottle signed in to an account that owns
+    the game.
+- **PlayStation pads, per game.** Each game's Tune sheet has a "PlayStation
+  Pads" setting: Automatic, PlayStation (native) or Xbox (XInput).
+  - Automatic reads the game itself: games that ship Sony's pad library get
+    the pad natively, and games that only read XInput see it as an Xbox
+    controller. Ace Combat 3 Remix's recipe now does this for you.
+  - Fable applies the mode when the bottle starts. If Steam or another game
+    already runs there in the other mode, Fable tells you how to fix it
+    instead of leaving the pad silently ignored.
+  - Sony's pad library can't run on the Sikarugir 10 engine; Fable falls
+    back to Xbox mode there and suggests Sikarugir 11, where it works.
+  - A PlayStation-native game with the pad on Bluetooth gets a "use a USB
+    cable" notice, since Wine can't pass that input through intact yet.
+- **Steam's window is no longer black on Wine 11 engines** (Sikarugir 11
+  and DXMT).
+
 ## v1.4.1 — 2026-12-04
 
 **One tile per game, and fixes from a code-quality scan.** Pre-release.
