@@ -28,6 +28,12 @@ struct SteamOwnedSetupView: View {
 
     private var canFetch: Bool { chosenSteamID != nil && ownedStore.hasKey && !ownedStore.isFetching }
 
+    /// Every account a fetch covers: each one signed in on this Mac, plus the
+    /// one chosen here (typed in by hand, say).
+    private var fetchIDs: [String] {
+        SteamOwnedGames.accountIDs(detected: accounts, saved: chosenSteamID ?? "")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
@@ -89,7 +95,7 @@ struct SteamOwnedSetupView: View {
             Label("Before you start", systemImage: "hand.raised")
                 .font(.callout.weight(.semibold))
             bullet("lock.shield", "Your key stays on this Mac, in the macOS Keychain. It is never written to Fable’s settings, logs, feedback reports, backups or shared bottles, and it isn’t synced to iCloud.")
-            bullet("arrow.up.right.circle", "Fable contacts Steam only when you press Fetch. It sends your key and SteamID to Valve (api.steampowered.com) and nowhere else. Nothing goes to Fable’s developers.")
+            bullet("arrow.up.right.circle", "Fable contacts Steam when you press Fetch, and when a Steam account it hasn’t listed yet, or a different active account, signs in on this Mac. It sends your key and each SteamID to Valve (api.steampowered.com) and nowhere else. Nothing goes to Fable’s developers.")
             bullet("key", "A Web API key works like a password for Steam’s Web API. Don’t share it. You can revoke it at any time on Steam’s API key page.")
             bullet("eye", "Steam only lists games when your profile’s “Game details” are visible. If the list comes back empty, check your Steam privacy settings.")
             bullet("info.circle", "Getting a key requires Steam Guard Mobile Authenticator on your account. Fable isn’t affiliated with Valve. After a Fable update, macOS may ask whether Fable can use the key in your Keychain; choose Always Allow.")
@@ -118,7 +124,7 @@ struct SteamOwnedSetupView: View {
                     Text("Another account…").tag("other")
                 }
                 .labelsHidden()
-                Text("Found on this Mac in Steam’s own sign-in list. Only the account number is saved.")
+                Text("Found on this Mac in Steam’s own sign-in lists. Fable fetches the games of every account here and shows them together; you can show one account at a time in the wall’s filters. Only account numbers are saved.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if accounts.isEmpty || useManualID {
@@ -175,8 +181,9 @@ struct SteamOwnedSetupView: View {
                 Button {
                     guard let id = chosenSteamID else { return }
                     settingsManager.settings.steamOwnedSteamID = id
+                    let ids = fetchIDs
                     Task {
-                        await ownedStore.refresh(steamID: id)
+                        await ownedStore.refresh(steamIDs: ids)
                         if case .idle = ownedStore.phase { settingsManager.settings.steamOwnedEnabled = true }
                     }
                 } label: {
@@ -194,10 +201,15 @@ struct SteamOwnedSetupView: View {
             if case .failed(let message) = ownedStore.phase {
                 Text(message).font(.caption).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if let fetched = ownedStore.lastFetched, let id = chosenSteamID {
-                Text(L10n.string("steam_owned.fetched_summary",
-                                 String(ownedStore.games(for: id).count),
-                                 fetched.formatted(.relative(presentation: .named))))
+            } else if let fetched = ownedStore.lastFetched, chosenSteamID != nil {
+                let listed = fetchIDs.filter { ownedStore.fetchedAt(for: $0) != nil }
+                Text(listed.count > 1
+                    ? L10n.string("steam_owned.fetched_summary_accounts",
+                                  String(ownedStore.titles(for: listed).count), String(listed.count),
+                                  fetched.formatted(.relative(presentation: .named)))
+                    : L10n.string("steam_owned.fetched_summary",
+                                  String(ownedStore.games(for: listed.first ?? "").count),
+                                  fetched.formatted(.relative(presentation: .named))))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("Show Owned Games on the Wall", isOn: $settingsManager.settings.steamOwnedEnabled)
@@ -267,10 +279,26 @@ extension BottleManager {
     /// The ready bottles with Steam installed, those that have signed in
     /// `steamID` first.
     func steamBottles(preferring steamID: String) -> [Bottle] {
-        let withSteam = bottles.filter { $0.status == .ready && steamRoot(for: $0) != nil }
-        let known = withSteam.filter { bottle in
-            steamRoot(for: bottle).map { SteamOwnedGames.steamRoot($0, knows: steamID) } ?? false
+        SteamOwnedGames.preferring(steamBottleAccounts(), owners: [steamID])
+    }
+
+    /// The ready bottles with Steam installed, each with the accounts its
+    /// Steam has signed in. Reads each bottle's `loginusers.vdf` — call once
+    /// per render, then order per game with ``SteamOwnedGames/preferring(_:owners:)``.
+    func steamBottleAccounts() -> [(item: Bottle, accounts: Set<String>)] {
+        bottles.compactMap { bottle in
+            guard bottle.status == .ready, let root = steamRoot(for: bottle) else { return nil }
+            let text = SteamAppManifest.readText(at: root.appending(path: "config/loginusers.vdf")) ?? ""
+            return (bottle, Set(SteamOwnedGames.accounts(fromLoginUsers: text).map(\.steamID)))
         }
-        return known + withSteam.filter { candidate in !known.contains { $0.id == candidate.id } }
+    }
+
+    /// The Steam accounts signed in anywhere on this Mac Fable can read,
+    /// most recently used first. Reads local files off the main actor.
+    func signedInSteamAccounts() async -> [SteamAccount] {
+        let files = knownSteamRoots().map { $0.appending(path: "config/loginusers.vdf") }
+        return await Task.detached(priority: .utility) {
+            SteamOwnedGames.accounts(loginUsersFiles: files)
+        }.value
     }
 }

@@ -26,7 +26,7 @@ struct GameWallView: View {
     private enum Selection: Hashable {
         case wine(LibraryEntry.ID)
         case native(NativeGame.ID)
-        case owned(SteamOwnedGame.ID)
+        case owned(SteamOwnedTitle.ID)
     }
 
     @State private var searchText = ""
@@ -118,19 +118,37 @@ struct GameWallView: View {
 
     private var filter: LibraryFilter { settingsManager.settings.libraryFilter }
 
-    /// Owned on Steam, not installed anywhere Fable knows of. Empty unless the
-    /// user turned the feature on.
-    private var ownedEntries: [SteamOwnedGame] {
+    /// The Steam accounts the wall can show owned games for.
+    private var ownedAccountIDs: [String] {
+        steamOwned.knownAccountIDs(saved: settingsManager.settings.steamOwnedSteamID)
+    }
+
+    /// The accounts shown now: every one, or the one picked in the filters.
+    private var shownOwnedAccountIDs: [String] {
+        SteamOwnedGames.steamIDs(for: settingsManager.settings.steamOwnedView, known: ownedAccountIDs)
+    }
+
+    /// Owned on Steam, not installed anywhere Fable knows of, one tile per
+    /// game whichever accounts own it. Empty unless the user turned the
+    /// feature on.
+    private var ownedEntries: [SteamOwnedTitle] {
         let settings = settingsManager.settings
         guard settings.steamOwnedEnabled else { return [] }
         var installed = installedSteamAppIDs
         installed.formUnion(nativeGames.games.compactMap(\.steamAppID))
         installed.formUnion(bottleManager.bottles.flatMap { $0.games.compactMap(\.steamAppID) })
         return SteamOwnedGames.notInstalled(
-            steamOwned.games(for: settings.steamOwnedSteamID), installed: installed, query: searchText)
+            steamOwned.titles(for: shownOwnedAccountIDs), installed: installed, query: searchText)
     }
 
-    private var selectedOwned: SteamOwnedGame? {
+    /// Who owns a title, for its tile — nil when only one account is shown,
+    /// where it would say nothing.
+    private func ownerBadge(_ title: SteamOwnedTitle) -> OwnerBadge? {
+        guard shownOwnedAccountIDs.count > 1 else { return nil }
+        return OwnerBadge(title: title, names: title.ownerIDs.map(steamOwned.displayName(of:)))
+    }
+
+    private var selectedOwned: SteamOwnedTitle? {
         guard case .owned(let id) = selection else { return nil }
         return ownedEntries.first { $0.id == id }
     }
@@ -295,8 +313,7 @@ struct GameWallView: View {
                         // square of the library (scan 2026-12-04).
                         let highlightedWineID = (selectedOwned == nil && selectedNative == nil) ? selectedWine?.id : nil
                         let hasNativeSteam = SteamAppManifest.nativeSteamRoot() != nil
-                        let steamBottles = ownedEntries.isEmpty ? [] : bottleManager.steamBottles(
-                            preferring: settingsManager.settings.steamOwnedSteamID)
+                        let steamBottleAccounts = ownedEntries.isEmpty ? [] : bottleManager.steamBottleAccounts()
                         LazyVStack(alignment: .leading, spacing: 18) {
                             // An empty library still gets the add tile.
                             ForEach(sections.isEmpty ? [LibrarySection(id: "all", title: nil)] : sections) { section in
@@ -345,8 +362,10 @@ struct GameWallView: View {
                                     ForEach(section.owned) { game in
                                         OwnedCoverCard(
                                             game: game,
+                                            owners: ownerBadge(game),
                                             isSelected: selection == .owned(game.id),
-                                            steamBottles: steamBottles,
+                                            // Bottles signed in to an account that owns it first.
+                                            steamBottles: SteamOwnedGames.preferring(steamBottleAccounts, owners: game.ownerIDs),
                                             install: { installThroughSteam(game, in: $0) }
                                         )
                                         .onTapGesture { selection = .owned(game.id) }
@@ -382,7 +401,9 @@ struct GameWallView: View {
             if let selectedOwned {
                 OwnedInspector(
                     game: selectedOwned,
-                    steamBottles: bottleManager.steamBottles(preferring: settingsManager.settings.steamOwnedSteamID),
+                    ownerNames: selectedOwned.ownerIDs.map(steamOwned.displayName(of:)),
+                    steamBottles: SteamOwnedGames.preferring(
+                        bottleManager.steamBottleAccounts(), owners: selectedOwned.ownerIDs),
                     install: { installThroughSteam(selectedOwned, in: $0) }
                 )
                 .frame(minWidth: Self.inspectorMinimumWidth, idealWidth: Self.inspectorIdealWidth,
@@ -425,7 +446,21 @@ struct GameWallView: View {
                 roots.reduce(into: Set<Int>()) { $0.formUnion(SteamOwnedGames.installedAppIDs(steamRoot: $1)) }
             }.value
         }
+        // Watches which Steam accounts are signed in on this Mac (their
+        // sign-in lists only, off the main thread). A new account, or a
+        // switch of the active one, fetches that account's owned games —
+        // no Refresh press needed.
+        .task(id: settingsManager.settings.steamOwnedEnabled) {
+            while !Task.isCancelled {
+                let current = await bottleManager.signedInSteamAccounts()
+                await steamOwned.accountsDidChange(current, autoRefresh: settingsManager.settings.steamOwnedEnabled)
+                try? await Task.sleep(for: .seconds(Self.accountPollInterval))
+            }
+        }
     }
+
+    /// How often the wall re-reads Steam's sign-in lists.
+    static let accountPollInterval: Double = 15
 
     /// Changes when a bottle or a game on the wall changes, or the owned list does.
     private var installedScanKey: String {
@@ -439,7 +474,7 @@ struct GameWallView: View {
             ContentUnavailableView {
                 Label("See every game you own on Steam", systemImage: "icloud.and.arrow.down")
             } description: {
-                Text("Optional. Uses your own Steam Web API key, stored in your Keychain. Fable contacts Steam only when you ask.")
+                Text("Optional. Uses your own Steam Web API key, stored in your Keychain. Fable contacts Steam when you ask, and when a Steam account it hasn’t listed yet signs in on this Mac.")
             } actions: {
                 Button("Set Up…") { isShowingOwnedSetup = true }
                     .buttonStyle(.borderedProminent)
@@ -448,7 +483,9 @@ struct GameWallView: View {
             ContentUnavailableView(
                 "Everything you own is installed",
                 systemImage: "checkmark.circle",
-                description: Text("Every game on your Steam account is already on the wall.")
+                description: Text(shownOwnedAccountIDs.count > 1
+                    ? L10n.string("steam_owned.all_installed_accounts")
+                    : L10n.string("steam_owned.all_installed_account"))
             )
         }
     }
@@ -456,7 +493,7 @@ struct GameWallView: View {
     /// Hands `steam://install/<appid>` to the Steam in `bottle`: a running
     /// Steam opens its install dialog, a stopped one starts and then opens it.
     /// The game joins the wall through the usual Steam sync once installed.
-    private func installThroughSteam(_ game: SteamOwnedGame, in bottle: Bottle) {
+    private func installThroughSteam(_ game: SteamOwnedTitle, in bottle: Bottle) {
         let steamEntry = bottle.games.first {
             $0.executablePath.caseInsensitiveCompare(SteamPaths.exeRelative) == .orderedSame
         }
@@ -1011,7 +1048,8 @@ private struct NativeSteamImportView: View {
 /// A game the user owns on Steam but hasn't installed: dimmed, marked
 /// "Owned", no Play. Double-click — or the menu — installs it through Steam.
 private struct OwnedCoverCard: View {
-    let game: SteamOwnedGame
+    let game: SteamOwnedTitle
+    let owners: OwnerBadge?
     let isSelected: Bool
     let steamBottles: [Bottle]
     let install: (Bottle) -> Void
@@ -1036,13 +1074,16 @@ private struct OwnedCoverCard: View {
         }
         .saturation(isSelected ? 1 : 0.25)
         .opacity(isSelected ? 1 : 0.62)
+        .overlay(alignment: .topTrailing) {
+            if let owners { owners.padding(11) }
+        }
         .onTapGesture(count: 2) {
             if let bottle = steamBottles.first { install(bottle) }
         }
         .task(id: game.id) {
-            await artworkStore.fetchIfNeeded(owned: game, settings: settingsManager.settings)
+            await artworkStore.fetchIfNeeded(owned: game.game, settings: settingsManager.settings)
         }
-        .help("Owned on Steam, not installed")
+        .help(owners?.helpText ?? L10n.string("steam_owned.tile_help"))
     }
 
     @ViewBuilder
@@ -1059,9 +1100,38 @@ private struct OwnedCoverCard: View {
     }
 }
 
+/// Which accounts own a game, on its tile: one person and the account's
+/// name, or two people and how many accounts — shown once, never as a
+/// second tile.
+private struct OwnerBadge: View {
+    let title: SteamOwnedTitle
+    let names: [String]
+
+    var helpText: String {
+        L10n.string("steam_owned.owned_by", ListFormatter.localizedString(byJoining: names))
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: title.isShared ? "person.2.fill" : "person.fill")
+            Text(verbatim: title.isShared ? String(names.count) : (names.first ?? ""))
+                .lineLimit(1)
+        }
+        .font(.caption2.weight(.medium))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .frame(maxWidth: 110, alignment: .trailing)
+        .background(.black.opacity(0.55), in: Capsule())
+        .foregroundStyle(.white)
+        .accessibilityLabel(helpText)
+    }
+}
+
 /// What's known about an owned game, and the way to get it on the wall.
 private struct OwnedInspector: View {
-    let game: SteamOwnedGame
+    let game: SteamOwnedTitle
+    /// Every account that owns it, by name.
+    let ownerNames: [String]
     let steamBottles: [Bottle]
     let install: (Bottle) -> Void
 
@@ -1119,6 +1189,13 @@ private struct OwnedInspector: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 9) {
+                if !ownerNames.isEmpty {
+                    fact("Owned by") {
+                        Text(verbatim: ListFormatter.localizedString(byJoining: ownerNames))
+                            .multilineTextAlignment(.trailing)
+                            .lineLimit(3)
+                    }
+                }
                 if let playtime = GameStatsStore.formattedPlaytime(seconds: TimeInterval(game.playtimeMinutes * 60)) {
                     fact("Playtime on Steam") { Text(playtime) }
                 }
@@ -1209,11 +1286,14 @@ private struct LibraryFilterColumn: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 if case .failed(let message) = steamOwned.phase {
-                    Text(message).font(.caption2).foregroundStyle(.orange).lineLimit(3)
+                    Text(message).font(.caption2).foregroundStyle(.orange).lineLimit(4)
+                }
+                if accountIDs.count > 1 {
+                    accountPicker
                 }
                 HStack(spacing: 6) {
                     Button {
-                        Task { await steamOwned.refresh(steamID: settingsManager.settings.steamOwnedSteamID) }
+                        Task { await steamOwned.refresh(steamIDs: accountIDs) }
                     } label: {
                         if steamOwned.isFetching {
                             ProgressView().controlSize(.mini)
@@ -1221,7 +1301,7 @@ private struct LibraryFilterColumn: View {
                             Image(systemName: "arrow.clockwise")
                         }
                     }
-                    .help("Fetch your owned games from Steam again")
+                    .help("Fetch the owned games of every Steam account again")
                     .disabled(steamOwned.isFetching)
                     Button("Manage…") { setUpOwned() }
                 }
@@ -1241,6 +1321,35 @@ private struct LibraryFilterColumn: View {
         Text(title)
             .font(.caption.weight(.medium))
             .foregroundStyle(.tertiary)
+    }
+
+    /// Every Steam account the wall can show, most recently used first.
+    private var accountIDs: [String] {
+        steamOwned.knownAccountIDs(saved: settingsManager.settings.steamOwnedSteamID)
+    }
+
+    /// All accounts, or one. Picking an account that has no list yet fetches it.
+    private var accountPicker: some View {
+        Picker("Accounts", selection: Binding(
+            get: {
+                SteamOwnedGames.steamIDs(for: settingsManager.settings.steamOwnedView, known: accountIDs).count == 1
+                    ? settingsManager.settings.steamOwnedView : .all
+            },
+            set: { view in
+                settingsManager.settings.steamOwnedView = view
+                if case .account(let id) = view, steamOwned.fetchedAt(for: id) == nil {
+                    Task { await steamOwned.refresh(steamID: id) }
+                }
+            }
+        )) {
+            Text("All Accounts").tag(SteamOwnedView.all)
+            ForEach(accountIDs, id: \.self) { id in
+                Text(verbatim: steamOwned.displayName(of: id)).tag(SteamOwnedView.account(id))
+            }
+        }
+        .labelsHidden()
+        .controlSize(.small)
+        .help("Show owned games from every Steam account on this Mac, or from one")
     }
 
     private func row(_ title: String, symbol: String, count: Int?, isOn: Bool, action: @escaping () -> Void) -> some View {

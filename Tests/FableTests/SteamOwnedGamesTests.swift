@@ -323,7 +323,9 @@ private let validID = "76561197960287930"
         [LibraryEntry(game: Game(name: "Hades", executablePath: "h.exe"), bottle: bottle)]
     }
     private var natives: [NativeGame] { [NativeGame(name: "Balatro", source: .steam(appID: 1))] }
-    private let owned = [SteamOwnedGame(appID: 620, name: "Portal 2", playtimeMinutes: 0, lastPlayed: nil)]
+    private let owned = SteamOwnedGames.merge([
+        (validID, [SteamOwnedGame(appID: 620, name: "Portal 2", playtimeMinutes: 0, lastPlayed: nil)]),
+    ])
 
     private func sections(_ filter: LibraryFilter, grouping: LibraryGrouping = .none) -> [LibrarySection] {
         grouping.sections(filter: filter, entries: entries, natives: natives, owned: owned,

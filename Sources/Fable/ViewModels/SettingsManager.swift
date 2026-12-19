@@ -110,6 +110,9 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// The SteamID64 whose owned games are shown. A public identifier, not a
     /// secret; empty until the user picks one.
     var steamOwnedSteamID: String = ""
+    /// Whose owned games the wall shows: every Steam account on this Mac, or
+    /// one of them.
+    var steamOwnedView: SteamOwnedView = .all
     /// The wall's side filters.
     var libraryFilter: LibraryFilter = LibraryFilter()
     /// Whether the wall's filter column is open.
@@ -152,6 +155,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         legacyWine10EngineSetup = (try? container.decodeIfPresent(Bool.self, forKey: .legacyWine10EngineSetup)) ?? false
         steamOwnedEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .steamOwnedEnabled)) ?? false
         steamOwnedSteamID = (try? container.decodeIfPresent(String.self, forKey: .steamOwnedSteamID)) ?? ""
+        steamOwnedView = (try? container.decodeIfPresent(SteamOwnedView.self, forKey: .steamOwnedView)) ?? .all
         libraryFilter = (try? container.decodeIfPresent(LibraryFilter.self, forKey: .libraryFilter)) ?? LibraryFilter()
         libraryFiltersVisible = (try? container.decodeIfPresent(Bool.self, forKey: .libraryFiltersVisible)) ?? true
         preferredBottleByTitle = (try? container.decodeIfPresent([String: String].self, forKey: .preferredBottleByTitle)) ?? [:]

@@ -274,7 +274,7 @@ private struct LibrarySettingsTab: View {
             } header: {
                 Text("Steam Library")
             } footer: {
-                Text("Off by default. Uses your own Steam Web API key, kept in the macOS Keychain. Fable contacts Steam only when you press Fetch, and sends your key and SteamID to Valve and nowhere else.")
+                Text("Off by default. Uses your own Steam Web API key, kept in the macOS Keychain. Fable contacts Steam when you press Fetch, and when a Steam account it hasn’t listed yet, or a different active account, signs in on this Mac. It sends your key and SteamIDs to Valve and nowhere else.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
