@@ -14,7 +14,7 @@ import Testing
         #expect(env[WineEnv.debug] == WineEnv.debugSilent)          // silent during setup
         // Gecko dialog skipped, but mscoree stays BUILTIN — disabling it
         // breaks every .NET Core app ("System.Runtime.dll not found").
-        #expect(env[WineEnv.dllOverrides] == "mshtml=")
+        #expect(env[WineEnv.dllOverrides] == "mshtml=;winedbg.exe=d")
         #expect(env[WineEnv.dllOverrides]?.contains("mscoree") == false)
         #expect(env["ROSETTA_ADVERTISE_AVX"] == "1")                // AVX int3 fix
         #expect(env["SDL_JOYSTICK_HIDAPI_PS4"] == "1")              // PlayStation pads
@@ -30,9 +30,18 @@ import Testing
         // provisioning env disables mscoree — the ONE place it's safe,
         // because no .NET app is running yet.
         let prov = WineEnv.provisioning(prefix: URL(filePath: "/tmp/p"))
-        #expect(prov[WineEnv.dllOverrides] == "mscoree,mshtml=")
+        #expect(prov[WineEnv.dllOverrides] == "mscoree,mshtml=;winedbg.exe=d")
         // …while the launch base keeps mscoree builtin.
-        #expect(WineEnv.base(prefix: URL(filePath: "/tmp/p"))[WineEnv.dllOverrides] == "mshtml=")
+        #expect(WineEnv.base(prefix: URL(filePath: "/tmp/p"))[WineEnv.dllOverrides] == "mshtml=;winedbg.exe=d")
+    }
+
+    /// A crash must not start Wine's debugger: each one leaves a console
+    /// process behind, and a crash loop exhausted the Mac's process limit.
+    @Test
+    func crashDebuggerIsOffEverywhere() {
+        let prefix = URL(filePath: "/tmp/p")
+        #expect(WineEnv.base(prefix: prefix)[WineEnv.dllOverrides]?.contains("winedbg.exe=d") == true)
+        #expect(WineEnv.provisioning(prefix: prefix)[WineEnv.dllOverrides]?.contains("winedbg.exe=d") == true)
     }
 
     @Test

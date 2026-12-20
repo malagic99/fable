@@ -338,12 +338,25 @@ final class Sikarugir11Manager: ObservableObject {
     // MARK: Prefix registry
 
     /// The DLL overrides this engine needs in the prefix: D3DMetal's DLLs
-    /// builtin for everything, and disabled for Steam's web helper — with
-    /// D3DMetal its GPU process crashes in `dxgi` and Steam never signs in,
-    /// while software rendering is all it needs. As (key, value, data).
+    /// builtin for everything, and for Steam's web helper (its embedded
+    /// Chromium), see ``steamWebHelperOverride(_:)``. As (key, value, data).
     nonisolated static let registryOverrides: [(key: String, value: String, data: String)] =
         builtinDLLs.map { (#"Software\Wine\DllOverrides"#, $0, "builtin") }
-        + builtinDLLs.map { (#"Software\Wine\AppDefaults\steamwebhelper.exe\DllOverrides"#, $0, "") }
+        + builtinDLLs.map { (#"Software\Wine\AppDefaults\steamwebhelper.exe\DllOverrides"#, $0, steamWebHelperOverride($0)) }
+
+    /// Steam's web helper renders in software (Fable starts Steam with
+    /// `-cef-disable-gpu`), so its Direct3D DLLs stay disabled. All but
+    /// `dxgi`: Chromium's GPU process loads it at startup even with the GPU
+    /// off, and when it can't, crashes on purpose (a CHECK in `libcef.dll`)
+    /// three times, after which Steam gives up on its window. Traced
+    /// 2026-12-20 on client 1794536281: `Failed to load module L"dxgi.dll";
+    /// status=c0000135`, then EXCEPTION_BREAKPOINT. With `dxgi` builtin the GPU
+    /// process starts cleanly and Steam signs in. (It was disabled because an
+    /// earlier client's GPU process crashed inside D3DMetal's `dxgi` with the
+    /// GPU on.)
+    nonisolated static func steamWebHelperOverride(_ dll: String) -> String {
+        dll == "dxgi" ? "builtin" : ""
+    }
 
     /// True when `user.reg` is missing any of ``registryOverrides``. The file
     /// can lag a running wineserver, so a stale read only costs a redundant

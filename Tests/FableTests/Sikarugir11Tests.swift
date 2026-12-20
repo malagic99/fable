@@ -64,7 +64,7 @@ import Testing
     "d3d11"=""
     "d3d12"=""
     "d3d12core"=""
-    "dxgi"=""
+    "dxgi"="builtin"
     "nvapi64"=""
 
     [Software\\Wine\\DllOverrides] 1731110000
@@ -83,7 +83,7 @@ import Testing
     }
 
     @Test
-    func registryCheckCatchesEachMissingPiece() {
+    func registryCheckCatchesEachMissingPiece() throws {
         #expect(Sikarugir11Manager.needsRegistryOverrides(userReg: ""))
         // A DXMT bottle's native override must be replaced.
         let native = Self.configuredUserReg.replacingOccurrences(
@@ -92,6 +92,13 @@ import Testing
         // The web helper section missing one DLL.
         let partial = Self.configuredUserReg.replacingOccurrences(of: "\"d3d12core\"=\"\"\n", with: "")
         #expect(Sikarugir11Manager.needsRegistryOverrides(userReg: partial))
+        // A prefix written by an older Fable, with dxgi disabled for the web
+        // helper: its GPU process can't start, so the value is rewritten.
+        var olderFable = Self.configuredUserReg
+        let firstDXGI = try #require(olderFable.range(of: #""dxgi"="builtin""#))   // the web helper's section comes first
+        olderFable.replaceSubrange(firstDXGI, with: #""dxgi"="""#)
+        #expect(olderFable != Self.configuredUserReg)
+        #expect(Sikarugir11Manager.needsRegistryOverrides(userReg: olderFable))
         // A value belonging to a later section doesn't count.
         let misplaced = """
         [Software\\\\Wine\\\\AppDefaults\\\\steamwebhelper.exe\\\\DllOverrides] 1
@@ -109,7 +116,10 @@ import Testing
             ["reg", "add", #"HKCU\Software\Wine\DllOverrides"#, "/v", "d3d12core", "/t", "REG_SZ", "/d", "builtin", "/f"]))
         #expect(commands.contains(
             ["reg", "add", #"HKCU\Software\Wine\AppDefaults\steamwebhelper.exe\DllOverrides"#,
-             "/v", "dxgi", "/t", "REG_SZ", "/d", "", "/f"]))
+             "/v", "dxgi", "/t", "REG_SZ", "/d", "builtin", "/f"]))
+        #expect(commands.contains(
+            ["reg", "add", #"HKCU\Software\Wine\AppDefaults\steamwebhelper.exe\DllOverrides"#,
+             "/v", "d3d11", "/t", "REG_SZ", "/d", "", "/f"]))
     }
 
     // MARK: Assembly

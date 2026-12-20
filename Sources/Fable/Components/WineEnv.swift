@@ -52,6 +52,15 @@ enum WineEnv {
     /// stays unattended. Not used at game launch — see `skipGeckoDialog`.
     static let skipMonoGeckoDialogs = "mscoree,mshtml="
 
+    /// Keeps Wine from starting its crash debugger (`winedbg --auto`) when a
+    /// program crashes. Wine still prints its one-line crash report ("wine:
+    /// Unhandled …", which Game Doctor's crash signatures read); only the
+    /// debugger's backtrace is lost. Each debugger opens its own console
+    /// process, so a program that crashes and respawns in a loop (Steam's web
+    /// helper on Wine 11, 2026-12-19) left 534 of them behind and hit the
+    /// Mac's per-user process limit: nothing new could start.
+    static let noCrashDebugger = "winedbg.exe=d"
+
     /// .NET (Core) on Wine, always-on and inert for everything else:
     /// - USENLS routes globalization through Wine's Windows NLS instead of
     ///   .NET's bundled ICU, which fails to load on Wine ("Could not load ICU
@@ -92,7 +101,7 @@ enum WineEnv {
         var env = [
             Self.prefix: prefixURL.path,
             debug: debugSilent,
-            dllOverrides: skipGeckoDialog,
+            dllOverrides: skipGeckoDialog + ";" + noCrashDebugger,
         ]
         // Asking Rosetta to advertise AVX only means something when Rosetta is
         // in the picture. On a native-arm64 Wine the var is inert noise, and
@@ -109,7 +118,7 @@ enum WineEnv {
     /// `wineboot --init` never stalls on a modal. Launch never uses this.
     static func provisioning(prefix prefixURL: URL, layout: WineLayout = .rosetta) -> [String: String] {
         var env = base(prefix: prefixURL, layout: layout)
-        env[dllOverrides] = skipMonoGeckoDialogs
+        env[dllOverrides] = skipMonoGeckoDialogs + ";" + noCrashDebugger
         return env
     }
 
