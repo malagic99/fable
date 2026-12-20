@@ -37,6 +37,13 @@ struct FableApp: App {
     @StateObject private var steamOwnedStore = SteamOwnedStore()
 
     init() {
+        // One Fable per data folder: a second copy would overwrite the first
+        // one's bottles and settings. It hands over to the running one.
+        if !AppInstanceLock.acquire() {
+            NSLog("Fable: another copy is already running on this data; bringing it to the front")
+            AppInstanceLock.activateOtherInstance()
+            exit(0)
+        }
         let appState = AppState()
         let componentManager = ComponentManager()
         _appState = StateObject(wrappedValue: appState)
@@ -273,6 +280,12 @@ struct FableApp: App {
                 .environmentObject(artworkStore)
                 .environmentObject(themeStore)
                 .environmentObject(nativeGamesStore)
+                // A cloned (or just repaired) bottle's games got new ids; they
+                // keep the history the old ids had.
+                .onReceive(bottleManager.$gameIDCopies) { copies in
+                    guard !copies.isEmpty else { return }
+                    gameStatsStore.inheritHistory(bottleManager.takeGameIDCopies())
+                }
                 .environmentObject(gameStatsStore)
                 .environmentObject(steamOwnedStore)
         }

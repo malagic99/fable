@@ -156,6 +156,20 @@ final class GameStatsStore: ObservableObject {
         return "\(Int(hours)) h"
     }
 
+    /// Gives each new game id (key) a copy of the old id's (value) history:
+    /// playtime per engine, notes, crash signatures. For a cloned bottle's
+    /// games, which are the same games in the same prefix. A new id that
+    /// already has history keeps its own.
+    func inheritHistory(_ copies: [UUID: UUID]) {
+        var changed = false
+        for (new, old) in copies where stats[new] == nil {
+            guard let history = stats[old] else { continue }
+            stats[new] = history
+            changed = true
+        }
+        if changed { save() }
+    }
+
     // MARK: Persistence
 
     private func save() {
