@@ -1,7 +1,9 @@
 # Fable — Roadmap
 
-> **Status: living document, last updated 2026-12-04 (v1.4.1, a
-> pre-release; v1.3.14 is still Latest).**
+> **Status: living document, last updated 2026-12-20 (v1.4.2, a
+> pre-release; v1.3.14 is still Latest).** The plan for January–June 2027
+> is [ROADMAP-2027.md](ROADMAP-2027.md); rules for coding agents are in
+> [`CLAUDE.md`](../CLAUDE.md).
 > A themed plan, not a burndown. Real-game debugging *will* interrupt it —
 > that's fine, it has found every important bug so far.
 > Earlier versions of this page (the three "rocks" up to 1.0) are in git.
@@ -11,14 +13,22 @@
 Until 1.0 the goal was *a polished personal tool shared with friends*, and
 **1.0 = a friend is playing on it**. That happened on 2026-09-22.
 
-The goal now: **be the honest Mac game layer, and launch it publicly.**
-Fable should know which runtime each bottle uses, prove that runtime is
-intact, and say how sure it is that a setup works — and never claim more than
-that. "Done" still means boringly reliable in real use. The road there is the
-Runtime Integrity & Compatibility Lab (FRICL), one slice per release.
+The goal now, set by the owner for 2027: **evolve Fable from a capable
+macOS Wine manager into a reliable, evidence-driven Windows-game
+compatibility platform.** Three priorities govern it:
 
-*This goal was inferred from the launch and FRICL conversations of November
-2026, not written by the owner. Correct it here if it's wrong.*
+1. **Compatibility intelligence:** evidence-backed recommendations and
+   reproducible test results.
+2. **Runtime and bottle safety:** reliable lifecycle management and
+   protection of user data.
+3. **Independent usability:** install, operate, diagnose and recover
+   without developer help.
+
+Fable should know which runtime each bottle uses, prove that runtime is
+intact, and say how sure it is that a setup works — and never claim more
+than that. The road there is the Runtime Integrity & Compatibility Lab
+(FRICL), the evidence layer underneath Fable. The month-by-month plan is in
+[ROADMAP-2027.md](ROADMAP-2027.md).
 
 ## Where we are (v1.4 pre-releases, 800+ tests, CI required on main)
 
@@ -49,7 +59,9 @@ Runtime Integrity & Compatibility Lab (FRICL), one slice per release.
   Sikarugir bottle talking to the Mac Steam client. Built on the user's Mac,
   which still needs Homebrew. Plan: [NATIVE-STEAM-BRIDGE.md](NATIVE-STEAM-BRIDGE.md).
 - **One library** (Wine + native Mac, one tile per game across bottles,
-  owned-but-uninstalled Steam games opt-in), themes, DualSense triggers,
+  owned-but-uninstalled Steam games opt-in, from every signed-in Steam
+  account since v1.4.2), themes, DualSense triggers, per-game PlayStation
+  pad routing (v1.4.2),
   playtime/notes/health, hardware-aware performance, en/es/pt with a
   build-breaking coverage gate.
 - **Fable Doctor** log signatures, the anti-cheat list, and sharing formats
@@ -66,7 +78,12 @@ One slice per release. Each one must leave working bottles alone.
 |---|---|---|
 | **v1.2** | Runtime identity and pinning; no-Terminal setup; evidence-based labels; provenance | **Shipped 2026-11-12** |
 | **v1.3** | Integrity manifests; the first canaries (D3D12 through D3DMetal first) | **Shipped 2026-11-12 → 11-30** (v1.3.0–v1.3.14) |
-| **v1.4** | Say how sure; undo for engine and backend changes | **Pre-releases 2026-12-01 →** (v1.4.0, v1.4.1); 32-bit installer check still open |
+| **v1.4** | Say how sure; undo for engine and backend changes | **Pre-releases 2026-12-01 →** (v1.4.0, v1.4.1, v1.4.2); 32-bit installer check still open |
+| **v1.5** (Jan 2027) | Reliability and completion; the Rosetta / macOS 28 check | Planned — the two known data-safety bugs fixed in #173 |
+| **v1.5.x–v1.6** (Feb–Mar) | One evidence slice end to end, then the FRICL foundation | Planned |
+| **v1.6.x** (Apr) | External validation (the friend test, then 10–20 testers) | Planned |
+| **v1.7** (May) | Distribution and onboarding (signing, notarization, updates) | Planned — waits on the Developer Program decision |
+| **v1.8** (Jun) | Public beta | Planned |
 | **Later** | Community recipes as real-game evidence; Lab screen; command-line tool | When run history justifies them |
 
 ### v1.3 — prove the runtime
@@ -168,7 +185,13 @@ pre-releases; v1.3.14 stays the Latest release until v1.4 is promoted.
   bottle, not only through a recipe.
 - Also landed, outside the plan: owned Steam games on the wall (opt-in, the
   user's own Steam Web API key in the Keychain), and one tile per game across
-  bottles (v1.4.1).
+  bottles (v1.4.1). In v1.4.2: owned games from every signed-in Steam
+  account, per-game PlayStation pad routing (Sony's pad library can't run on
+  the Sikarugir 10 engine: `gs:0x60` is empty there), and `-cef-disable-gpu`
+  for Steam on Wine 11 engines.
+- After v1.4.2, on main (#173): cloned and imported bottles get fresh game
+  ids (existing duplicates are repaired, keeping their history), and only one
+  Fable runs per data folder.
 - Not done: the installer engine's 32-bit check (4), and engine tests for
   DXVK and CrossOver (carried from v1.3). Smart Bottle's own backend pick
   doesn't read the engine test yet; the recommendation shows in the Tune
@@ -377,6 +400,14 @@ already be done.*
 - **Absolute Drift / Unity D3DMetal present bug**, **d9vk** — research-grade;
   only if a dull evening wants it.
 - **GOG Galaxy / Lutris importers**, **Steam-launched playtime** — additive.
+- **DualSense Bluetooth trigger bridge** (a game's own trigger effects over
+  Bluetooth) — plan ready, parked 2026-12-04 until there's time to test.
+- **A SteamOS-VM route** (Valve's ARM SteamOS with Proton and FEX in a VM) —
+  only if the 2027 Rosetta check shows Wine won't survive macOS 28.
+- **Old 32-bit DirectX 9/10 games running fast:** no path today (D3DMetal is
+  64-bit only; DXVK needs geometry shaders MoltenVK lacks; DXMT froze on a
+  mode switch in a BioShock test). They run on Wine's own renderer,
+  CPU-bound. Record it as a known limitation.
 - **True HDR**, **game-native triggers/haptics**, **Steam overlay**,
   **anti-tamper titles** — honest non-goals (no lever / Wine-boundary /
   CrossOver-level). The Doctor already delivers the streaming verdict for the
