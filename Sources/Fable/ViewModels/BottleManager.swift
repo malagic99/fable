@@ -45,6 +45,19 @@ final class BottleManager: ObservableObject {
 
     let bottlesDirectory: URL
 
+    /// Games that just got a new id (new id → the id they had), from a clone
+    /// or from the load-time repair. Each new id should inherit the old id's
+    /// history (playtime per engine, notes), which a stats store takes with
+    /// ``takeGameIDCopies()``.
+    @Published private(set) var gameIDCopies: [Game.ID: Game.ID] = [:]
+
+    /// Hands over the pending id copies and clears them.
+    func takeGameIDCopies() -> [Game.ID: Game.ID] {
+        let copies = gameIDCopies
+        if !copies.isEmpty { gameIDCopies = [:] }
+        return copies
+    }
+
     private static let metadataFilename = "bottle.json"
 
     init(bottlesDirectory: URL = AppPaths.bottles) {
@@ -98,6 +111,25 @@ final class BottleManager: ObservableObject {
                 return bottle
             }
             .sorted { $0.createdAt < $1.createdAt }
+
+        // Cloned bottles used to keep their games' ids, and playtime, notes,
+        // the running state and one-tile identity are all keyed by game id,
+        // so the two copies mixed. Give every later duplicate a fresh id (the
+        // oldest bottle keeps the original), and copy the shared history to
+        // it, so neither bottle loses its "played" evidence.
+        let repaired = Self.reassigningDuplicateGameIDs(bottles)
+        if !repaired.changed.isEmpty {
+            bottles = repaired.bottles
+            gameIDCopies.merge(repaired.copies) { _, new in new }
+            for bottle in bottles where repaired.changed.contains(bottle.id) {
+                do {
+                    try save(bottle)
+                    NSLog("Fable: gave %@'s games fresh ids; they duplicated another bottle's", bottle.name)
+                } catch {
+                    NSLog("Fable: couldn't save %@ after fixing its game ids: %@", bottle.name, "\(error)")
+                }
+            }
+        }
 
         // Finish deletes an earlier run started but didn't get to complete.
         for dir in contentsIncludingHidden(of: bottlesDirectory) where dir.lastPathComponent.hasPrefix(Self.trashPrefix) {
@@ -188,6 +220,9 @@ final class BottleManager: ObservableObject {
 
         var clone = source
         clone.id = UUID()
+        // New ids so the two bottles' games stop sharing state; their history
+        // is copied, not shared (see `gameIDCopies`).
+        clone.games = Self.withFreshGameIDs(source.games)
         clone.name = trimmed
         clone.createdAt = .now
         clone.status = .ready
@@ -210,6 +245,11 @@ final class BottleManager: ObservableObject {
 
         try save(clone)
         bottles.append(clone)
+        // The clone is the same prefix on the same engine, so what was played
+        // there carries over; from here on the two keep separate histories.
+        for (new, old) in zip(clone.games.map(\.id), source.games.map(\.id)) {
+            gameIDCopies[new] = old
+        }
         return clone
     }
 
@@ -222,6 +262,9 @@ final class BottleManager: ObservableObject {
     func importBottle(_ unpacked: BottleArchive.UnpackedBottle) throws -> Bottle {
         var imported = unpacked.bottle
         imported.id = UUID()
+        // An archive exported from this Mac carries ids its source bottle
+        // still uses.
+        imported.games = Self.withFreshGameIDs(imported.games)
         imported.name = dedupedName(unpacked.manifest.originalBottleName)
         imported.createdAt = .now
         imported.status = .ready
@@ -247,6 +290,42 @@ final class BottleManager: ObservableObject {
         }
         bottles.append(imported)
         return imported
+    }
+
+    /// The same games with new ids and nothing else changed.
+    nonisolated static func withFreshGameIDs(_ games: [Game]) -> [Game] {
+        games.map { game in
+            var copy = game
+            copy.id = UUID()
+            return copy
+        }
+    }
+
+    /// Gives every game whose id an earlier game already uses a fresh id.
+    /// `bottles` should be oldest first, so the oldest copy of a game keeps
+    /// its id (and the playtime filed under it). Also catches a duplicate
+    /// inside one bottle. Returns the bottles, the ids of those changed, and
+    /// each new game id with the id it replaced.
+    nonisolated static func reassigningDuplicateGameIDs(
+        _ bottles: [Bottle]
+    ) -> (bottles: [Bottle], changed: Set<Bottle.ID>, copies: [Game.ID: Game.ID]) {
+        var seen = Set<Game.ID>()
+        var changed = Set<Bottle.ID>()
+        var copies: [Game.ID: Game.ID] = [:]
+        var result = bottles
+        for b in result.indices {
+            for g in result[b].games.indices {
+                let id = result[b].games[g].id
+                if seen.contains(id) {
+                    let fresh = UUID()
+                    result[b].games[g].id = fresh
+                    copies[fresh] = id
+                    changed.insert(result[b].id)
+                }
+                seen.insert(result[b].games[g].id)
+            }
+        }
+        return (result, changed, copies)
     }
 
     /// "Steam Ready", "Steam Ready 2", "Steam Ready 3", … — first free name.
