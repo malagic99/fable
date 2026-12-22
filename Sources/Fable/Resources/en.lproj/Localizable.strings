@@ -413,3 +413,9 @@
 "controller.engine.no_fallback" = "%1$@ reads the DualSense through Sony's own library, which can't run on %2$@, so the game may not see your pad. Switch the game's graphics backend to %3$@.";
 "game.controller.footer.sony_old_engine" = "Automatic picks Xbox (XInput): the game ships Sony's pad library, which can't run on this engine. %@ runs it, with full DualSense support.";
 "game.controller.footer.engine_note" = "Sony's pad library in this game needs %@ to work.";
+
+/* Open Steam Window (Wine 10) */
+"steam_window.no_client" = "“%@” has no Steam client to open.";
+"steam_window.stuck_footer" = "For downloads stuck at “installing files”. Runs automatically when you open this bottle.";
+"steam_window.footer" = "Steam's window can't draw on this bottle's Wine 11 engine (a bug in Sikarugir's build). Open Steam Window runs this bottle's Steam on Wine 10 instead, so you can browse, download and change settings. Finish Stuck Steam Downloads is for downloads stuck at “installing files”.";
+"steam_window.confirm" = "Fable runs this bottle's Steam on the Wine 10 engine, where its window draws. Your bottle's settings don't change.\n\nGames you start from that Steam window run on Wine 10 too. To play, quit Steam and press Play in Fable: games started from Fable run on this bottle's own engine.";

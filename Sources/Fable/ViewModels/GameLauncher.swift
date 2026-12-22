@@ -13,6 +13,8 @@ enum GameLaunchError: LocalizedError {
     case steamGameNeedsBottleRuntime(game: String, backend: String)
     /// DXMT backend without Fable's native-mode DXMT package installed.
     case dxmtNotInstalled
+    /// "Open Steam Window" in a bottle with no Steam client.
+    case noSteamClient(String)
 
     var errorDescription: String? {
         switch self {
@@ -32,6 +34,8 @@ enum GameLaunchError: LocalizedError {
             "The native Steam bridge isn't ready (\(reason)). Build it with scripts/steam-bridge/build.sh."
         case .macSteamNotRunning(let game):
             "“\(game)” plays through your Mac Steam app. Open Steam and sign in, then press Play again."
+        case .noSteamClient(let bottle):
+            L10n.string("steam_window.no_client", bottle)
         case .steamGameNeedsBottleRuntime(let game, let backend):
             "“\(game)” is set to \(backend), but Steam games restart through the Steam in their bottle and run on its Wine. Set the whole bottle to \(backend) instead (Bottle → Graphics), then start Steam and the game again."
         case .dxmtNotInstalled:
@@ -1038,6 +1042,71 @@ final class GameLauncher: ObservableObject {
     ) -> String {
         L10n.string(route == .playStationNative ? "controller.mismatch.playstation" : "controller.mismatch.xbox",
                     game, bottle)
+    }
+
+    // MARK: Steam's window on Wine 11
+
+    /// True for a bottle whose Steam window can't be seen on its own engine.
+    /// Sikarugir's Wine 11 build (11.0_1, and DXMT's copy of it) draws
+    /// ordinary windows black on Apple Silicon: plain painted windows,
+    /// layered windows, and whatever Steam's web helper presents through
+    /// OpenGL or Vulkan. Games are fine (D3DMetal draws its own way), and the
+    /// same Steam client draws on Sikarugir's Wine 10 and on Wine 11.10
+    /// (tested 2026-12-20).
+    nonisolated static func steamWindowNeedsWine10(_ bottle: Bottle) -> Bool {
+        (bottle.graphicsBackend == .sikarugir11 || bottle.graphicsBackend == .dxmt)
+            && steamClient(in: bottle) != nil
+    }
+
+    nonisolated static func steamClient(in bottle: Bottle) -> Game? {
+        bottle.games.first {
+            ($0.executablePath.replacingOccurrences(of: "\\", with: "/") as NSString)
+                .lastPathComponent.lowercased() == "steam.exe"
+        }
+    }
+
+    /// `user.reg` without the Wine 11 engine's per-app DLL overrides for
+    /// Steam's web helper, or nil when it has none. Wine 10 runs Steam the way
+    /// a Wine 10 bottle does, without them; the next Wine 11 launch writes
+    /// them back (``Sikarugir11Manager/ensureRegistryOverrides(prefix:baseEnvironment:)``).
+    nonisolated static func removingSteamWebHelperOverrides(from userReg: String) -> String? {
+        let header = "[" + #"Software\Wine\AppDefaults\steamwebhelper.exe\DllOverrides"#
+            .replacingOccurrences(of: #"\"#, with: #"\\"#) + "]"
+        guard let found = userReg.range(of: "\n" + header) else { return nil }
+        var result = userReg
+        if let blank = userReg.range(of: "\n\n", range: found.upperBound..<userReg.endIndex) {
+            // The section and the blank line after it.
+            result.removeSubrange(userReg.index(after: found.lowerBound)..<blank.upperBound)
+        } else {
+            // The file's last section: also the blank line before it.
+            result.removeSubrange(found.lowerBound..<userReg.endIndex)
+            if result.hasSuffix("\n\n") { result.removeLast() }
+        }
+        return result
+    }
+
+    /// Opens a Wine 11 bottle's Steam on Sikarugir's Wine 10 engine, so its
+    /// window can be seen and used (store, library, downloads, settings).
+    /// Only while nothing runs in the bottle: one bottle can't run two Wine
+    /// versions at once. Games started from that window run on Wine 10 too,
+    /// so the bottle's games are played from Fable after Steam quits; their
+    /// next launch puts the bottle back on its own engine. The bottle's
+    /// settings don't change.
+    func openSteamWindowOnWine10(in bottle: Bottle) async throws {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        guard var steam = Self.steamClient(in: bottle) else {
+            throw GameLaunchError.noSteamClient(bottle.name)
+        }
+        guard isBottleIdle(bottle) else { throw GameLaunchError.runtimeConflict(bottle.name) }
+        // No Wine 11 server may hold the prefix while its registry is edited.
+        try await prepareExclusivePrefix(for: bottle, runtime: .sikarugir)
+        let userReg = deps.bottleManager.prefixDirectory(for: bottle).appending(path: "user.reg")
+        if let text = try? String(contentsOf: userReg, encoding: .utf8),
+           let cleaned = Self.removingSteamWebHelperOverrides(from: text) {
+            try? cleaned.write(to: userReg, atomically: true, encoding: .utf8)
+        }
+        steam.graphicsBackend = .sikarugir
+        try await launchSmart(steam, in: bottle)
     }
 
     // MARK: One runtime per prefix (the version-mismatch gate)

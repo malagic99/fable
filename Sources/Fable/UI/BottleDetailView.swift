@@ -27,6 +27,7 @@ struct BottleDetailView: View {
     @State private var renameText = ""
     @State private var isShowingDeleteConfirmation = false
     @State private var errorMessage: String?
+    @State private var isConfirmingSteamWindow = false
     @State private var installerExe: PickedExecutable?
     @State private var importExe: PickedExecutable?
     @State private var gogInstallerExe: PickedExecutable?
@@ -292,6 +293,13 @@ struct BottleDetailView: View {
 
             if bottleManager.steamRoot(for: bottle) != nil {
                 Section {
+                    if GameLauncher.steamWindowNeedsWine10(bottle) {
+                        Button("Open Steam Window") { isConfirmingSteamWindow = true }
+                            .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle))
+                            .help(isAnyGameRunning(in: bottle)
+                                  ? "Stop Steam and any game in this bottle first"
+                                  : "Run this bottle's Steam on the Wine 10 engine, where its window draws")
+                    }
                     Button("Finish Stuck Steam Downloads") {
                         commitStuckSteam(bottle, announce: true)
                     }
@@ -302,7 +310,9 @@ struct BottleDetailView: View {
                 } header: {
                     Text("Steam")
                 } footer: {
-                    Text("For downloads stuck at “installing files”. Runs automatically when you open this bottle.")
+                    Text(GameLauncher.steamWindowNeedsWine10(bottle)
+                         ? L10n.string("steam_window.footer")
+                         : L10n.string("steam_window.stuck_footer"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -445,6 +455,12 @@ struct BottleDetailView: View {
                 }
             }
         }
+        .confirmationDialog("Open Steam Window", isPresented: $isConfirmingSteamWindow) {
+            Button("Open on Wine 10") { openSteamWindow() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(L10n.string("steam_window.confirm"))
+        }
         .confirmationDialog("Export Bottle", isPresented: $isShowingExportChoice) {
             Button("Donor for a Friend (no games, no login)") {
                 exportBottle(
@@ -533,6 +549,18 @@ struct BottleDetailView: View {
     }
 
     // MARK: Steam
+
+    private func openSteamWindow() {
+        guard let bottle = bottleManager.bottle(with: bottleID) else { return }
+        Task {
+            do {
+                try await gameLauncher.openSteamWindowOnWine10(in: bottle)
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
 
     /// Finishes Steam installs stuck on the WoW64 commit step. Skips while a
     /// game is running (we'd race Steam's files). `announce` shows a toast even

@@ -851,3 +851,13 @@
 "controller.engine.no_fallback" = "%1$@ lê o DualSense pela biblioteca própria da Sony, que não funciona no %2$@, então o jogo pode não ver seu controle. Mude o backend gráfico do jogo para %3$@.";
 "game.controller.footer.sony_old_engine" = "Automático escolhe Xbox (XInput): o jogo inclui a biblioteca de controles da Sony, que não funciona neste motor. O %@ a executa, com suporte completo ao DualSense.";
 "game.controller.footer.engine_note" = "A biblioteca de controles da Sony deste jogo precisa do %@ para funcionar.";
+
+/* Open Steam Window (Wine 10) */
+"steam_window.no_client" = "“%@” não tem um cliente Steam para abrir.";
+"steam_window.stuck_footer" = "Para downloads travados em “instalando arquivos”. É executado automaticamente ao abrir esta garrafa.";
+"steam_window.footer" = "A janela da Steam não consegue ser desenhada com o motor Wine 11 desta garrafa (um bug da versão do Sikarugir). Abrir janela da Steam executa a Steam desta garrafa no Wine 10, para você navegar, baixar e mudar ajustes. Concluir downloads travados é para downloads travados em “instalando arquivos”.";
+"steam_window.confirm" = "O Fable executa a Steam desta garrafa com o motor Wine 10, onde a janela dela é desenhada. Os ajustes da garrafa não mudam.\n\nJogos que você abrir por essa janela da Steam também rodam no Wine 10. Para jogar, feche a Steam e clique em Jogar no Fable: jogos abertos pelo Fable usam o motor próprio desta garrafa.";
+"Open Steam Window" = "Abrir janela da Steam";
+"Open on Wine 10" = "Abrir no Wine 10";
+"Stop Steam and any game in this bottle first" = "Feche antes a Steam e qualquer jogo desta garrafa";
+"Run this bottle's Steam on the Wine 10 engine, where its window draws" = "Executa a Steam desta garrafa com o motor Wine 10, onde a janela dela é desenhada";
