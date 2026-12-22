@@ -383,7 +383,9 @@
 "toast.heroic.already_imported" = "Those games were already imported.";
 "toast.heroic.imported_one" = "Imported 1 game from Heroic.";
 "toast.heroic.imported_many" = "Imported %@ games from Heroic.";
-"toast.steam.start_first" = "“%@” is a Steam game — start Steam in this bottle first, then launch it from your Steam library.";
+"toast.steam.starting_with" = "Starting Steam for “%@”. This can take a minute.";
+"toast.steam.hidden_prompt_cloud" = "Steam has a question about “%@”’s cloud saves, but its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and press Play there to answer.";
+"toast.steam.hidden_prompt" = "Steam has a question before it starts “%@”, but its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and press Play there to answer.";
 "toast.sikarugir11.downloading_for" = "Downloading Sikarugir’s Wine 11 engine for “%@”… about 260 MB, one time.";
 "toast.sikarugir11.failed" = "Sikarugir’s Wine 11 engine couldn’t be set up: %@";
 "toast.runtimes.installed" = "Installed game runtimes: %@";

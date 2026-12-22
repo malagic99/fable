@@ -112,6 +112,8 @@ final class GameLauncher: ObservableObject {
     private var runningBottle: [Game.ID: Bottle.ID] = [:]
     /// The effective backend each run launched with (for crash correlation).
     private var runningBackend: [Game.ID: GraphicsBackend] = [:]
+    /// One watcher per bottle: a new launch replaces the last one's.
+    private var steamPromptWatch: [Bottle.ID: Task<Void, Never>] = [:]
 
     // MARK: Dependencies
 
@@ -739,15 +741,16 @@ final class GameLauncher: ObservableObject {
             throw GameLaunchError.macSteamNotRunning(game.name)
         }
 
-        // Steam games need the client up first — surface that instead of
-        // letting the raw exe fail cryptically. (Steam counts as running if
-        // Fable launched it, even before the next activity scan sees it.)
+        // A Steam game started without its client starts Steam itself, and
+        // Steam then starts the game again. Say so: it takes a while, and
+        // nothing shows meanwhile. (Steam counts as running if Fable launched
+        // it, even before the next activity scan sees it.)
         if Self.needsSteamRunning(game) {
             let steamTracked = bottle.games.contains {
                 $0.executablePath.lowercased().hasSuffix("steam.exe") && isRunning($0.id)
             }
             if !steamTracked && !deps.activityMonitor.isSteamRunning(in: bottle) {
-                deps.toastCenter.error(L10n.string("toast.steam.start_first", game.name))
+                deps.toastCenter.show(L10n.string("toast.steam.starting_with", game.name))
             }
         }
 
@@ -801,7 +804,11 @@ final class GameLauncher: ObservableObject {
         // Read before launching: launch() records the session, after which
         // every game counts as played and the notice could never show.
         let playedBefore = hasPlayedBefore?(prepared.id) ?? true
+        let steamLog = Self.needsSteamRunning(prepared) && Self.steamWindowNeedsWine10(fresh)
+            ? deps.bottleManager.steamRoot(for: fresh).map(SteamPrompt.consoleLog) : nil
+        let steamLogSize = steamLog.map(SteamPrompt.size) ?? 0
         try launch(prepared, in: fresh)
+        if let steamLog { watchForSteamPrompt(game: prepared.name, bottle: fresh.id, log: steamLog, after: steamLogSize) }
         if let notice = Self.firstLaunchNotice(
             game: prepared, backend: prepared.graphicsBackend ?? fresh.graphicsBackend,
             playedBefore: playedBefore
@@ -1107,6 +1114,20 @@ final class GameLauncher: ObservableObject {
         }
         steam.graphicsBackend = .sikarugir
         try await launchSmart(steam, in: bottle)
+    }
+
+    /// Tells the user when Steam is holding a launch for an answer they can't
+    /// see, because its window is black on this bottle's engine.
+    private func watchForSteamPrompt(game: String, bottle: Bottle.ID, log: URL, after offset: UInt64) {
+        steamPromptWatch[bottle]?.cancel()
+        steamPromptWatch[bottle] = Task { [weak self] in
+            let step = await SteamPrompt.waitForStuckStep(log: log, after: offset)
+            guard let step, !Task.isCancelled else { return }
+            self?.deps?.toastCenter.show(
+                L10n.string(step == "SynchronizingCloud"
+                    ? "toast.steam.hidden_prompt_cloud" : "toast.steam.hidden_prompt", game),
+                style: .error, seconds: 30)
+        }
     }
 
     // MARK: One runtime per prefix (the version-mismatch gate)

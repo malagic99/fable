@@ -16,12 +16,12 @@ final class ToastCenter: ObservableObject {
     @Published private(set) var current: Toast?
     private var dismissTask: Task<Void, Never>?
 
-    func show(_ message: String, style: Toast.Style = .info) {
+    func show(_ message: String, style: Toast.Style = .info, seconds: Int? = nil) {
         let toast = Toast(message: message, style: style)
         current = toast
         dismissTask?.cancel()
         dismissTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(style == .error ? 6 : 3))
+            try? await Task.sleep(for: .seconds(seconds ?? (style == .error ? 6 : 3)))
             guard !Task.isCancelled else { return }
             if self?.current == toast {
                 self?.current = nil
@@ -43,7 +43,7 @@ struct ToastOverlay: ViewModifier {
                     Image(systemName: icon(for: toast.style))
                         .foregroundStyle(color(for: toast.style))
                     Text(toast.message)
-                        .lineLimit(3)
+                        .lineLimit(5)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)

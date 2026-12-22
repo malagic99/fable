@@ -815,7 +815,9 @@
 "toast.heroic.already_imported" = "Esses jogos já tinham sido importados.";
 "toast.heroic.imported_one" = "Foi importado 1 jogo do Heroic.";
 "toast.heroic.imported_many" = "Foram importados %@ jogos do Heroic.";
-"toast.steam.start_first" = "“%@” é um jogo do Steam: primeiro abra o Steam nesta garrafa e depois inicie-o a partir da sua biblioteca do Steam.";
+"toast.steam.starting_with" = "Iniciando a Steam para “%@”. Isso pode levar um minuto.";
+"toast.steam.hidden_prompt_cloud" = "A Steam tem uma pergunta sobre os saves na nuvem de “%@”, mas a janela dela está preta nesta garrafa. Pare a Steam, escolha Abrir janela da Steam na página da garrafa e clique em Jogar lá para responder.";
+"toast.steam.hidden_prompt" = "A Steam tem uma pergunta antes de iniciar “%@”, mas a janela dela está preta nesta garrafa. Pare a Steam, escolha Abrir janela da Steam na página da garrafa e clique em Jogar lá para responder.";
 "toast.sikarugir11.downloading_for" = "A transferir o motor Wine 11 do Sikarugir para “%@”… cerca de 260 MB, uma só vez.";
 "toast.sikarugir11.failed" = "Não foi possível preparar o motor Wine 11 do Sikarugir: %@";
 "toast.runtimes.installed" = "Bibliotecas de jogo instaladas: %@";
