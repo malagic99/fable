@@ -741,6 +741,10 @@ final class GameLauncher: ObservableObject {
             throw GameLaunchError.macSteamNotRunning(game.name)
         }
 
+        // The Steam window Fable opened on Wine 10 is in the way of a game on
+        // the bottle's own engine. Fable opened it, so Fable closes it.
+        try await closeSteamWindowIfInTheWay(of: game, in: bottle)
+
         // A Steam game started without its client starts Steam itself, and
         // Steam then starts the game again. Say so: it takes a while, and
         // nothing shows meanwhile. (Steam counts as running if Fable launched
@@ -1115,6 +1119,56 @@ final class GameLauncher: ObservableObject {
         steam.graphicsBackend = .sikarugir
         try await launchSmart(steam, in: bottle)
     }
+
+    /// Whether pressing Play should first close the bottle's Steam: it is the
+    /// only thing running there, on another Wine than the game needs, and no
+    /// game started from it is running (`commands` is the process table).
+    nonisolated static func shouldCloseSteam(
+        steam: Game.ID, runningHere: Set<Game.ID>, steamRuntime: String?, gameRuntime: String,
+        commands: [String]
+    ) -> Bool {
+        guard runningHere == [steam], let steamRuntime, steamRuntime != gameRuntime else { return false }
+        // A game Steam started shows as C:\…\steamapps\common\…, without the
+        // bottle's name, so any such game counts: never close Steam under one.
+        return !commands.contains {
+            $0.lowercased().replacingOccurrences(of: "\\", with: "/").contains("/steamapps/common/")
+        }
+    }
+
+    /// Asks Steam to exit the way its own menu does (`-shutdown`), so it
+    /// finishes cloud sync and saves its state, then waits for the bottle to
+    /// be free. Steam that won't go is never killed: the launch is refused.
+    private func closeSteamWindowIfInTheWay(of game: Game, in bottle: Bottle) async throws {
+        guard let deps, var steam = Self.steamClient(in: bottle), steam.id != game.id,
+              runningBackend[steam.id] == .sikarugir, bottle.graphicsBackend != .sikarugir
+        else { return }
+        guard Self.shouldCloseSteam(
+            steam: steam.id,
+            runningHere: Set(runningBottle.filter { $0.value == bottle.id }.keys),
+            steamRuntime: runningRuntime[steam.id],
+            gameRuntime: runtimeFamily(of: game.graphicsBackend ?? bottle.graphicsBackend),
+            commands: ProcessActivity.runningCommands()
+        ) else { return }
+
+        deps.toastCenter.show(L10n.string("toast.steam.closing_window", game.name), seconds: 15)
+        steam.graphicsBackend = .sikarugir
+        steam.arguments = "-shutdown"
+        let plan = try makeLaunchPlan(steam, in: bottle)
+        let request = try ProcessRunner.start(
+            plan.wine, arguments: plan.wineArguments, environment: plan.environment,
+            currentDirectory: plan.workingDirectory, redirectingOutputTo: plan.logFile,
+            logHeader: plan.launchDetails
+        )
+        for _ in 0..<Self.steamCloseSeconds {
+            if running[steam.id] == nil, !request.isRunning, isBottleIdle(bottle) { return }
+            try await Task.sleep(for: .seconds(1))
+        }
+        throw GameLaunchError.runtimeConflict(bottle.name)
+    }
+
+    /// Steam's own exit (cloud sync included), then up to
+    /// ``prefixReleaseTimeout`` for the last Wine helpers to leave.
+    private nonisolated static let steamCloseSeconds = 75
 
     /// Tells the user when Steam is holding a launch for an answer they can't
     /// see, because its window is black on this bottle's engine.

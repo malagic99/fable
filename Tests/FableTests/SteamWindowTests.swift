@@ -82,4 +82,32 @@ struct SteamWindowTests {
         let cleaned = try #require(GameLauncher.removingSteamWebHelperOverrides(from: text))
         #expect(cleaned == "WINE REGISTRY Version 2\n\n[A] 1\n\"x\"=\"y\"\n")
     }
+
+    // MARK: Closing it again for a game
+
+    private func closes(running: [UUID], steam: UUID, steamOn: String?, gameOn: String, commands: [String] = []) -> Bool {
+        GameLauncher.shouldCloseSteam(
+            steam: steam, runningHere: Set(running), steamRuntime: steamOn, gameRuntime: gameOn, commands: commands)
+    }
+
+    @Test
+    func playClosesOnlySteamOnAnotherWine() {
+        let steam = UUID()
+        let idleSteam = [#"C:\Program Files (x86)\Steam\steam.exe"#]
+        #expect(closes(running: [steam], steam: steam, steamOn: "sikarugir", gameOn: "sikarugir11", commands: idleSteam))
+        // Same Wine: the game joins the running Steam.
+        #expect(!closes(running: [steam], steam: steam, steamOn: "sikarugir11", gameOn: "sikarugir11"))
+        // Something else runs too, or Steam isn't Fable's to close.
+        #expect(!closes(running: [steam, UUID()], steam: steam, steamOn: "sikarugir", gameOn: "sikarugir11"))
+        #expect(!closes(running: [], steam: steam, steamOn: nil, gameOn: "sikarugir11"))
+    }
+
+    @Test(arguments: [
+        #"C:\Program Files (x86)\Steam\steamapps\common\UNDERTALE\UNDERTALE.exe"#,
+        "/x/drive_c/Program Files (x86)/Steam/SteamApps/common/UNDERTALE/UNDERTALE.exe",
+    ])
+    func playNeverClosesSteamUnderAGame(_ command: String) {
+        let steam = UUID()
+        #expect(!closes(running: [steam], steam: steam, steamOn: "sikarugir", gameOn: "sikarugir11", commands: [command]))
+    }
 }

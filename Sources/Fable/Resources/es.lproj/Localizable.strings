@@ -816,6 +816,7 @@
 "toast.heroic.imported_one" = "Se importó 1 juego de Heroic.";
 "toast.heroic.imported_many" = "Se importaron %@ juegos de Heroic.";
 "toast.steam.starting_with" = "Iniciando Steam para «%@». Puede tardar un minuto.";
+"toast.steam.closing_window" = "Cerrando la ventana de Steam para iniciar «%@»…";
 "toast.steam.hidden_prompt_cloud" = "Steam tiene una pregunta sobre las partidas en la nube de «%@», pero su ventana está en negro en esta botella. Detén Steam, elige Abrir ventana de Steam en la página de la botella y pulsa Jugar allí para responder.";
 "toast.steam.hidden_prompt" = "Steam tiene una pregunta antes de iniciar «%@», pero su ventana está en negro en esta botella. Detén Steam, elige Abrir ventana de Steam en la página de la botella y pulsa Jugar allí para responder.";
 "toast.sikarugir11.downloading_for" = "Descargando el motor Wine 11 de Sikarugir para «%@»… unos 260 MB, una sola vez.";
@@ -858,7 +859,7 @@
 "steam_window.no_client" = "“%@” no tiene un cliente de Steam que abrir.";
 "steam_window.stuck_footer" = "Para descargas atascadas en “instalando archivos”. Se ejecuta automáticamente al abrir esta botella.";
 "steam_window.footer" = "La ventana de Steam no se puede dibujar con el motor Wine 11 de esta botella (un fallo de la versión de Sikarugir). Abrir ventana de Steam ejecuta el Steam de esta botella en Wine 10, para que puedas explorar, descargar y cambiar ajustes. Terminar descargas atascadas es para descargas atascadas en “instalando archivos”.";
-"steam_window.confirm" = "Fable ejecuta el Steam de esta botella con el motor Wine 10, donde su ventana sí se dibuja. Los ajustes de la botella no cambian.\n\nLos juegos que inicies desde esa ventana de Steam también se ejecutan en Wine 10. Para jugar, cierra Steam y pulsa Jugar en Fable: los juegos iniciados desde Fable usan el motor propio de esta botella.";
+"steam_window.confirm" = "Fable ejecuta el Steam de esta botella con el motor Wine 10, donde su ventana sí se dibuja. Los ajustes de la botella no cambian.\n\nLos juegos que inicies desde esa ventana de Steam también se ejecutan en Wine 10. Para jugar, pulsa Jugar en Fable: primero cierra esta ventana de Steam y el juego usa el motor propio de esta botella.";
 "Open Steam Window" = "Abrir ventana de Steam";
 "Open on Wine 10" = "Abrir en Wine 10";
 "Stop Steam and any game in this bottle first" = "Cierra antes Steam y cualquier juego de esta botella";
