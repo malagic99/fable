@@ -56,4 +56,38 @@ enum SteamPrompt {
         }
         return nil
     }
+
+    // MARK: Signing in
+
+    enum SignIn: Equatable { case signedIn, needsCredentials, notYet }
+
+    static func loginLog(steamRoot: URL) -> URL {
+        steamRoot.appending(path: "logs/steamui_login.txt")
+    }
+
+    /// How far a starting Steam has got, from its login log. The last state
+    /// counts: Steam asks for credentials, then succeeds once they're given.
+    static func signIn(in log: String) -> SignIn {
+        let marker = "SetLoginState: "
+        guard let last = log.split(whereSeparator: \.isNewline).last(where: { $0.contains(marker) }),
+              let found = last.range(of: marker)
+        else { return .notYet }
+        let state = last[found.upperBound...]
+        if state.hasPrefix("Success") { return .signedIn }
+        return state.hasPrefix("WaitingForCredentials") ? .needsCredentials : .notYet
+    }
+
+    /// Waits for a Steam that is starting to sign in. Returns early when it
+    /// wants credentials, and `notYet` when neither happened in time.
+    static func waitForSignIn(
+        log: URL, after offset: UInt64, interval: Duration = .seconds(1), polls: Int = 90
+    ) async -> SignIn {
+        for _ in 0..<polls {
+            try? await Task.sleep(for: interval)
+            if Task.isCancelled { return .notYet }
+            let state = signIn(in: text(of: log, after: offset))
+            if state != .notYet { return state }
+        }
+        return .notYet
+    }
 }

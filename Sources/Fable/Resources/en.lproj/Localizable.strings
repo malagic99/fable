@@ -384,6 +384,8 @@
 "toast.heroic.imported_one" = "Imported 1 game from Heroic.";
 "toast.heroic.imported_many" = "Imported %@ games from Heroic.";
 "toast.steam.starting_with" = "Starting Steam for “%@”. This can take a minute.";
+"launch.steam_sign_in.black" = "Steam in “%@” is signed out, and its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and sign in. Then press Play again.";
+"launch.steam_sign_in" = "Steam in “%@” is signed out. Sign in to it, then press Play again.";
 "toast.steam.closing_window" = "Closing the Steam window to start “%@”…";
 "toast.steam.hidden_prompt_cloud" = "Steam has a question about “%@”’s cloud saves, but its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and press Play there to answer.";
 "toast.steam.hidden_prompt" = "Steam has a question before it starts “%@”, but its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and press Play there to answer.";

@@ -51,4 +51,49 @@ struct SteamPromptTests {
         #expect(await SteamPrompt.waitForStuckStep(
             log: url, after: SteamPrompt.size(of: url), interval: .milliseconds(5), polls: 3) == nil)
     }
+
+    // MARK: Signing in
+
+    private static func states(_ names: String...) -> String {
+        names.map { "[2026-12-22 17:16:25] [ None ] SetLoginState: \($0) - OK" }.joined(separator: "\r\n")
+    }
+
+    @Test
+    func followsSteamSigningIn() {
+        #expect(SteamPrompt.signIn(in: "") == .notYet)
+        #expect(SteamPrompt.signIn(in: Self.states("WaitingForNetwork", "WaitingForServerResponse")) == .notYet)
+        #expect(SteamPrompt.signIn(in: Self.states("WaitingForCredentials")) == .needsCredentials)
+        #expect(SteamPrompt.signIn(in: Self.states("WaitingForCredentials", "WaitingForServerResponse")) == .notYet)
+        #expect(SteamPrompt.signIn(in: Self.states("WaitingForLibraryReady", "Success")
+            + "\r\n[2026-12-22 17:16:27] [ Success ] something later") == .signedIn)
+    }
+
+    @Test
+    func waitsForThisStartOnly() async throws {
+        let url = try file(Self.states("Success"))
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(await SteamPrompt.waitForSignIn(log: url, after: 0, interval: .milliseconds(5), polls: 2) == .signedIn)
+        // An earlier start's sign-in doesn't count.
+        #expect(await SteamPrompt.waitForSignIn(
+            log: url, after: SteamPrompt.size(of: url), interval: .milliseconds(5), polls: 2) == .notYet)
+    }
+
+    /// Steam restarts the game with Steam's own environment.
+    @Test
+    func steamStartsWithTheGamesSettings() {
+        let client = Game(name: "Steam", executablePath: "Program Files (x86)/Steam/Steam.exe",
+                          arguments: "-no-cef-sandbox", environment: ["A": "steam", "B": "steam"])
+        var game = Game(name: "G", executablePath: "x/steamapps/common/G/G.exe", arguments: "-windowed",
+                        environment: ["A": "game"], graphicsBackend: .sikarugir11)
+        game.controllerMode = .playStation
+        let starter = GameLauncher.steamStarter(client: client, for: game, hidden: true)
+        #expect(starter.id == client.id)
+        #expect(starter.executablePath == client.executablePath)
+        #expect(starter.arguments == "-no-cef-sandbox -silent")
+        #expect(starter.environment == ["A": "game", "B": "steam"])
+        #expect(starter.graphicsBackend == .sikarugir11)
+        #expect(starter.controllerMode == .playStation)
+        #expect(GameLauncher.steamStarter(client: client, for: game, hidden: false).arguments == "-no-cef-sandbox")
+        #expect(GameLauncher.steamStarter(client: starter, for: game, hidden: true).arguments == "-no-cef-sandbox -silent")
+    }
 }

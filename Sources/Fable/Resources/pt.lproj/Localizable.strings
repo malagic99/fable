@@ -816,6 +816,8 @@
 "toast.heroic.imported_one" = "Foi importado 1 jogo do Heroic.";
 "toast.heroic.imported_many" = "Foram importados %@ jogos do Heroic.";
 "toast.steam.starting_with" = "Iniciando a Steam para “%@”. Isso pode levar um minuto.";
+"launch.steam_sign_in.black" = "A Steam está desconectada em “%@”, e a janela dela está preta nesta garrafa. Pare a Steam, escolha Abrir janela da Steam na página da garrafa e entre na conta. Depois clique em Jogar de novo.";
+"launch.steam_sign_in" = "A Steam está desconectada em “%@”. Entre na conta e clique em Jogar de novo.";
 "toast.steam.closing_window" = "Fechando a janela da Steam para iniciar “%@”…";
 "toast.steam.hidden_prompt_cloud" = "A Steam tem uma pergunta sobre os saves na nuvem de “%@”, mas a janela dela está preta nesta garrafa. Pare a Steam, escolha Abrir janela da Steam na página da garrafa e clique em Jogar lá para responder.";
 "toast.steam.hidden_prompt" = "A Steam tem uma pergunta antes de iniciar “%@”, mas a janela dela está preta nesta garrafa. Pare a Steam, escolha Abrir janela da Steam na página da garrafa e clique em Jogar lá para responder.";

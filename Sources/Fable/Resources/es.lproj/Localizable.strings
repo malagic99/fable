@@ -816,6 +816,8 @@
 "toast.heroic.imported_one" = "Se importó 1 juego de Heroic.";
 "toast.heroic.imported_many" = "Se importaron %@ juegos de Heroic.";
 "toast.steam.starting_with" = "Iniciando Steam para «%@». Puede tardar un minuto.";
+"launch.steam_sign_in.black" = "Steam no tiene la sesión iniciada en «%@» y su ventana está en negro en esta botella. Detén Steam, elige Abrir ventana de Steam en la página de la botella e inicia sesión. Después pulsa Jugar otra vez.";
+"launch.steam_sign_in" = "Steam no tiene la sesión iniciada en «%@». Inicia sesión y pulsa Jugar otra vez.";
 "toast.steam.closing_window" = "Cerrando la ventana de Steam para iniciar «%@»…";
 "toast.steam.hidden_prompt_cloud" = "Steam tiene una pregunta sobre las partidas en la nube de «%@», pero su ventana está en negro en esta botella. Detén Steam, elige Abrir ventana de Steam en la página de la botella y pulsa Jugar allí para responder.";
 "toast.steam.hidden_prompt" = "Steam tiene una pregunta antes de iniciar «%@», pero su ventana está en negro en esta botella. Detén Steam, elige Abrir ventana de Steam en la página de la botella y pulsa Jugar allí para responder.";

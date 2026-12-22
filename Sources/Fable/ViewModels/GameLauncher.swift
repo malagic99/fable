@@ -15,6 +15,8 @@ enum GameLaunchError: LocalizedError {
     case dxmtNotInstalled
     /// "Open Steam Window" in a bottle with no Steam client.
     case noSteamClient(String)
+    /// The bottle's Steam is signed out, so its games can't start.
+    case steamNeedsSignIn(bottle: String, windowIsBlack: Bool)
 
     var errorDescription: String? {
         switch self {
@@ -36,6 +38,8 @@ enum GameLaunchError: LocalizedError {
             "“\(game)” plays through your Mac Steam app. Open Steam and sign in, then press Play again."
         case .noSteamClient(let bottle):
             L10n.string("steam_window.no_client", bottle)
+        case .steamNeedsSignIn(let bottle, let windowIsBlack):
+            L10n.string(windowIsBlack ? "launch.steam_sign_in.black" : "launch.steam_sign_in", bottle)
         case .steamGameNeedsBottleRuntime(let game, let backend):
             "“\(game)” is set to \(backend), but Steam games restart through the Steam in their bottle and run on its Wine. Set the whole bottle to \(backend) instead (Bottle → Graphics), then start Steam and the game again."
         case .dxmtNotInstalled:
@@ -745,19 +749,6 @@ final class GameLauncher: ObservableObject {
         // the bottle's own engine. Fable opened it, so Fable closes it.
         try await closeSteamWindowIfInTheWay(of: game, in: bottle)
 
-        // A Steam game started without its client starts Steam itself, and
-        // Steam then starts the game again. Say so: it takes a while, and
-        // nothing shows meanwhile. (Steam counts as running if Fable launched
-        // it, even before the next activity scan sees it.)
-        if Self.needsSteamRunning(game) {
-            let steamTracked = bottle.games.contains {
-                $0.executablePath.lowercased().hasSuffix("steam.exe") && isRunning($0.id)
-            }
-            if !steamTracked && !deps.activityMonitor.isSteamRunning(in: bottle) {
-                deps.toastCenter.show(L10n.string("toast.steam.starting_with", game.name))
-            }
-        }
-
         // Smart Bottle auto-picks a backend for an untouched bottle before
         // launch (no-op once configured), then we launch with the fresh config.
         let prepared = await deps.bottleManager.prepareSmartBackend(
@@ -805,6 +796,8 @@ final class GameLauncher: ObservableObject {
 
         try await prepareEngine(for: prepared, in: fresh)
 
+        try await startSteamFirst(for: prepared, in: fresh)
+
         // Read before launching: launch() records the session, after which
         // every game counts as played and the notice could never show.
         let playedBefore = hasPlayedBefore?(prepared.id) ?? true
@@ -820,6 +813,49 @@ final class GameLauncher: ObservableObject {
             deps.toastCenter.success(notice)
         }
         refreshTriggers()
+    }
+
+    /// Starts the bottle's Steam and waits until it has signed in, for a
+    /// Steam game whose client isn't running. Left alone, the game starts
+    /// Steam itself, without the options Steam needs under Wine
+    /// (``steamClientArguments(_:executablePath:runtime:)``): on Wine 11 that
+    /// Steam hung while starting, and the game never came up (CONTROL
+    /// Resonant, 2026-12-22).
+    private func startSteamFirst(for game: Game, in bottle: Bottle) async throws {
+        guard let deps, Self.needsSteamRunning(game), game.steamAppID == nil,
+              let client = Self.steamClient(in: bottle), !isRunning(client.id),
+              // A fresh scan: the activity monitor's can be seconds old, and
+              // Fable may just have closed the Steam window.
+              !ProcessActivity.isRunning(
+                commands: ProcessActivity.runningCommands(),
+                prefixToken: bottle.id.uuidString, exeBasename: "steam.exe"),
+              let root = deps.bottleManager.steamRoot(for: bottle)
+        else { return }
+
+        deps.toastCenter.show(L10n.string("toast.steam.starting_with", game.name), seconds: 20)
+        let windowIsBlack = Self.steamWindowNeedsWine10(bottle)
+        let log = SteamPrompt.loginLog(steamRoot: root)
+        let logSize = SteamPrompt.size(of: log)
+        try launch(Self.steamStarter(client: client, for: game, hidden: windowIsBlack), in: bottle)
+        // Not signed in within the limit (offline, a slow start): start the
+        // game anyway and let Steam sort it out.
+        if await SteamPrompt.waitForSignIn(log: log, after: logSize) == .needsCredentials {
+            throw GameLaunchError.steamNeedsSignIn(bottle: bottle.name, windowIsBlack: windowIsBlack)
+        }
+    }
+
+    /// The Steam client as `game` needs it. Steam restarts the game as its own
+    /// child, which gets Steam's environment, so Steam starts with the game's
+    /// settings. `hidden` keeps a window that would be black off the screen.
+    nonisolated static func steamStarter(client: Game, for game: Game, hidden: Bool) -> Game {
+        var steam = client
+        steam.graphicsBackend = game.graphicsBackend
+        steam.environment.merge(game.environment) { _, gameValue in gameValue }
+        steam.controllerMode = game.controllerMode
+        if hidden, !steam.arguments.lowercased().contains("-silent") {
+            steam.arguments = (steam.arguments + " -silent").trimmingCharacters(in: .whitespaces)
+        }
+        return steam
     }
 
     /// What to tell the user when Smart Bottle picked a backend by itself, or
