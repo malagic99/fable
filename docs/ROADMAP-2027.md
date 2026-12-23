@@ -37,7 +37,8 @@ The established architectural direction includes **FRICL — Fable Runtime Integ
 | Other 2026-12-04 scan Highs/Mediums | Fixed in PRs 164–165, 167–169; verify any not listed here |
 | Installer-engine 32-bit check | Outstanding as of 2026-12-01; recheck |
 | DXVK / CrossOver engine tests | Recheck |
-| Per-game controller routing + Wine 11 black-Steam fix | **Done** — PR #170, shipped in v1.4.2 |
+| Per-game controller routing | **Done** — PR #170, shipped in v1.4.2 |
+| Steam's black window on Wine 11 | **Worked around** — Open Steam Window (PR #177), shipped in v1.4.3; the engine bug is open |
 | Shared game IDs after cloning; two Fable instances on the same data | **Done** — PR #173 (after v1.4.2) |
 
 ## 3. Engineering principles

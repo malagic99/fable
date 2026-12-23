@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.4.3 — 2026-12-22
+
+**Your files stay safe, and Steam works on Wine 11.** Pre-release.
+
+- **Installing a game never removes another one.** If a folder with the same
+  name is already in the bottle, the new game goes beside it as "Name 2".
+  Before, an import could delete the folder that was there, and Extract
+  Directly replaced it. Cancel now really stops an import.
+- **Good backups are no longer refused.** A `.fbottle` with partly empty
+  files, such as unfinished Steam downloads, could be called corrupt. If an
+  older backup fails its check for that reason, Fable tells you and lets you
+  import it anyway. New backups with such files need v1.4.3 or later to open.
+- **Memory Diet is careful with game settings.** It keeps the file's text
+  format, leaves a file it can't read alone, and no longer edits another
+  game's file.
+- **A way to see Steam's window on Sikarugir 11 and DXMT.** Those engines
+  draw it black on Apple Silicon. **Open Steam Window** on the bottle's page
+  runs the same Steam on Wine 10, so you can sign in or answer a question.
+  Play closes that window again before the game starts.
+- **Steam starts before its games.** Fable starts the bottle's Steam, waits
+  until it has signed in, then starts the game. Left to start Steam
+  themselves, games could hang on Wine 11. Fable also says when Steam is
+  signed out, has closed, or is waiting for an answer.
+- **Copies of a bottle keep their own history.** Cloned and imported bottles
+  no longer share playtime and notes with the original. Bottles that already
+  did are repaired.
+- **Only one Fable runs at a time,** so two copies can't overwrite each
+  other's changes.
+- **A crashing game no longer piles up debugger processes** until the Mac
+  runs out of them.
+
 ## v1.4.2 — 2026-12-19
 
 **Every Steam account on the wall, and PlayStation pads that reach the game.** Pre-release.
@@ -27,8 +58,9 @@
     back to Xbox mode there and suggests Sikarugir 11, where it works.
   - A PlayStation-native game with the pad on Bluetooth gets a "use a USB
     cable" notice, since Wine can't pass that input through intact yet.
-- **Steam's window is no longer black on Wine 11 engines** (Sikarugir 11
-  and DXMT).
+- **Correction (2026-12-22):** these notes said Steam's window is no longer
+  black on Wine 11 engines (Sikarugir 11 and DXMT). It still is. v1.4.3 adds
+  Open Steam Window as a way around it.
 
 ## v1.4.1 — 2026-12-04
 

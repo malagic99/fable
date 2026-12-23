@@ -33,6 +33,9 @@ enum DirectoryCopier {
             }
         }
         try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+        // Cancelled as the last file finished: the copy succeeded, but the
+        // caller must not go on to install it.
+        try Task.checkCancellation()
     }
 
     /// `folder` if nothing has that name, else the first of "name 2",
