@@ -249,7 +249,9 @@ enum EngineCanary {
     /// Runs the canary and reports how it ended, with what it wrote. Always
     /// stops the throwaway prefix's wineserver afterwards — a hung canary
     /// must not leave Wine processes behind.
-    static func execute(_ invocation: Invocation, timeout: Double = timeoutSeconds) async -> (exit: Exit, output: String, errorTail: String) {
+    /// `stop`, when given, ends the program early; it is then reported as
+    /// timed out, and the throwaway prefix is cleaned up as usual.
+    static func execute(_ invocation: Invocation, timeout: Double = timeoutSeconds, stop: StopSignal? = nil) async -> (exit: Exit, output: String, errorTail: String) {
         await Task.detached(priority: .userInitiated) {
             let fm = FileManager.default
             let errorFile = invocation.resultFile.deletingLastPathComponent().appending(path: "stderr.txt")
@@ -270,7 +272,7 @@ enum EngineCanary {
             do {
                 try process.run()
                 let deadline = Date().addingTimeInterval(timeout)
-                while process.isRunning, Date() < deadline {
+                while process.isRunning, Date() < deadline, stop?.isStopped != true {
                     try? await Task.sleep(for: .milliseconds(200))
                 }
                 if process.isRunning {
@@ -304,6 +306,17 @@ enum EngineCanary {
             return (exit, output, errorTail(of: standardError))
         }.value
     }
+}
+
+/// A Stop that reaches a running canary from another task or the UI. A flag
+/// rather than task cancellation: cleanup waits on the engine's processes, and
+/// those waits would return at once in a cancelled task.
+final class StopSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stopped = false
+
+    var isStopped: Bool { lock.withLock { stopped } }
+    func stop() { lock.withLock { stopped = true } }
 }
 
 /// The latest canary result per engine, kept in Application Support — the

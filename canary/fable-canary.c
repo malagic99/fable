@@ -14,6 +14,12 @@
  *           presented in it: a renderer that makes devices but can't reach
  *           a window (DXMT on Wine 11.10) runs no game
  *
+ * With "installer" as argv[2] it checks what Fable's installer engine is
+ * for instead (32-bit build): after "pe", a 32-bit structured exception is
+ * handled where it happens ("seh"), also inside a window callback
+ * ("seh.callback"), the path InstallShield's engine depends on. The 64-bit
+ * build reports both skipped.
+ *
  * With "no-d3d12" as argv[2] the D3D12 rungs are reported skipped without
  * loading d3d12.dll: DXMT has no D3D12, and Wine's own would only test
  * something a DXMT game never uses.
@@ -59,6 +65,77 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *info)
     ExitProcess(3);
     return EXCEPTION_EXECUTE_HANDLER;
 }
+
+#if defined(__i386__)
+/*
+ * A store to address 0 with a known resume point, so a handler can step past
+ * it. Frame-based SEH, as 32-bit Windows programs use it: a registration
+ * pushed on fs:0, found by the system when the fault happens.
+ */
+extern char fault_start[], fault_end[];
+__asm__(".text\n"
+        "_fable_fault:\n"
+        "_fault_start:\n"
+        "    movl $1, 0x0\n"
+        "_fault_end:\n"
+        "    ret\n");
+extern void fable_fault(void) __asm__("_fable_fault");
+static volatile int faults_handled;
+
+static EXCEPTION_DISPOSITION __cdecl resume_after_fault(EXCEPTION_RECORD *record, void *frame,
+                                                       CONTEXT *context, void *dispatcher)
+{
+    (void)frame;
+    (void)dispatcher;
+    if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && context->Eip == (DWORD)fault_start) {
+        faults_handled++;
+        context->Eip = (DWORD)fault_end;
+        return ExceptionContinueExecution;
+    }
+    return ExceptionContinueSearch;
+}
+
+/* 1 when the fault was handled by this frame's handler and execution went on. */
+static int handled_fault(void)
+{
+    int before = faults_handled;
+    __asm__ __volatile__("pushl %0\n\tpushl %%fs:0\n\tmovl %%esp, %%fs:0" : : "g"(resume_after_fault));
+    fable_fault();
+    __asm__ __volatile__("movl (%%esp), %%eax\n\tmovl %%eax, %%fs:0\n\taddl $8, %%esp" : : : "eax");
+    return faults_handled == before + 1;
+}
+
+#define FABLE_CHECK_MESSAGE (WM_USER + 1)
+#define FABLE_CHECK_OK 0x5EED
+
+static LRESULT CALLBACK check_window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    if (message == FABLE_CHECK_MESSAGE) return handled_fault() ? FABLE_CHECK_OK : 0;
+    return DefWindowProcA(window, message, wparam, lparam);
+}
+
+/* The same fault, raised inside a window procedure called by the system. */
+static int handled_fault_in_callback(void)
+{
+    WNDCLASSA wc;
+    HWND window;
+    int ok = 1, i;
+
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = check_window_proc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "fable-canary-installer";
+    if (!RegisterClassA(&wc)) return 0;
+    window = CreateWindowA(wc.lpszClassName, "", 0, 0, 0, 1, 1, NULL, NULL, wc.hInstance, NULL);
+    if (!window) return 0;
+    /* Several times: a handler that works once and then corrupts the chain
+       fails here. */
+    for (i = 0; i < 20; i++)
+        if (SendMessageA(window, FABLE_CHECK_MESSAGE, 0, 0) != FABLE_CHECK_OK) ok = 0;
+    DestroyWindow(window);
+    return ok;
+}
+#endif
 
 static HMODULE load(const char *name, const char *key)
 {
@@ -149,6 +226,19 @@ int main(int argc, char **argv)
     say("fable-canary 1");
     say("pe=ok bits=%d", (int)(sizeof(void *) * 8));
     if (argc > 2 && !strcmp(argv[2], "pe-only")) {
+        say("done");
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "installer")) {
+#if defined(__i386__)
+        stage = "seh";
+        say("seh=%s", handled_fault() ? "ok" : "failed");
+        stage = "seh.callback";
+        say("seh.callback=%s", handled_fault_in_callback() ? "ok" : "failed");
+#else
+        say("seh=skipped");
+        say("seh.callback=skipped");
+#endif
         say("done");
         return 0;
     }

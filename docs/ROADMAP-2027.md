@@ -35,7 +35,7 @@ The established architectural direction includes **FRICL — Fable Runtime Integ
 | Removing unused engines ignored restore points (scan Medium #4) | **Done** — `EngineInventory` counts restore points |
 | Export deleted the old archive before writing (scan Medium #5) | **Done** — export writes `.partial`, then renames |
 | Other 2026-12-04 scan Highs/Mediums | Fixed in PRs 164–165, 167–169; verify any not listed here |
-| Installer-engine 32-bit check | Outstanding as of 2026-12-01; recheck |
+| Installer-engine 32-bit check | **Built** 2026-12-22, for the release after v1.4.3; what it can't prove is in [ROADMAP.md](ROADMAP.md) |
 | DXVK / CrossOver engine tests | Recheck |
 | Per-game controller routing | **Done** — PR #170, shipped in v1.4.2 |
 | Steam's black window on Wine 11 | **Worked around** — Open Steam Window (PR #177), shipped in v1.4.3; the engine bug is open |
@@ -97,7 +97,7 @@ The established architectural direction includes **FRICL — Fable Runtime Integ
 
 Work:
 1. Reconcile the remaining v1.4 backlog with the current branch (see §2 table).
-2. Complete the installer-engine 32-bit check if still outstanding.
+2. ~~Complete the installer-engine 32-bit check if still outstanding.~~ Built 2026-12-22.
 3. Complete DXVK and CrossOver engine tests if still outstanding.
 4. Review engine installation, update, replacement and removal.
 5. Review bottle operations for interrupted writes and partial completion.
@@ -347,7 +347,7 @@ These ideas are deferred, not permanently rejected.
 1. **Reconcile the roadmap with the repository.** Inspect `CHANGELOG.md`, the roadmap doc in `docs/` if present, open issues and current code. Mark completed items rather than reimplementing them. (§2 table is the starting point.)
 2. **Run the Rosetta / macOS 28 check** and record it.
 3. ~~Open and review the `controller-mode` PR.~~ Done (#170).
-4. **Close the remaining v1.4 backlog.** Verify the installer-engine 32-bit check and DXVK/CrossOver engine tests.
+4. **Close the remaining v1.4 backlog.** The installer-engine 32-bit check is built; the DXVK and CrossOver engine tests are left.
 5. **Audit critical data-safety paths.** The two known bugs (shared game IDs after cloning, concurrent Fable instances) are done (#173); continue with the scenarios in January's list.
 6. **Build the February evidence slice** for one real game.
 7. **Run the external friend test** while FRICL is developed.

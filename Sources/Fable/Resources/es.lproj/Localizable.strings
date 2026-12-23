@@ -876,3 +876,11 @@
 "Open on Wine 10" = "Abrir en Wine 10";
 "Stop Steam and any game in this bottle first" = "Cierra antes Steam y cualquier juego de esta botella";
 "Run this bottle's Steam on the Wine 10 engine, where its window draws" = "Ejecuta el Steam de esta botella con el motor Wine 10, donde su ventana se dibuja";
+
+/* Installer engine 32-bit check */
+"installer_engine.checking" = "Fable comprueba una vez que este motor ejecuta bien los programas de 32 bits antes de que un instalador dependa de él. Tarda medio minuto.";
+"installer_engine.check_failed" = "El motor de instaladores de Fable no superó su comprobación de 32 bits (%@). El instalador aún puede funcionar; si se detiene o muestra errores, esa es la causa probable.";
+"installer_engine.rung.program32" = "un programa de 32 bits no se ejecutó";
+"installer_engine.rung.exceptions32" = "el manejo de errores de 32 bits no funciona";
+"installer_engine.rung.callbackExceptions32" = "el manejo de errores de 32 bits dentro de una ventana no funciona";
+"Checking the Installer Engine" = "Comprobando el motor de instaladores";

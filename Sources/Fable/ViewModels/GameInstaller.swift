@@ -41,11 +41,18 @@ final class GameInstaller: ObservableObject {
     /// Set when a direct extraction found a folder with the game's name and
     /// left it alone: that name. The new copy is beside it.
     @Published private(set) var existingFolderKept: String?
+    /// True while the installer engine's 32-bit check runs.
+    @Published private(set) var isCheckingEngine = false
+    /// Set when the installer engine failed its 32-bit check: what went
+    /// wrong, shown beside the running installer. The install still runs.
+    @Published private(set) var engineCheckWarning: String?
     /// The runtime and prefix of the run in progress, for Cancel.
     private var activeCompat: (CompatibilityRuntime, URL)?
     /// Set by Stop; checked before the wizard starts, so a Stop pressed while
     /// the engine downloads isn't forgotten.
     private var cancelRequested = false
+    /// Ends the engine check in progress, for Stop.
+    private var engineCheckStop: StopSignal?
 
     /// How to bring an executable from outside the bottle into it.
     enum ImportMode {
@@ -116,6 +123,22 @@ final class GameInstaller: ObservableObject {
             // Stop pressed during the download: don't start the wizard.
             if cancelRequested || Task.isCancelled { throw CancellationError() }
             compat = CompatibilityRuntime.discover()
+            // Until this engine has passed once, prove the engine does the job it's
+            // here for. A failure is reported, never a reason to refuse: the
+            // installer may still work, and the user decides.
+            engineCheckWarning = nil
+            if let installerEngine, compat?.name == InstallerEngineManager.runtimeName {
+                let stop = StopSignal()
+                engineCheckStop = stop
+                isCheckingEngine = true
+                let check = await installerEngine.checkIfNeeded(stop: stop)
+                isCheckingEngine = false
+                engineCheckStop = nil
+                if let check, let problem = check.firstProblem, !check.allPassed {
+                    engineCheckWarning = Self.engineCheckWarning(problem)
+                }
+                if cancelRequested || Task.isCancelled { throw CancellationError() }
+            }
         }
         let wine = try compat?.wineBinary ?? wineManager.wineBinary(forPrefix: prefix)
         if let compat {
@@ -146,6 +169,13 @@ final class GameInstaller: ObservableObject {
             await Self.releasePrefix(from: compat, prefix: prefix)
         }
         return exitCode
+    }
+
+    /// The warning for a failed installer-engine check, naming the rung.
+    nonisolated static func engineCheckWarning(_ problem: InstallerEngineCheck.Rung) -> String {
+        let what = L10n.string("installer_engine.rung.\(problem.id.rawValue)")
+        let detail = problem.detail.map { ": \($0)" } ?? ""
+        return L10n.string("installer_engine.check_failed", what + detail)
     }
 
     /// How long a runtime's leftover processes get to finish after the
@@ -214,6 +244,7 @@ final class GameInstaller: ObservableObject {
     /// compatibility runtime.
     func cancelInstaller() {
         cancelRequested = true
+        engineCheckStop?.stop()
         installerProcess?.terminate()
         if let (compat, prefix) = activeCompat {
             Task { await Self.stopServer(of: compat, prefix: prefix) }

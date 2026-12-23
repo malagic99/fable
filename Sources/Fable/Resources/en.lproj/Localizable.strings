@@ -434,3 +434,10 @@
 "steam_window.stuck_footer" = "For downloads stuck at “installing files”. Runs automatically when you open this bottle.";
 "steam_window.footer" = "Steam's window can't draw on this bottle's Wine 11 engine (a bug in Sikarugir's build). Open Steam Window runs this bottle's Steam on Wine 10 instead, so you can browse, download and change settings. Finish Stuck Steam Downloads is for downloads stuck at “installing files”.";
 "steam_window.confirm" = "Fable runs this bottle's Steam on the Wine 10 engine, where its window draws. Your bottle's settings don't change.\n\nGames you start from that Steam window run on Wine 10 too. To play, press Play in Fable: it closes this Steam window first, and the game runs on this bottle's own engine.";
+
+/* Installer engine 32-bit check */
+"installer_engine.checking" = "Fable checks once that this engine runs 32-bit programs properly before an installer depends on it. It takes about half a minute.";
+"installer_engine.check_failed" = "Fable's installer engine failed its 32-bit check (%@). The installer may still work; if it stops or shows errors, that is the likely reason.";
+"installer_engine.rung.program32" = "a 32-bit program didn't run";
+"installer_engine.rung.exceptions32" = "32-bit error handling doesn't work";
+"installer_engine.rung.callbackExceptions32" = "32-bit error handling inside a window doesn't work";
