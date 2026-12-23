@@ -8,6 +8,7 @@ struct CompatibilityBanner: View {
     let bottle: Bottle
 
     @EnvironmentObject private var bottleManager: BottleManager
+    @EnvironmentObject private var gameLauncher: GameLauncher
     @EnvironmentObject private var crossOverManager: CrossOverManager
     @EnvironmentObject private var sikarugirManager: SikarugirManager
     @EnvironmentObject private var toastCenter: ToastCenter
@@ -20,6 +21,8 @@ struct CompatibilityBanner: View {
     @State private var recommendation: GraphicsBackend?
     @State private var recipe: GameRecipe?
     @State private var isExpanded = false
+    /// True while a restore point is saved, so a second click can't switch twice.
+    @State private var isApplying = false
 
     /// The backend actually in effect for this game (its override, else the
     /// bottle's). The recommendation only shows when it differs.
@@ -109,7 +112,7 @@ struct CompatibilityBanner: View {
                 if let recommendation, effectiveBackend != recommendation {
                     Spacer()
                     Button {
-                        applyRecommendation(recommendation)
+                        saveThenApply(recommendation)
                     } label: {
                         Label("Use \(recommendation.shortName)", systemImage: "wand.and.stars")
                             .font(.caption)
@@ -117,6 +120,7 @@ struct CompatibilityBanner: View {
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.tint)
+                    .disabled(isApplying)
                     .help("Set this game's graphics backend to the recommended \(recommendation.displayName)")
                 }
             }
@@ -149,6 +153,25 @@ struct CompatibilityBanner: View {
                 }
             }
             Spacer()
+        }
+    }
+
+    /// Applies the recommendation, after a restore point when it can't be
+    /// reversed. If one can't be saved, nothing changes.
+    private func saveThenApply(_ backend: GraphicsBackend) {
+        isApplying = true
+        Task {
+            defer { isApplying = false }
+            do {
+                try await gameLauncher.saveRestorePointIfNeeded(
+                    in: bottle, from: effectiveBackend, to: backend,
+                    installsDXVK: backend == .dxvk
+                        && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager))
+            } catch {
+                toastCenter.error(error.localizedDescription)
+                return
+            }
+            applyRecommendation(backend)
         }
     }
 

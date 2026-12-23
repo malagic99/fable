@@ -769,14 +769,8 @@ struct BottleDetailView: View {
                 // DXVK into it, can't be reversed: save a restore point first.
                 let installsDXVK = backend == .dxvk
                     && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager)
-                let oneWay = RestorePoints.isOneWay(from: bottle.graphicsBackend, to: backend)
-                if oneWay || installsDXVK {
-                    try await gameLauncher.stopWine(in: bottle)
-                    let saved = try bottleManager.takeRestorePoint(
-                        bottle.id,
-                        reason: oneWay ? .backendSwitch(from: bottle.graphicsBackend, to: backend) : .dxvkInstall)
-                    toastCenter.success(L10n.string(saved ? "restore.saved" : "restore.kept", bottle.name))
-                }
+                try await gameLauncher.saveRestorePointIfNeeded(
+                    in: bottle, from: bottle.graphicsBackend, to: backend, installsDXVK: installsDXVK)
                 switch backend {
                 case .dxmt:
                     try await dxmtManager.ensureInstalled()
