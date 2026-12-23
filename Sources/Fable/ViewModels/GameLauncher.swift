@@ -13,6 +13,14 @@ enum GameLaunchError: LocalizedError {
     case steamGameNeedsBottleRuntime(game: String, backend: String)
     /// DXMT backend without Fable's native-mode DXMT package installed.
     case dxmtNotInstalled
+    /// "Open Steam Window" in a bottle with no Steam client.
+    case noSteamClient(String)
+    /// The bottle's Steam is signed out, so its games can't start.
+    /// `bottleWindowIsBlack` is false when only the game's own engine draws
+    /// Steam black, so the bottle has no Open Steam Window button.
+    case steamNeedsSignIn(bottle: String, windowIsBlack: Bool, bottleWindowIsBlack: Bool)
+    /// Steam quit, crashed or was stopped before the game could start.
+    case steamClosed(game: String)
 
     var errorDescription: String? {
         switch self {
@@ -32,6 +40,13 @@ enum GameLaunchError: LocalizedError {
             "The native Steam bridge isn't ready (\(reason)). Build it with scripts/steam-bridge/build.sh."
         case .macSteamNotRunning(let game):
             "“\(game)” plays through your Mac Steam app. Open Steam and sign in, then press Play again."
+        case .noSteamClient(let bottle):
+            L10n.string("steam_window.no_client", bottle)
+        case .steamNeedsSignIn(let bottle, let windowIsBlack, let bottleWindowIsBlack):
+            L10n.string(!windowIsBlack ? "launch.steam_sign_in"
+                : bottleWindowIsBlack ? "launch.steam_sign_in.black" : "launch.steam_sign_in.black_game", bottle)
+        case .steamClosed(let game):
+            L10n.string("launch.steam_closed", game)
         case .steamGameNeedsBottleRuntime(let game, let backend):
             "“\(game)” is set to \(backend), but Steam games restart through the Steam in their bottle and run on its Wine. Set the whole bottle to \(backend) instead (Bottle → Graphics), then start Steam and the game again."
         case .dxmtNotInstalled:
@@ -108,6 +123,28 @@ final class GameLauncher: ObservableObject {
     private var runningBottle: [Game.ID: Bottle.ID] = [:]
     /// The effective backend each run launched with (for crash correlation).
     private var runningBackend: [Game.ID: GraphicsBackend] = [:]
+    /// One watcher per bottle: a new launch replaces the last one's.
+    private var steamPromptWatch: [Bottle.ID: Task<Void, Never>] = [:]
+    /// Launches under way (`launchSmart`), which can take a minute or more.
+    private var launching: [Game.ID: Bottle.ID] = [:]
+    /// Where this start's lines begin in Steam's login log, for each Steam
+    /// client Fable started that hasn't been seen signed in yet.
+    private var steamSignInFrom: [Game.ID: UInt64] = [:]
+    /// Games stopped with Stop since their last launch.
+    private var stopped: Set<Game.ID> = []
+
+    /// Claims `game` for one launch; false while one is already under way.
+    func beginLaunch(_ game: Game, in bottle: Bottle) -> Bool {
+        guard launching[game.id] == nil else { return false }
+        launching[game.id] = bottle.id
+        return true
+    }
+
+    func endLaunch(_ game: Game) { launching[game.id] = nil }
+
+    /// True while a launch prepares the bottle, when nothing else may touch
+    /// its prefix even though no game runs there yet.
+    func isLaunching(in bottle: Bottle.ID) -> Bool { launching.values.contains(bottle) }
 
     // MARK: Dependencies
 
@@ -728,6 +765,10 @@ final class GameLauncher: ObservableObject {
             throw GameLaunchError.notConfigured
         }
 
+        // Pressing Play again while this launch is still working on it.
+        guard beginLaunch(game, in: bottle) else { return }
+        defer { endLaunch(game) }
+
         // A native Steam bridge game talks to the Mac Steam app; without it
         // steam_api's init fails and most games just quit. Refuse up front.
         if game.steamAppID != nil,
@@ -735,17 +776,9 @@ final class GameLauncher: ObservableObject {
             throw GameLaunchError.macSteamNotRunning(game.name)
         }
 
-        // Steam games need the client up first — surface that instead of
-        // letting the raw exe fail cryptically. (Steam counts as running if
-        // Fable launched it, even before the next activity scan sees it.)
-        if Self.needsSteamRunning(game) {
-            let steamTracked = bottle.games.contains {
-                $0.executablePath.lowercased().hasSuffix("steam.exe") && isRunning($0.id)
-            }
-            if !steamTracked && !deps.activityMonitor.isSteamRunning(in: bottle) {
-                deps.toastCenter.error(L10n.string("toast.steam.start_first", game.name))
-            }
-        }
+        // The Steam window Fable opened on Wine 10 is in the way of a game on
+        // the bottle's own engine. Fable opened it, so Fable closes it.
+        try await closeSteamWindowIfInTheWay(of: game, in: bottle)
 
         // Smart Bottle auto-picks a backend for an untouched bottle before
         // launch (no-op once configured), then we launch with the fresh config.
@@ -762,7 +795,7 @@ final class GameLauncher: ObservableObject {
             game: game, prepared: prepared,
             performanceChanged: fresh.performance != bottle.performance, bottleName: fresh.name
         ) {
-            deps.toastCenter.success(notice)
+            deps.toastCenter.advise(notice, style: .success)
         }
 
         // A helper (winetricks, an installer, winecfg) may have left the
@@ -794,17 +827,137 @@ final class GameLauncher: ObservableObject {
 
         try await prepareEngine(for: prepared, in: fresh)
 
+        try await startSteamFirst(for: prepared, in: fresh)
+
         // Read before launching: launch() records the session, after which
         // every game counts as played and the notice could never show.
         let playedBefore = hasPlayedBefore?(prepared.id) ?? true
+        let steamLog = Self.needsSteamRunning(prepared)
+            && Self.steamWindowIsBlack(on: prepared.graphicsBackend ?? fresh.graphicsBackend)
+            ? deps.bottleManager.steamRoot(for: fresh).map(SteamPrompt.consoleLog) : nil
+        let steamLogSize = steamLog.map(SteamPrompt.size) ?? 0
         try launch(prepared, in: fresh)
+        if let steamLog { watchForSteamPrompt(game: prepared.name, bottle: fresh, log: steamLog, after: steamLogSize) }
         if let notice = Self.firstLaunchNotice(
             game: prepared, backend: prepared.graphicsBackend ?? fresh.graphicsBackend,
             playedBefore: playedBefore
         ) {
-            deps.toastCenter.success(notice)
+            deps.toastCenter.advise(notice, style: .success)
         }
         refreshTriggers()
+    }
+
+    /// Starts the bottle's Steam if it isn't running and waits until it has
+    /// signed in, for a Steam game. Left alone, the game starts Steam itself,
+    /// without the options Steam needs under Wine
+    /// (``steamClientArguments(_:executablePath:runtime:)``): on Wine 11 that
+    /// Steam hung while starting, and the game never came up (CONTROL
+    /// Resonant, 2026-12-22).
+    private func startSteamFirst(for game: Game, in bottle: Bottle) async throws {
+        guard let deps, Self.needsSteamRunning(game), game.steamAppID == nil else { return }
+        let driveC = deps.bottleManager.driveCDirectory(for: bottle)
+        guard let client = Self.steamClient(in: bottle, driveC: driveC),
+              FileManager.default.fileExists(atPath: driveC.appending(path: client.executablePath).path)
+        else {
+            deps.toastCenter.advise(L10n.string("toast.steam.no_client", game.name))
+            return
+        }
+        let windowIsBlack = Self.steamWindowIsBlack(on: game.graphicsBackend ?? bottle.graphicsBackend)
+        if !isRunning(client.id) {
+            // A fresh scan: the activity monitor's can be seconds old, and
+            // Fable may just have closed the Steam window.
+            guard await !Self.isSteamInProcessTable(bottle: bottle.id) else { return }
+            try launch(Self.steamStarter(client: client, for: game, hidden: windowIsBlack), in: bottle)
+        }
+        // Set while a Steam that Fable started hasn't been seen signed in,
+        // whoever started it: this launch, another one, or the user.
+        guard let offset = steamSignInFrom[client.id] else { return }
+        let log = Self.steamLoginLog(for: client, driveC: driveC)
+        guard SteamPrompt.signIn(in: SteamPrompt.text(of: log, after: offset)) != .signedIn else {
+            steamSignInFrom[client.id] = nil
+            return
+        }
+
+        let progress = deps.toastCenter.startProgress(L10n.string("toast.steam.starting_with", game.name))
+        defer { deps.toastCenter.endProgress(progress) }
+        let state = await SteamPrompt.waitForSignIn(log: log, after: offset) { [weak self] in
+            guard let self, await !self.stopped.contains(client.id) else { return false }
+            if await self.running[client.id]?.isRunning == true { return true }
+            // Steam restarts itself after an update, as a process that shows
+            // only its Windows path.
+            return await Self.isSteamInProcessTable(bottle: bottle.id, restarted: client)
+        }
+        switch state {
+        case .signedIn, .waitingForNetwork, .notYet:
+            // Offline or very slow: start the game and let Steam sort it out.
+            steamSignInFrom[client.id] = nil
+        case .gone:
+            throw GameLaunchError.steamClosed(game: game.name)
+        case .needsCredentials:
+            // A game without Steam's library doesn't need an account.
+            let folder = Self.steamInstallFolder(of: game, driveC: driveC)
+            let needsAccount = await Task.detached { Self.usesSteamAPI(in: folder) }.value
+            guard needsAccount else { return }
+            throw GameLaunchError.steamNeedsSignIn(
+                bottle: bottle.name, windowIsBlack: windowIsBlack,
+                bottleWindowIsBlack: Self.steamWindowIsBlack(on: bottle.graphicsBackend))
+        }
+    }
+
+    /// Whether Steam runs in `bottle` by the process table, read off the main
+    /// actor. With `restarted`, that client's Windows path counts too, which
+    /// can also be another bottle's Steam.
+    private nonisolated static func isSteamInProcessTable(bottle: Bottle.ID, restarted: Game? = nil) async -> Bool {
+        await Task.detached {
+            ProcessActivity.isRunning(
+                commands: ProcessActivity.runningCommands(),
+                prefixToken: bottle.uuidString, exeBasename: "steam.exe",
+                windowsPath: restarted.flatMap {
+                    ProcessActivity.windowsPath(fromExecutablePath: "/drive_c/" + $0.executablePath)
+                })
+        }.value
+    }
+
+    private nonisolated static func steamLoginLog(for client: Game, driveC: URL) -> URL {
+        SteamPrompt.loginLog(steamRoot: driveC
+            .appending(path: client.executablePath.replacingOccurrences(of: "\\", with: "/"))
+            .deletingLastPathComponent())
+    }
+
+    /// The game's folder under `steamapps/common`; its exe may sit deeper.
+    nonisolated static func steamInstallFolder(of game: Game, driveC: URL) -> URL {
+        let path = game.executablePath.replacingOccurrences(of: "\\", with: "/")
+        guard let common = path.range(of: "steamapps/common/", options: .caseInsensitive),
+              let end = path[common.upperBound...].firstIndex(of: "/")
+        else { return driveC.appending(path: path).deletingLastPathComponent() }
+        return driveC.appending(path: String(path[..<end]), directoryHint: .isDirectory)
+    }
+
+    /// Whether a game ships Steam's library, so it needs a signed-in Steam.
+    /// A folder that can't be read counts as one that does.
+    nonisolated static func usesSteamAPI(in folder: URL) -> Bool {
+        guard (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil,
+              let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+        else { return true }
+        for case let file as URL in files
+        where ["steam_api.dll", "steam_api64.dll"].contains(file.lastPathComponent.lowercased()) {
+            return true
+        }
+        return false
+    }
+
+    /// The Steam client as `game` needs it. Steam restarts the game as its own
+    /// child, which gets Steam's environment, so Steam starts with the game's
+    /// settings. `hidden` keeps a window that would be black off the screen.
+    nonisolated static func steamStarter(client: Game, for game: Game, hidden: Bool) -> Game {
+        var steam = client
+        steam.graphicsBackend = game.graphicsBackend
+        steam.environment.merge(game.environment) { _, gameValue in gameValue }
+        steam.controllerMode = game.controllerMode
+        if hidden, !steam.arguments.lowercased().contains("-silent") {
+            steam.arguments = (steam.arguments + " -silent").trimmingCharacters(in: .whitespaces)
+        }
+        return steam
     }
 
     /// What to tell the user when Smart Bottle picked a backend by itself, or
@@ -970,8 +1123,8 @@ final class GameLauncher: ObservableObject {
             if bottleIsIdle {
                 deps.wineManager.writePlayStationPadsAsXInputOffline(decision.route.disableHidraw, at: prefix)
             } else if decision.isGameSpecific {
-                deps.toastCenter.error(Self.controllerMismatchMessage(
-                    game: game.name, bottle: bottle.name, route: decision.route))
+                deps.toastCenter.advise(Self.controllerMismatchMessage(
+                    game: game.name, bottle: bottle.name, route: decision.route), style: .error)
                 return
             }
         }
@@ -996,8 +1149,8 @@ final class GameLauncher: ObservableObject {
                 let prefix = deps.bottleManager.prefixDirectory(for: bottle)
                 let current = WineManager.currentPlayStationPadsAsXInput(at: prefix) ?? false
                 if current != decision.route.disableHidraw {
-                    deps.toastCenter.error(Self.controllerMismatchMessage(
-                        game: game.name, bottle: bottle.name, route: decision.route))
+                    deps.toastCenter.advise(Self.controllerMismatchMessage(
+                        game: game.name, bottle: bottle.name, route: decision.route), style: .error)
                 } else {
                     adviseEngine(for: game, in: bottle, decision: decision)
                     adviseBluetooth(for: game, decision: decision)
@@ -1012,7 +1165,7 @@ final class GameLauncher: ObservableObject {
     private func adviseEngine(for game: Game, in bottle: Bottle, decision: ControllerRouting.Decision) {
         guard let deps, decision.needsNewerEngine else { return }
         let engine = game.graphicsBackend ?? bottle.graphicsBackend
-        deps.toastCenter.show(Self.controllerEngineMessage(
+        deps.toastCenter.advise(Self.controllerEngineMessage(
             game: game.name, engine: engine.shortName, route: decision.route))
     }
 
@@ -1030,7 +1183,7 @@ final class GameLauncher: ObservableObject {
               !decision.needsNewerEngine,
               let pad = HIDControllerScanner.playStationPadOnBluetooth(in: HIDControllerScanner.scan())
         else { return }
-        deps.toastCenter.show(L10n.string("controller.bluetooth_native", game.name, pad.name))
+        deps.toastCenter.advise(L10n.string("controller.bluetooth_native", game.name, pad.name))
     }
 
     nonisolated static func controllerMismatchMessage(
@@ -1038,6 +1191,155 @@ final class GameLauncher: ObservableObject {
     ) -> String {
         L10n.string(route == .playStationNative ? "controller.mismatch.playstation" : "controller.mismatch.xbox",
                     game, bottle)
+    }
+
+    // MARK: Steam's window on Wine 11
+
+    /// True for an engine on which Steam's window can't be seen.
+    /// Sikarugir's Wine 11 build (11.0_1, and DXMT's copy of it) draws
+    /// ordinary windows black on Apple Silicon: plain painted windows,
+    /// layered windows, and whatever Steam's web helper presents through
+    /// OpenGL or Vulkan. Games are fine (D3DMetal draws its own way), and the
+    /// same Steam client draws on Sikarugir's Wine 10 and on Wine 11.10
+    /// (tested 2026-12-20).
+    nonisolated static func steamWindowIsBlack(on backend: GraphicsBackend) -> Bool {
+        backend == .sikarugir11 || backend == .dxmt
+    }
+
+    /// The bottle's Steam: its entry in Fable, or one made for the client on
+    /// disk when the user removed that entry. The made one carries the
+    /// bottle's id, so every call names the same client.
+    nonisolated static func steamClient(in bottle: Bottle, driveC: URL) -> Game? {
+        let registered = bottle.games.first {
+            ($0.executablePath.replacingOccurrences(of: "\\", with: "/") as NSString)
+                .lastPathComponent.lowercased() == "steam.exe"
+        }
+        if let registered { return registered }
+        guard FileManager.default.fileExists(atPath: driveC.appending(path: SteamPaths.exeRelative).path) else { return nil }
+        let arguments = BottleTemplateCatalog.all.first(where: \.installsSteam)?
+            .gamesToRegister.first?.arguments ?? "-no-cef-sandbox"
+        return Game(id: bottle.id, name: "Steam", executablePath: SteamPaths.exeRelative, arguments: arguments)
+    }
+
+    /// `user.reg` without the DLL overrides the Wine 11 engine set for Steam's
+    /// web helper, or nil when it has none. Wine 10 runs Steam the way a
+    /// Wine 10 bottle does, without them; the next Wine 11 launch writes them
+    /// back (``Sikarugir11Manager/ensureRegistryOverrides(prefix:baseEnvironment:)``).
+    /// Overrides the user added for that program stay.
+    nonisolated static func removingSteamWebHelperOverrides(from userReg: String) -> String? {
+        let key = #"Software\Wine\AppDefaults\steamwebhelper.exe\DllOverrides"#
+        let ours = Sikarugir11Manager.registryOverrides.filter { $0.key == key }.map { "\"\($0.value)\"=" }
+        guard let found = userReg.range(of: "\n[" + key.replacingOccurrences(of: #"\"#, with: #"\\"#) + "]")
+        else { return nil }
+        let start = userReg.index(after: found.lowerBound)
+        let blank = userReg.range(of: "\n\n", range: found.upperBound..<userReg.endIndex)
+        let section = start..<(blank?.lowerBound ?? userReg.endIndex)
+
+        let lines = userReg[section].components(separatedBy: "\n")
+        let kept = lines.filter { line in !ours.contains { line.lowercased().hasPrefix($0) } }
+        guard kept.count < lines.count else { return nil }
+        var result = userReg
+        if kept.contains(where: { $0.hasPrefix("\"") || $0.hasPrefix("@") }) {
+            result.replaceSubrange(section, with: kept.joined(separator: "\n"))
+        } else if let blank {
+            // Nothing left in it: the section and the blank line after it.
+            result.removeSubrange(start..<blank.upperBound)
+        } else {
+            // The file's last section: also the blank line before it.
+            result.removeSubrange(found.lowerBound..<userReg.endIndex)
+            if result.hasSuffix("\n\n") { result.removeLast() }
+        }
+        return result
+    }
+
+    /// Opens a Wine 11 bottle's Steam on Sikarugir's Wine 10 engine, so its
+    /// window can be seen and used (store, library, downloads, settings).
+    /// Only while nothing runs in the bottle: one bottle can't run two Wine
+    /// versions at once. Games started from that window run on Wine 10 too,
+    /// so the bottle's games are played from Fable after Steam quits; their
+    /// next launch puts the bottle back on its own engine. The bottle's
+    /// settings don't change.
+    func openSteamWindowOnWine10(in bottle: Bottle) async throws {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        guard var steam = Self.steamClient(in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle)) else {
+            throw GameLaunchError.noSteamClient(bottle.name)
+        }
+        guard isBottleIdle(bottle) else { throw GameLaunchError.runtimeConflict(bottle.name) }
+        // No Wine 11 server may hold the prefix while its registry is edited.
+        try await prepareExclusivePrefix(for: bottle, runtime: .sikarugir)
+        let userReg = deps.bottleManager.prefixDirectory(for: bottle).appending(path: "user.reg")
+        if let text = try? String(contentsOf: userReg, encoding: .utf8),
+           let cleaned = Self.removingSteamWebHelperOverrides(from: text) {
+            try? cleaned.write(to: userReg, atomically: true, encoding: .utf8)
+        }
+        steam.graphicsBackend = .sikarugir
+        try await launchSmart(steam, in: bottle)
+    }
+
+    /// Whether pressing Play should first close the bottle's Steam: it is the
+    /// only thing running there, on another Wine than the game needs, and no
+    /// game started from it is running (`commands` is the process table).
+    nonisolated static func shouldCloseSteam(
+        steam: Game.ID, runningHere: Set<Game.ID>, steamRuntime: String?, gameRuntime: String,
+        commands: [String]
+    ) -> Bool {
+        guard runningHere == [steam], let steamRuntime, steamRuntime != gameRuntime else { return false }
+        // A game Steam started shows as C:\…\steamapps\common\…, without the
+        // bottle's name, so any such game counts: never close Steam under one.
+        return !commands.contains {
+            $0.lowercased().replacingOccurrences(of: "\\", with: "/").contains("/steamapps/common/")
+        }
+    }
+
+    /// Asks Steam to exit the way its own menu does (`-shutdown`), so it
+    /// finishes cloud sync and saves its state, then waits for the bottle to
+    /// be free. Steam that won't go is never killed: the launch is refused.
+    private func closeSteamWindowIfInTheWay(of game: Game, in bottle: Bottle) async throws {
+        guard let deps, var steam = Self.steamClient(in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle)), steam.id != game.id,
+              runningBackend[steam.id] == .sikarugir, bottle.graphicsBackend != .sikarugir
+        else { return }
+        guard Self.shouldCloseSteam(
+            steam: steam.id,
+            runningHere: Set(runningBottle.filter { $0.value == bottle.id }.keys),
+            steamRuntime: runningRuntime[steam.id],
+            gameRuntime: runtimeFamily(of: game.graphicsBackend ?? bottle.graphicsBackend),
+            commands: ProcessActivity.runningCommands()
+        ) else { return }
+
+        let progress = deps.toastCenter.startProgress(L10n.string("toast.steam.closing_window", game.name))
+        defer { deps.toastCenter.endProgress(progress) }
+        steam.graphicsBackend = .sikarugir
+        steam.arguments = "-shutdown"
+        let plan = try makeLaunchPlan(steam, in: bottle)
+        let request = try ProcessRunner.start(
+            plan.wine, arguments: plan.wineArguments, environment: plan.environment,
+            currentDirectory: plan.workingDirectory, redirectingOutputTo: plan.logFile,
+            logHeader: plan.launchDetails
+        )
+        for _ in 0..<Self.steamCloseSeconds {
+            if running[steam.id] == nil, !request.isRunning, isBottleIdle(bottle) { return }
+            try await Task.sleep(for: .seconds(1))
+        }
+        throw GameLaunchError.runtimeConflict(bottle.name)
+    }
+
+    /// Steam's own exit (cloud sync included), then up to
+    /// ``prefixReleaseTimeout`` for the last Wine helpers to leave.
+    private nonisolated static let steamCloseSeconds = 75
+
+    /// Tells the user when Steam is holding a launch for an answer they can't
+    /// see, because its window is black on this bottle's engine.
+    private func watchForSteamPrompt(game: String, bottle: Bottle, log: URL, after offset: UInt64) {
+        steamPromptWatch[bottle.id]?.cancel()
+        let bottleWindowIsBlack = Self.steamWindowIsBlack(on: bottle.graphicsBackend)
+        steamPromptWatch[bottle.id] = Task { [weak self] in
+            let step = await SteamPrompt.waitForStuckStep(log: log, after: offset)
+            guard let step, !Task.isCancelled else { return }
+            self?.deps?.toastCenter.show(
+                L10n.string(!bottleWindowIsBlack ? "toast.steam.hidden_prompt_game" : step == "SynchronizingCloud"
+                    ? "toast.steam.hidden_prompt_cloud" : "toast.steam.hidden_prompt", game),
+                style: .error, seconds: 30)
+        }
     }
 
     // MARK: One runtime per prefix (the version-mismatch gate)
@@ -1199,6 +1501,13 @@ final class GameLauncher: ObservableObject {
         // nor the fix.
         guard Rosetta.isInstalled() else { throw GameLaunchError.rosettaMissing }
 
+        // Measured before Steam starts writing to it.
+        let steamLogin = Self.steamClient(in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle))
+            .flatMap { client in
+                client.id == game.id ? SteamPrompt.size(of: Self.steamLoginLog(
+                    for: client, driveC: deps.bottleManager.driveCDirectory(for: bottle))) : nil
+            }
+
         let process = try ProcessRunner.start(
             plan.wine,
             arguments: plan.wineArguments,
@@ -1224,6 +1533,8 @@ final class GameLauncher: ObservableObject {
         }
 
         running[game.id] = process
+        steamSignInFrom[game.id] = steamLogin
+        stopped.remove(game.id)
         runningRuntime[game.id] = plan.runtimeKey
         runningBottle[game.id] = bottle.id
         // Same rule as composeLaunchPlan: per-game override wins.
@@ -1253,6 +1564,7 @@ final class GameLauncher: ObservableObject {
             self?.runningRuntime[game.id] = nil
             self?.runningBottle[game.id] = nil
             self?.runningBackend[game.id] = nil
+            self?.steamSignInFrom[game.id] = nil
             self?.lastExitCode[game.id] = code
             self?.onProcessLifecycle?(game.id, nil)
             // SIGTERM (user pressed Stop) isn't a crash worth announcing.
@@ -1276,6 +1588,7 @@ final class GameLauncher: ObservableObject {
 
     func stop(_ gameID: Game.ID) {
         guard let process = running[gameID] else { return }
+        stopped.insert(gameID)
         if process.isRunning {
             process.terminate()
         } else if let deps, let bottleID = runningBottle[gameID],

@@ -389,7 +389,16 @@
 "toast.heroic.already_imported" = "Those games were already imported.";
 "toast.heroic.imported_one" = "Imported 1 game from Heroic.";
 "toast.heroic.imported_many" = "Imported %@ games from Heroic.";
-"toast.steam.start_first" = "“%@” is a Steam game — start Steam in this bottle first, then launch it from your Steam library.";
+"toast.steam.starting_with" = "Starting Steam for “%@”. This can take a minute.";
+"launch.steam_sign_in.black" = "Steam in “%@” is signed out, and its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and sign in. Then press Play again.";
+"toast.steam.no_client" = "“%@” is a Steam game, but its bottle has no Steam. If it doesn’t start, install Steam in that bottle.";
+"launch.steam_closed" = "Steam closed before “%@” could start. Press Play to try again.";
+"launch.steam_sign_in.black_game" = "Steam in “%@” is signed out, and its window is black on this game’s engine. Stop Steam, start it by itself in Fable and sign in. Then stop it and press Play again.";
+"toast.steam.hidden_prompt_game" = "Steam has a question before it starts “%@”, but its window is black on this game’s engine. Stop Steam, start it by itself in Fable, and press Play there to answer.";
+"launch.steam_sign_in" = "Steam in “%@” is signed out. Sign in to it, then press Play again.";
+"toast.steam.closing_window" = "Closing the Steam window to start “%@”…";
+"toast.steam.hidden_prompt_cloud" = "Steam has a question about “%@”’s cloud saves, but its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and press Play there to answer.";
+"toast.steam.hidden_prompt" = "Steam has a question before it starts “%@”, but its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and press Play there to answer.";
 "toast.sikarugir11.downloading_for" = "Downloading Sikarugir’s Wine 11 engine for “%@”… about 260 MB, one time.";
 "toast.sikarugir11.failed" = "Sikarugir’s Wine 11 engine couldn’t be set up: %@";
 "toast.runtimes.installed" = "Installed game runtimes: %@";
@@ -419,3 +428,9 @@
 "controller.engine.no_fallback" = "%1$@ reads the DualSense through Sony's own library, which can't run on %2$@, so the game may not see your pad. Switch the game's graphics backend to %3$@.";
 "game.controller.footer.sony_old_engine" = "Automatic picks Xbox (XInput): the game ships Sony's pad library, which can't run on this engine. %@ runs it, with full DualSense support.";
 "game.controller.footer.engine_note" = "Sony's pad library in this game needs %@ to work.";
+
+/* Open Steam Window (Wine 10) */
+"steam_window.no_client" = "“%@” has no Steam client to open.";
+"steam_window.stuck_footer" = "For downloads stuck at “installing files”. Runs automatically when you open this bottle.";
+"steam_window.footer" = "Steam's window can't draw on this bottle's Wine 11 engine (a bug in Sikarugir's build). Open Steam Window runs this bottle's Steam on Wine 10 instead, so you can browse, download and change settings. Finish Stuck Steam Downloads is for downloads stuck at “installing files”.";
+"steam_window.confirm" = "Fable runs this bottle's Steam on the Wine 10 engine, where its window draws. Your bottle's settings don't change.\n\nGames you start from that Steam window run on Wine 10 too. To play, press Play in Fable: it closes this Steam window first, and the game runs on this bottle's own engine.";
