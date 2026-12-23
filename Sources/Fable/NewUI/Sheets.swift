@@ -24,10 +24,6 @@ struct SheetView: View {
         case .steamAccount: AnyView(SteamOwnedSetupView())
         case .newBottle: AnyView(CreateBottleView())
         case .feedback: AnyView(FeedbackSheet())
-        case .triggers(let id):
-            app.game(id).flatMap { g in app.entry(g).map { e in
-                AnyView(TriggerProfileSheet(title: g.name, profile: e.game.effectiveTriggerProfile(bottleDefault: e.bottle.triggerProfile)) { p in app.edit(g) { $0.triggerProfile = p }; app.kit.launcher.refreshTriggers() })
-            } }
         default: nil
         }
     }
@@ -58,6 +54,13 @@ struct SheetView: View {
             }
         case .rename(let id): if let b = app.bottle(id) { Rename(bottle: b) }
         case .why(let id): if let g = app.game(id) { Checks(game: g) }
+        case .triggers(let id):
+            if let g = app.game(id), let e = app.entry(g) {
+                Triggers(name: g.name, own: e.game.triggerProfile, bottle: e.bottle.triggerProfile) { p in app.edit(g) { $0.triggerProfile = p }; app.kit.launcher.refreshTriggers() }
+            }
+        case .bottleTriggers(let id):
+            if let b = app.bottle(id) { Triggers(name: "Every game in \(b.name) without its own choice", own: b.triggerProfile, bottle: nil) { app.setTriggers($0 ?? .off, for: id) } }
+        case .pictures(let id): if let g = app.game(id) { Pictures(game: g) }
         case .options(let id): if let g = app.game(id), let e = app.entry(g) { Options(item: g, game: e.game) }
         default: EmptyView()
         }
@@ -167,6 +170,40 @@ private struct Options: View {
             Text(verbatim: "One NAME=value on each line.").font(.system(size: 13)).opacity(0.7)
         }
         SheetEnd(yes: "Save") { app.edit(item) { $0.arguments = o; $0.environment = ArgumentTokenizer.environment(fromLines: e) }; app.say("Saved. Used from the next start.") }
+    }
+}
+/// The two pictures of a game, each where you can drop or choose another.
+private struct Pictures: View {
+    @Environment(AppModel.self) private var app
+    let game: Item
+    var body: some View {
+        SheetTop(title: "Pictures", detail: game.name)
+        HStack(alignment: .top, spacing: 20) { ForEach(Picture.allCases, id: \.self) { One(game: game, kind: $0) } }
+        SheetEnd { }
+    }
+    private struct One: View {
+        @Environment(AppModel.self) private var app
+        @Environment(\.look) private var look
+        @EnvironmentObject private var art: ArtworkStore
+        let game: Item, kind: Picture
+        @State private var over = false
+        @State private var busy = false
+        private var image: NSImage? { kind == .wide ? app.banners.image(game) : art.image(named: game.pictureName) }
+        private func work(_ f: @escaping @MainActor () async -> Void) { busy = true; Task { await f(); busy = false } }
+        var body: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: kind.rawValue).fontWeight(.medium)
+                look.list.blend(look.ink, by: 0.08).frame(width: kind == .wide ? 344 : 120, height: 180)
+                    .overlay { if let image { Image(nsImage: image).resizable().scaledToFill() } else { Text(verbatim: "Drop a picture here").font(.system(size: 13)).foregroundStyle(look.dim).multilineTextAlignment(.center).padding(10) } }
+                    .clipShape(.rect(cornerRadius: Corner.picture))
+                    .overlay { RoundedRectangle(cornerRadius: Corner.picture).stroke(over ? look.go : look.rule, lineWidth: over ? 2 : 1) }
+                    .contentShape(.rect)
+                    .dropDestination(for: URL.self) { u, _ in guard let u = u.first else { return false }; work { await app.setPicture(kind, of: game, from: u) }; return true } isTargeted: { over = $0 }
+                    .accessibilityElement().accessibilityLabel(Text(verbatim: "\(kind.rawValue): \(image == nil ? "no picture" : "has a picture")"))
+                Link_("Choose…") { if let u = FilePicker.chooseImage() { work { await app.setPicture(kind, of: game, from: u) } } }.accessibilityLabel(Text(verbatim: "Choose a picture: \(kind.rawValue)"))
+                if !game.isStore { Link_(kind == .wide ? "Use Steam’s" : "Look it up again") { work { await app.lookUpPicture(kind, of: game) } } }
+            }.disabled(busy).task { if kind == .wide { await app.banners.load(game, online: app.online) } else { await app.loadCover(game) } }
+        }
     }
 }
 private struct Checks: View {

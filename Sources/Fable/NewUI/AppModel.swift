@@ -6,10 +6,10 @@ enum Page: Codable, Hashable { case game, covers, upkeep, bottle(UUID) }
 
 enum Sheet: Identifiable, Hashable {
     case add, addFile(URL), uninstall(String), deleteBottle(UUID), forceStop(UUID), goBack(UUID), rename(UUID)
-    case why(String), options(String)
+    case why(String), options(String), pictures(String), triggers(String), bottleTriggers(UUID)
     // Fable's existing dialogs, unchanged.
     case installer(URL, UUID), gog(URL, UUID), copyIn(URL, UUID), heroic, macSteam, steamAccount, newBottle
-    case triggers(String), feedback
+    case feedback
     var id: Self { self }
 }
 
@@ -62,6 +62,7 @@ struct Saved: Codable, Equatable {
     private(set) var asked: Set<Int> = []
     @ObservationIgnored let kit: Kit
     @ObservationIgnored var coverClick = Date.distantPast
+    let banners: Banners
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var watching: Set<AnyCancellable> = []
     @ObservationIgnored private var pending = false
@@ -81,6 +82,7 @@ struct Saved: Codable, Equatable {
     init(kit: Kit, defaults: UserDefaults = .standard) {
         self.kit = kit
         self.defaults = defaults
+        banners = Banners(own: kit.art.directory.appending(path: "Wide", directoryHint: .isDirectory))
         s = defaults.data(forKey: Self.savedKey).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
         rebuild()
     }
@@ -160,7 +162,7 @@ struct Saved: Codable, Equatable {
         }
         // Every bottle has its own Steam: say which is which.
         let names = Dictionary(grouping: out.filter(\.isStore), by: \.name)
-        for i in out.indices where out[i].isStore && names[out[i].name, default: []].count > 1 { if let c = out[i].copies.first { out[i].name += " in \(c.name)" } }
+        for i in out.indices where out[i].isStore && names[out[i].name, default: []].count > 1 { if let c = out[i].copies.first { out[i].filedAs = out[i].name; out[i].name += " in \(c.name)" } }
         // Two lines must never share an id: the list would show one twice.
         var seen = Set<String>()
         out = out.filter { seen.insert($0.id).inserted }
@@ -511,6 +513,9 @@ struct Saved: Codable, Equatable {
         change(&p)
         do { try kit.bottles.setPerformance(p, for: id) } catch { problem(error) }
     }
+    func setTriggers(_ p: TriggerProfile, for id: Bottle.ID) {
+        do { try kit.bottles.setTriggerProfile(p, for: id); kit.launcher.refreshTriggers() } catch { problem(error) }
+    }
     /// Which Wine draws this game. Moving a bottle to a newer Wine can't be
     /// taken back, so Fable saves the way back first.
     func setGraphics(_ g: Item, _ backend: GraphicsBackend?, then: (() -> Void)? = nil) {
@@ -597,6 +602,11 @@ struct Saved: Codable, Equatable {
     func add(_ url: URL) {
         if url.pathExtension.lowercased() == "app" { kit.mac.addApp(at: url); sheet = nil; say("\(url.deletingPathExtension().lastPathComponent) is in your list.") }
         else if ["exe", "msi"].contains(url.pathExtension.lowercased()) { sheet = .addFile(url) }
+        else if Picture.isPicture(url) {
+            // Dropped on a game's page, a picture is for that page.
+            guard sheet == nil, s.page == .game, !noMatch, let g = selected else { say("To use a picture, open a game and drop it there."); return }
+            Task { await setPicture(.wide, of: g, from: url) }
+        }
         else { say("Fable can add an .exe, an .msi or a Mac app.") }
     }
     func add(_ url: URL, isInstaller: Bool, to id: Bottle.ID) {

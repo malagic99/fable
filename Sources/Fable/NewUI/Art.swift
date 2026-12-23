@@ -1,27 +1,83 @@
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// The wide picture on a game's page, from Steam's public picture server by
-/// the game's number, kept on disk. Covers come from Fable's own store.
+/// The wide picture on a game's page: the player's own, else Steam's, found by
+/// the game's number or, for a game from anywhere else, by its name. Covers
+/// come from Fable's own store, which looks names up the same way.
 @MainActor @Observable final class Banners {
-    static let shared = Banners()
-    private(set) var images: [Int: NSImage] = [:]
-    @ObservationIgnored private var asked: Set<Int> = []
-    @ObservationIgnored private let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Fable Beta/banners")
+    private var images: [String: NSImage] = [:]
+    @ObservationIgnored private var asked: Set<String> = []
+    /// The player's pictures are kept with Fable's covers; Steam's can be
+    /// fetched again, so they are only cached.
+    @ObservationIgnored private let own: URL
+    @ObservationIgnored private let cache: URL
     @ObservationIgnored private let session: URLSession = { let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 15; return URLSession(configuration: c) }()
 
-    func load(_ id: Int, online: Bool) async {
-        guard id > 0, images[id] == nil, !asked.contains(id) else { return }
-        let file = folder.appending(path: "\(id).jpg")
-        if let i = NSImage(contentsOf: file) { images[id] = i; return }
-        guard online, let url = URL(string: "https://cdn.cloudflare.steamstatic.com/steam/apps/\(id)/library_hero.jpg") else { return }
-        asked.insert(id)
-        // One that failed may work later: a page opened again asks again.
-        guard let (data, r) = try? await session.data(from: url) else { asked.remove(id); return }
-        guard (r as? HTTPURLResponse)?.statusCode == 200, let i = NSImage(data: data) else { return }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: file)
-        images[id] = i
+    init(own: URL, cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Fable Beta/banners")) { self.own = own; self.cache = cache }
+
+    static func key(_ g: Item) -> String { GameArtwork.cacheKey(for: g.pictureName) }
+    private func ownFile(_ g: Item) -> URL { own.appending(path: "\(Self.key(g)).jpg") }
+    private func cached(_ g: Item) -> URL { cache.appending(path: g.steamID.map { "\($0).jpg" } ?? "name-\(Self.key(g)).jpg") }
+    func image(_ g: Item) -> NSImage? { images[Self.key(g)] }
+    func isOwn(_ g: Item) -> Bool { !Self.key(g).isEmpty && FileManager.default.fileExists(atPath: ownFile(g).path) }
+
+    func load(_ g: Item, online: Bool) async {
+        let key = Self.key(g)
+        guard !key.isEmpty, images[key] == nil else { return }
+        if let i = NSImage(contentsOf: ownFile(g)) ?? NSImage(contentsOf: cached(g)) { images[key] = i; return }
+        // A store has no picture of its own; its name would find some game's.
+        guard online, !g.isStore, !asked.contains(key) else { return }
+        asked.insert(key)
+        guard let data = await find(g), let i = NSImage(data: data) else { asked.remove(key); return }
+        try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try? data.write(to: cached(g), options: .atomic)
+        // The player may have chosen one while this was on its way.
+        if images[key] == nil { images[key] = i }
     }
+    func set(_ data: Data, for g: Item) throws {
+        let key = Self.key(g)
+        guard !key.isEmpty, let i = NSImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+        try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        try data.write(to: ownFile(g), options: .atomic)
+        images[key] = i
+    }
+    /// Back to Steam's picture, or none.
+    func reset(_ g: Item, online: Bool) async throws {
+        if isOwn(g) { try FileManager.default.removeItem(at: ownFile(g)) }
+        images[Self.key(g)] = nil; asked.remove(Self.key(g))
+        await load(g, online: online)
+    }
+    private func find(_ g: Item) async -> Data? {
+        var id = g.steamID
+        if id == nil { id = await get(GameArtwork.storeSearchURL(name: g.name)).flatMap { GameArtwork.appID(fromStoreSearch: $0, matching: g.name) } }
+        guard let id, id > 0 else { return nil }
+        if let url = URL(string: "https://cdn.cloudflare.steamstatic.com/steam/apps/\(id)/library_hero.jpg"), let d = await get(url) { return d }
+        // Newer games keep it where only the store's own list says.
+        guard let items = await get(GameArtwork.storeItemsURL(appID: id)), let url = GameArtwork.wideURL(fromStoreItems: items) else { return nil }
+        return await get(url)
+    }
+    private func get(_ url: URL) async -> Data? {
+        guard let (d, r) = try? await session.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return d
+    }
+}
+/// The two pictures a game has here.
+enum Picture: String, CaseIterable {
+    case wide = "On its page", cover = "Cover"
+    var longestSide: Int { self == .wide ? 2600 : 1200 }
+
+    /// A picture file made ready to keep: turned upright, no bigger than it's
+    /// ever drawn, as a JPEG. Nil when the file isn't a picture.
+    nonisolated static func ready(_ url: URL, longestSide: Int) -> Data? {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: longestSide]
+        let out = NSMutableData()
+        guard let s = CGImageSourceCreateWithURL(url as CFURL, nil), let i = CGImageSourceCreateThumbnailAtIndex(s, 0, options as CFDictionary),
+              let d = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(d, i, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        return CGImageDestinationFinalize(d) ? out as Data : nil
+    }
+    static func isPicture(_ url: URL) -> Bool { UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true }
 }
 struct Cover: View {
     @Environment(\.look) private var look
@@ -32,7 +88,7 @@ struct Cover: View {
         Color.clear.aspectRatio(2 / 3, contentMode: .fit)
             .background(look.list.blend(look.ink, by: 0.08))
             .overlay {
-                if let i = art.image(named: game.name) { Image(nsImage: i).resizable().scaledToFill() }
+                if let i = art.image(named: game.pictureName) { Image(nsImage: i).resizable().scaledToFill() }
                 else if name { Text(verbatim: game.name).font(.system(size: 14)).foregroundStyle(look.dim).multilineTextAlignment(.center).padding(10) }
             }
             .clipped().accessibilityHidden(true)
@@ -47,5 +103,32 @@ extension AppModel {
         case .mac(let id): if let n = kit.mac.games.first(where: { $0.id == id }) { await kit.art.fetchIfNeeded(native: n, settings: settings) }
         case .steam: if let id = g.steamID { await kit.art.fetchIfNeeded(owned: SteamOwnedGame(appID: id, name: g.name, playtimeMinutes: 0, lastPlayed: nil), settings: settings) }
         }
+    }
+    var online: Bool { kit.settings.settings.onlineArtwork }
+    /// Uses the player's own picture for a game.
+    func setPicture(_ p: Picture, of g: Item, from url: URL) async {
+        let side = p.longestSide
+        guard let data = await Task.detached(operation: { Picture.ready(url, longestSide: side) }).value else { say("Fable can’t read that picture. Try a JPEG or PNG."); return }
+        do {
+            switch p {
+            case .wide: try banners.set(data, for: g)
+            case .cover:
+                // Fable's store takes a file, and shows it in both interfaces.
+                let file = FileManager.default.temporaryDirectory.appending(path: "cover-\(UUID().uuidString).jpg")
+                defer { try? FileManager.default.removeItem(at: file) }
+                try data.write(to: file)
+                kit.art.setCustomArt(named: g.pictureName, from: file)
+            }
+        } catch { problem(error) }
+    }
+    /// Lets Fable look for a picture again, in place of the one that's there.
+    func lookUpPicture(_ p: Picture, of g: Item) async {
+        guard online else { say("Turn on “Get covers online” in Settings first."); return }
+        do {
+            switch p {
+            case .wide: try await banners.reset(g, online: true); if banners.image(g) == nil { say("Steam has no such picture for \(g.name).") }
+            case .cover: if !(await kit.art.lookUpAgain(named: g.pictureName, fetch: { await loadCover(g) })) { say("Fable found no other cover for \(g.name).") }
+            }
+        } catch { problem(error) }
     }
 }

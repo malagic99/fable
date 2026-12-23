@@ -104,6 +104,7 @@ struct BottlePage: View {
             Part("For every game in it") {
                 Row("Frame rate") { FrameRate(bottle: bottle) }
                 if bottle.graphicsBackend.usesD3DMetal { Row("MetalFX upscaling") { Switch(title: "MetalFX upscaling", on: perf(\.metalFXUpscaling)) } }
+                Row("Adaptive triggers") { Link_(bottle.triggerProfile.isActive ? "Change…" : "Set up…") { app.sheet = .bottleTriggers(bottle.id) } }
                 Row("Performance display") { Switch(title: "Performance display", on: perf(\.metalHUD)) }
             }
             if app.kit.bottles.steamRoot(for: bottle) != nil {

@@ -8,7 +8,7 @@ struct GamePage: View {
     private var launch: Launch? { app.launch?.game == game.id ? app.launch : nil }
     private var install: SteamInstall? { game.installed ? nil : game.steamID.flatMap { app.installs[$0] } }
     private var asked: Bool { !game.installed && game.steamID.map(app.asked.contains) == true }
-    private var banner: NSImage? { game.steamID.flatMap { Banners.shared.images[$0] } }
+    private var banner: NSImage? { app.banners.image(game) }
     /// Started somewhere else, such as from Steam's own window.
     private var openElsewhere: Bool { game.running && launch?.live != true }
     var body: some View {
@@ -30,7 +30,7 @@ struct GamePage: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .task { if let id = game.steamID { await Banners.shared.load(id, online: app.kit.settings.settings.onlineArtwork) } }
+        .task(id: game.steamID) { await app.banners.load(game, online: app.online) }
         .task(id: game.place) { readDiet() }
     }
     private func readDiet() {
@@ -43,7 +43,7 @@ struct GamePage: View {
         Color.clear.frame(height: height).background(look.list)
             .overlay(alignment: .top) { Image(nsImage: image).resizable().scaledToFill() }.clipped()
             .overlay(alignment: .bottom) { LinearGradient(stops: [.init(color: look.page.opacity(0), location: 0), .init(color: look.page.opacity(0.6), location: 0.5), .init(color: look.page.opacity(0.93), location: 0.82), .init(color: look.page, location: 0.97)], startPoint: .top, endPoint: .bottom).frame(height: height * 0.55) }
-            .accessibilityHidden(true)
+            .contentShape(.rect).contextMenu { Button { app.sheet = .pictures(game.id) } label: { Text(verbatim: "Change its pictures…") } }.accessibilityHidden(true)
     }
     private var facts: String {
         if let d = game.lastPlayed { return "Last played \(dayName(d))." + (game.seconds >= 60 ? " \(playTime(minutes: Int(game.seconds / 60)).capitalizedFirst) in all." : "") }
@@ -79,7 +79,7 @@ struct GamePage: View {
         if let e = app.entry(game) {
             let perf = e.bottle.performance, many = e.bottle.games.filter { ($0.executablePath as NSString).lastPathComponent.lowercased() != "steam.exe" }.count > 1
             let shared = many ? "For every game in \(e.bottle.name)" : nil
-            let n = [e.game.controllerMode != .automatic, diet?.appliedPoolMB != nil, e.game.graphicsBackend != nil, !e.game.arguments.isEmpty].filter { $0 }.count
+            let n = [e.game.controllerMode != .automatic, diet?.appliedPoolMB != nil, e.game.graphicsBackend != nil, e.game.triggerProfile != nil, !e.game.arguments.isEmpty].filter { $0 }.count
             More("Change how it plays", note: n == 0 ? nil : "\(n) set for this game") {
                 Row("Frame rate", note: shared) { FrameRate(bottle: e.bottle) }
                 Row("Controller") { Choice(title: "Controller", options: Pads.names, value: Binding { Pads.name(e.game.controllerMode) } set: { v in app.edit(game) { $0.controllerMode = Pads.mode(v) } }) }
@@ -93,7 +93,7 @@ struct GamePage: View {
                     if (e.game.graphicsBackend ?? e.bottle.graphicsBackend).usesD3DMetal {
                         Row("MetalFX upscaling", note: shared) { Switch(title: "MetalFX upscaling", on: Binding { perf.metalFXUpscaling } set: { v in app.performance(e.bottle.id) { $0.metalFXUpscaling = v } }) }
                     }
-                    Row("Adaptive triggers") { Link_("Set up…") { app.sheet = .triggers(game.id) } }
+                    Row("Adaptive triggers") { Link_(e.game.effectiveTriggerProfile(bottleDefault: e.bottle.triggerProfile).isActive ? "Change…" : "Set up…") { app.sheet = .triggers(game.id) } }
                     Row("Launch options") { Link_(e.game.arguments.isEmpty ? "Add…" : "Change…") { app.sheet = .options(game.id) } }
                 }
             }.padding(.top, 14)
@@ -113,6 +113,7 @@ struct GamePage: View {
             }
             if let o = app.owner(game) { Row("Steam account", o) }
             if let a = app.s.answers[game.id] { Row("It played") { Choice(title: "It played", options: Item.answers, value: Binding { a } set: { app.answer(game.id, $0) }) } }
+            Row("Pictures") { Link_("Change…") { app.sheet = .pictures(game.id) } }
             if !game.isMac { Row("Desktop shortcut") { Link_("Make one") { app.shortcut(game.id) } } }
             Row("Remove it") { Link_(game.fromSteam ? "Uninstall…" : "Take it off the list…", bad: true) { app.sheet = .uninstall(game.id) } }
         }

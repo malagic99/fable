@@ -199,6 +199,7 @@ struct GameMenu: View {
                 Divider()
                 item("Put a shortcut on the Desktop") { app.shortcut(game.id) }
             }
+            item("Change its pictures…") { app.sheet = .pictures(game.id) }
             Divider()
             item(game.fromSteam ? "Uninstall…" : "Take it off the list…") { app.sheet = .uninstall(game.id) }
         } else { item("Install") { app.install(game.id) } }

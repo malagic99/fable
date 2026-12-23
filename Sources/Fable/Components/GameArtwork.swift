@@ -92,19 +92,31 @@ enum GameArtwork {
     /// The portrait cover from a store-items reply: the 2x library capsule
     /// (600×900, what the old CDN path served), else the 1x one.
     static func coverURL(fromStoreItems data: Data) -> URL? {
+        assetURL(fromStoreItems: data) { $0.library_capsule_2x ?? $0.library_capsule }
+    }
+
+    /// The wide library picture, from the same reply.
+    static func wideURL(fromStoreItems data: Data) -> URL? {
+        assetURL(fromStoreItems: data) { $0.library_hero_2x ?? $0.library_hero }
+    }
+
+    private struct StoreAssets: Decodable {
+        let asset_url_format: String?
+        let library_capsule: String?
+        let library_capsule_2x: String?
+        let library_hero: String?
+        let library_hero_2x: String?
+    }
+
+    private static func assetURL(fromStoreItems data: Data, _ pick: (StoreAssets) -> String?) -> URL? {
         struct Response: Decodable {
             struct Body: Decodable { let store_items: [Item] }
-            struct Item: Decodable { let assets: Assets? }
-            struct Assets: Decodable {
-                let asset_url_format: String?
-                let library_capsule: String?
-                let library_capsule_2x: String?
-            }
+            struct Item: Decodable { let assets: StoreAssets? }
             let response: Body
         }
         guard let assets = (try? JSONDecoder().decode(Response.self, from: data))?.response.store_items.first?.assets,
               let format = assets.asset_url_format, format.contains("${FILENAME}"),
-              let file = assets.library_capsule_2x ?? assets.library_capsule
+              let file = pick(assets)
         else { return nil }
         return URL(string: "https://shared.steamstatic.com/store_item_assets/"
                    + format.replacingOccurrences(of: "${FILENAME}", with: file))

@@ -10,7 +10,7 @@ final class ArtworkStore: ObservableObject {
 
     private var misses: Set<String> = []
     private var inFlight: Set<String> = []
-    private let directory: URL
+    let directory: URL
 
     init(directory: URL = AppPaths.artwork) {
         self.directory = directory
@@ -169,6 +169,24 @@ final class ArtworkStore: ObservableObject {
         misses.remove(key)
         try? FileManager.default.removeItem(at: directory.appending(path: "\(key).jpg"))
         await fetchIfNeeded(game: game, bottle: bottle, bottleManager: bottleManager, settings: settings)
+    }
+
+    /// Looks a title's cover up again with `fetch`, and puts the old one back
+    /// if that finds nothing. True when there's a new cover.
+    func lookUpAgain(named name: String, fetch: () async -> Void) async -> Bool {
+        let key = GameArtwork.cacheKey(for: name), file = directory.appending(path: "\(key).jpg")
+        guard !key.isEmpty, !inFlight.contains(key) else { return false }
+        let old = images[key]
+        // A cover chosen a moment ago may not be on disk yet.
+        let data = (try? Data(contentsOf: file)) ?? old?.tiffRepresentation
+        images[key] = nil
+        misses.remove(key)
+        try? FileManager.default.removeItem(at: file)
+        await fetch()
+        if images[key] != nil { return true }
+        images[key] = old
+        try? data?.write(to: file, options: .atomic)
+        return false
     }
 
     // MARK: Internals
