@@ -106,18 +106,26 @@ import Vision
     /// have to look up. Those belong behind a closed line.
     static func newcomer(to dir: URL?) async {
         let jargon = /\b(wine|bottles?|engines?|proton\w*|rosetta|d3dmetal|dxmt|dxvk|directx|metalfx|shaders?|registry|heroic|prefix|environment|anti-cheat)\b/.ignoresCase()
-        let kit = ReviewKit.shared, app = kit.app, root = RootView(footnote: "Review copy")
+        let kit = ReviewKit.shared, app = kit.app, root = RootView(footnote: "Review copy", setupNote: ReviewKit.setupNote)
         kit.engine.speed = 1; app.launch = nil; app.toast = nil; app.steamWindow = false; app.sheet = nil
         func read(_ name: String, has: String, tall h: CGFloat = 1000, wait: Double = 0.4, _ v: some View) async {
-            let r = VNRecognizeTextRequest(); r.usesLanguageCorrection = false
-            if let i = await picture("n-" + name, name.hasPrefix("sheet") ? 540 : 1240, h, wait: wait, to: dir, v) { try? VNImageRequestHandler(cgImage: i).perform([r]) }
-            let text = (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            let i = await picture("n-" + name, name.hasPrefix("sheet") ? 540 : 1240, h, wait: wait, to: dir, v)
+            var text = "", trouble = i == nil ? "no picture" : ""
+            // macOS's text reader sometimes fails on a good picture. The same
+            // picture is read again, never a new one, so a wrong screen still fails.
+            for _ in 0..<3 where i != nil && text.isEmpty {
+                let r = VNRecognizeTextRequest(); r.usesLanguageCorrection = false
+                do { try VNImageRequestHandler(cgImage: i!).perform([r]) } catch { trouble = "\(error)"; print("note  the text reader failed on \(name): \(trouble)"); try? await Task.sleep(for: .milliseconds(300)) }
+                text = (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            }
             let bad = text.matches(of: jargon).map { String($0.0) }
-            expect(text.localizedCaseInsensitiveContains(has) && bad.isEmpty, "\(name) uses plain words" + (bad.isEmpty ? "" : ": \(Set(bad).sorted())") + (text.localizedCaseInsensitiveContains(has) ? "" : " (couldn’t read it)"))
+            expect(text.localizedCaseInsensitiveContains(has) && bad.isEmpty, "\(name) uses plain words" + (bad.isEmpty ? "" : ": \(Set(bad).sorted())") + (text.localizedCaseInsensitiveContains(has) ? "" : " (no “\(has)” in: \(text.prefix(300)) \(trouble))"))
         }
         func setup(_ step: Int) -> some View { FirstSetup(step: step).font(.system(size: 15)).foregroundStyle(Look.dark.ink).background(Look.dark.page).environment(\.colorScheme, .dark) }
         app.s = Saved(); app.s.look = .dark
-        await read("setup-1", has: "Windows games", root); await read("setup-2", has: "ready", wait: 3, setup(1)); await read("setup-3", has: "Pick a look", setup(2))
+        await read("setup-1", has: "Windows games", root); await read("setup-1-note", has: "made up here", root)
+        ArtStore.shared.empty = true; await read("setup-1-offline", has: "Red Dead", root); ArtStore.shared.empty = false
+        await read("setup-2", has: "ready", wait: 3, setup(1)); await read("setup-3", has: "Pick a look", setup(2))
         app.s.setUp = true; app.s.bottles = [Bottle(name: "Steam Ready", undo: "16 December")]; await read("empty", has: "No games yet", root)
         kit.signIn(); app.toast = nil
         for (n, id) in [("likely", 1174180), ("mac", 413150), ("might", 1245620), ("unknown", 440), ("wont-run", 1172470)] { app.open(id); await read(n, has: "played", wait: 0.3, root) }
@@ -139,12 +147,12 @@ import Vision
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         await withTaskGroup(of: Void.self) { g in for x in SampleLibrary.all { g.addTask { await ArtStore.shared.load(x.id, .cover) } }; for id in [620, 1091500, 292030] { g.addTask { await ArtStore.shared.load(id, .hero) } } }
         func shot(_ name: String, _ w: CGFloat, _ h: CGFloat, wait: Double = 0.5, _ v: some View) async { _ = await picture(name, w, h, wait: wait, to: dir, v) }
-        let root = RootView(footnote: "Review copy")
+        let root = RootView(footnote: "Review copy", setupNote: ReviewKit.setupNote)
         kit.engine.speed = 1; app.launch = nil; app.toast = nil; app.steamWindow = false
         app.s = Saved(); await shot("1-setup", 1240, 820, wait: 1, root)
         for (n, w, h, l) in [("small", 900.0, 600.0, Look.deep), ("wide", 1728, 1080, .deep), ("light", 1240, 820, .light)] { app.s.look = l; await shot("1-setup-\(n)", w, h, wait: 1, root) }
         app.s.look = .deep; app.s.selected = 1245620; await shot("1-setup-picked", 1240, 820, root); await shot("1-setup-picked-small", 900, 600, root)
-        func at(_ step: Int, _ w: CGFloat, _ h: CGFloat, typed: String = "") async { await shot("1-setup-step\(step)-\(Int(w))\(typed)", w, h, wait: 2.5, FirstSetup(footnote: "Review copy", step: step, query: typed).font(.system(size: 15)).foregroundStyle(Look.deep.ink).background(Look.deep.page).environment(\.look, .deep).environment(\.colorScheme, .dark)) }
+        func at(_ step: Int, _ w: CGFloat, _ h: CGFloat, typed: String = "") async { await shot("1-setup-step\(step)-\(Int(w))\(typed)", w, h, wait: 2.5, FirstSetup(footnote: ReviewKit.setupNote, step: step, query: typed).font(.system(size: 15)).foregroundStyle(Look.deep.ink).background(Look.deep.page).environment(\.look, .deep).environment(\.colorScheme, .dark)) }
         for i in [1, 2] { await at(i, 1240, 820); await at(i, 900, 600) }
         for t in ["doom", "apex", "zelda"] { await at(0, 1240, 820, typed: t) }
         app.s = SampleLibrary.lived(); await shot("2-game-dark", 1240, 820, root)

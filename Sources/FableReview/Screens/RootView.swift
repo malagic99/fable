@@ -6,6 +6,8 @@ struct RootView: View {
     @Environment(\.colorScheme) private var system
     /// A small line at the foot of the sidebar, or none.
     var footnote: String?
+    /// The same for first setup, where there is room for a sentence.
+    var setupNote: String?
     var body: some View {
         let look = app.s.look
         Group {
@@ -15,7 +17,7 @@ struct RootView: View {
                     Rectangle().fill(look.rule).frame(width: 1)
                     detail.frame(maxWidth: .infinity, maxHeight: .infinity).background(look.page)
                 }
-            } else { FirstSetup(footnote: footnote).background(look.page) }
+            } else { FirstSetup(footnote: setupNote ?? footnote).background(look.page) }
         }
         .overlay(alignment: .bottom) { ToastView().animation(still ? nil : .easeOut(duration: 0.18), value: app.toast?.id) }
         .font(.system(size: 15)).foregroundStyle(look.ink).tint(look.go)

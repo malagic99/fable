@@ -5,7 +5,7 @@ import SwiftUI
     @State private var kit = ReviewKit.shared
     var body: some Scene {
         Window("Fable", id: "main") {
-            RootView(footnote: "Review copy").modifier(Windows()).environment(kit.app)
+            RootView(footnote: "Review copy", setupNote: ReviewKit.setupNote).modifier(Windows()).environment(kit.app)
         }
         .windowStyle(.hiddenTitleBar).defaultSize(width: 1240, height: 820).windowResizability(.contentMinSize)
         .commands { ReviewCommands(kit: kit) }
@@ -22,6 +22,7 @@ import SwiftUI
 }
 @MainActor @Observable final class ReviewKit {
     static let shared = ReviewKit()
+    static let setupNote = "Review copy. Whether a game runs is made up here."
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
     let engine = PretendEngine(), session = TestSession()
     let app: AppModel

@@ -4,6 +4,11 @@ Fable Review lets you walk through the new design: first setup, your library, in
 
 **To play games, download the [latest Fable](https://github.com/malagic99/fable/releases/latest) instead.** Fable won't offer you this as an update.
 
+**Whether each game runs is made up too.** Don't use the answers here to decide what to buy or play.
+
+### New in 0.5
+The first window now opens on games. Type a name or click a cover to see how Fable would answer "will it run?", before setting anything up.
+
 ### Opening it
 You need an Apple silicon Mac with macOS 14 or newer. The app isn't notarized, so macOS blocks it the first time: open System Settings, Privacy & Security, scroll down and choose **Open Anyway**.
 

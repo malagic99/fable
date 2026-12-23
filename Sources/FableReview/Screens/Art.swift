@@ -5,6 +5,8 @@ import SwiftUI
     static let shared = ArtStore()
     enum Kind: String { case cover = "library_600x900", hero = "library_hero" }
     var allowed = true
+    /// Shows everything as it looks before any picture has arrived.
+    var empty = false
     private(set) var images: [String: NSImage] = [:]
     @ObservationIgnored private var asked: Set<String> = []
     @ObservationIgnored private let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Fable Review/art")
@@ -12,7 +14,7 @@ import SwiftUI
 
     func load(_ id: Int, _ kind: Kind) async {
         let key = "\(id)-\(kind.rawValue)"
-        guard id > 0, images[key] == nil, !asked.contains(key) else { return }
+        guard !empty, id > 0, images[key] == nil, !asked.contains(key) else { return }
         asked.insert(key)
         let file = folder.appending(path: key + ".jpg")
         if let i = NSImage(contentsOf: file) { images[key] = i; return }
@@ -23,7 +25,7 @@ import SwiftUI
         try? data.write(to: file)
         images[key] = i
     }
-    func image(_ id: Int, _ kind: Kind) -> NSImage? { images["\(id)-\(kind.rawValue)"] }
+    func image(_ id: Int, _ kind: Kind) -> NSImage? { empty ? nil : images["\(id)-\(kind.rawValue)"] }
 }
 struct Cover: View {
     @Environment(\.look) private var look
