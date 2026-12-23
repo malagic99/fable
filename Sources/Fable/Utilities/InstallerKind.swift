@@ -51,6 +51,30 @@ enum InstallerKind: Equatable, Sendable {
         return !oleSignature.enumerated().contains { data[data.startIndex + $0.offset] != $0.element }
     }
 
+    /// The Windows code behind a finished installer's exit status. macOS keeps
+    /// only the low 8 bits, so msiexec's 3010 ("installed, wants a restart")
+    /// arrives as 194 and read as a failure. Only a package's status is
+    /// translated: msiexec's codes are known, a setup program's could be
+    /// anything.
+    func windowsExitCode(fromStatus status: Int32) -> Int32 {
+        guard self == .msiPackage else { return status }
+        switch status {
+        case 194: return 3010
+        // 87 is also msiexec's own "invalid parameter", so it stays as it is.
+        case 87: return status
+        // Windows Installer's own codes, 1601 to 1654.
+        case 65...118: return status + 1536
+        default: return status
+        }
+    }
+
+    /// Whether `code` (from ``windowsExitCode(fromStatus:)``) is a finished
+    /// install. A package that wants a restart, or began one, is installed: a
+    /// bottle has nothing to restart.
+    func succeeded(exitCode code: Int32) -> Bool {
+        code == 0 || (self == .msiPackage && (code == 3010 || code == 1641))
+    }
+
     /// Plain-language meaning for the documented Windows Installer exit codes.
     ///
     /// msiexec reports failures through its exit status rather than the log,
@@ -72,7 +96,7 @@ enum InstallerKind: Equatable, Sendable {
                 + "an incomplete download."
         case 1633:
             "The package refuses to install on this architecture."
-        case 3010:
+        case 1641, 3010:
             "Installed successfully — the package wants a reboot, which a bottle "
                 + "doesn't need. Treat this as success."
         default:

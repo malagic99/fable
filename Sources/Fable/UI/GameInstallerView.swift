@@ -138,11 +138,8 @@ struct GameInstallerView: View {
         .task { await runInstaller() }
     }
 
-    /// Windows Installer reports "installed, but wants a reboot" as 3010. A
-    /// bottle has nothing to reboot, so that's a finished install — showing it
-    /// as a failure would send people hunting a problem they don't have.
     private func installSucceeded(exitCode: Int32) -> Bool {
-        exitCode == 0 || (installer.installerKind == .msiPackage && exitCode == 3010)
+        (installer.installerKind ?? .executable).succeeded(exitCode: exitCode)
     }
 
     private func failureAdvice(exitCode: Int32) -> String {
