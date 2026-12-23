@@ -68,14 +68,18 @@ import Testing
     func givingUpLeavesTheOthersInstall() async throws {
         let (manager, archive, sha, root) = try await makeFixture()
         defer { try? FileManager.default.removeItem(at: root) }
-        let component = VersionCatalog.Component(name: "Test", version: "1.0", url: archive, sha256: sha)
-        let first = Task { try await manager.install(id: "test", component: component) }
-        await Task.yield()
-        let second = Task { try await manager.install(id: "test", component: component) }
-        await Task.yield()
-        first.cancel()
-        let installed = try await second.value
-        #expect(FileManager.default.fileExists(atPath: installed.appending(path: "payload.txt").path))
+        // At many moments: downloading, checking, unpacking, moving in place.
+        for round in 0..<40 {
+            let component = VersionCatalog.Component(name: "Test", version: "1.\(round)", url: archive, sha256: sha)
+            let first = Task { try await manager.install(id: "test", component: component) }
+            await Task.yield()
+            let second = Task { try await manager.install(id: "test", component: component) }
+            try await Task.sleep(for: .milliseconds(round))
+            first.cancel()
+            let installed = try await second.value
+            #expect(FileManager.default.fileExists(atPath: installed.appending(path: "payload.txt").path))
+            do { _ = try await first.value } catch { #expect(error is CancellationError) }
+        }
     }
 
     /// Both engines' templates are one download since 1.0.31. Set up at the

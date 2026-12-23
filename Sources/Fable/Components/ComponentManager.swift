@@ -147,6 +147,10 @@ final class ComponentManager: ObservableObject {
         } catch let error as URLError where error.code == .cancelled {
             states[id] = .notInstalled
             throw CancellationError()
+        } catch where Task.isCancelled {
+            // Stopped while unpacking, which looks like a broken archive.
+            states[id] = .notInstalled
+            throw CancellationError()
         } catch {
             states[id] = .failed(error.localizedDescription)
             throw error
