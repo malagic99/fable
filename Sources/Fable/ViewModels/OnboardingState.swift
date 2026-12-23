@@ -74,9 +74,14 @@ final class OnboardingState: ObservableObject {
     /// stays the durable source of truth across launches.
     @Published private var completed = false
 
-    init() {
+    /// This install's marker. Tests pass their own: they used to delete the
+    /// real one, and the app then asked its owner to set up Fable again.
+    private let marker: URL
+
+    init(marker: URL = OnboardingState.completionMarker) {
+        self.marker = marker
         migrateCompletionFlagIfNeeded()
-        completed = FileManager.default.fileExists(atPath: Self.completionMarker.path)
+        completed = FileManager.default.fileExists(atPath: marker.path)
     }
 
     /// Pre-marker installs recorded completion only in UserDefaults. If that
@@ -84,15 +89,15 @@ final class OnboardingState: ObservableObject {
     /// re-running the wizard on an existing setup.
     private func migrateCompletionFlagIfNeeded() {
         let fm = FileManager.default
-        guard !fm.fileExists(atPath: Self.completionMarker.path) else { return }
+        guard !fm.fileExists(atPath: marker.path) else { return }
         guard hasCompletedStorage, fm.fileExists(atPath: AppPaths.bottles.path) else { return }
-        Self.writeCompletionMarker()
+        writeCompletionMarker()
     }
 
-    nonisolated static func writeCompletionMarker() {
+    private func writeCompletionMarker() {
         try? FileManager.default.createDirectory(
-            at: AppPaths.applicationSupport, withIntermediateDirectories: true)
-        try? Data("Fable onboarding completed".utf8).write(to: completionMarker)
+            at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data("Fable onboarding completed".utf8).write(to: marker)
     }
 
     var hasCompleted: Bool {
@@ -101,9 +106,9 @@ final class OnboardingState: ObservableObject {
             completed = newValue
             hasCompletedStorage = newValue
             if newValue {
-                Self.writeCompletionMarker()
+                writeCompletionMarker()
             } else {
-                try? FileManager.default.removeItem(at: Self.completionMarker)
+                try? FileManager.default.removeItem(at: marker)
             }
         }
     }

@@ -588,6 +588,17 @@ final class BottleManager: ObservableObject {
         try save(bottles[index])
     }
 
+    /// Takes a game off the list after Steam uninstalled it, and forgets that
+    /// Fable ever added it, so installing it again brings it back. (Removing
+    /// a game by hand keeps that memory: it must not return by itself.)
+    func removeUninstalledSteamGame(_ gameID: Game.ID, appID: Int, from id: Bottle.ID) throws {
+        guard let index = bottles.firstIndex(where: { $0.id == id }) else { throw BottleError.notFound }
+        bottles[index].games.removeAll { $0.id == gameID }
+        bottles[index].steamSyncedAppIDs?.remove(appID)
+        steamLibraryFingerprints[id] = nil
+        try save(bottles[index])
+    }
+
     func setGraphics(backend: GraphicsBackend, config: DXMTConfig? = nil, for id: Bottle.ID) throws {
         guard let index = bottles.firstIndex(where: { $0.id == id }) else {
             throw BottleError.notFound

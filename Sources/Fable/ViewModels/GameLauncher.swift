@@ -827,7 +827,11 @@ final class GameLauncher: ObservableObject {
 
         try await prepareEngine(for: prepared, in: fresh)
 
+        // Cancelled while an engine was fetched or Steam signed in: without
+        // these the game would open all the same.
+        try Task.checkCancellation()
         try await startSteamFirst(for: prepared, in: fresh)
+        try Task.checkCancellation()
 
         // Read before launching: launch() records the session, after which
         // every game counts as played and the notice could never show.
@@ -887,6 +891,8 @@ final class GameLauncher: ObservableObject {
             // only its Windows path.
             return await Self.isSteamInProcessTable(bottle: bottle.id, restarted: client)
         }
+        // Steam goes on signing in, so the next launch still has to wait for it.
+        try Task.checkCancellation()
         switch state {
         case .signedIn, .waitingForNetwork, .notYet:
             // Offline or very slow: start the game and let Steam sort it out.

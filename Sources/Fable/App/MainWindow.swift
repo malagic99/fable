@@ -40,8 +40,16 @@ struct FableApp: App {
         // One Fable per data folder: a second copy would overwrite the first
         // one's bottles and settings. It hands over to the running one.
         if !AppInstanceLock.acquire() {
-            NSLog("Fable: another copy is already running on this data; bringing it to the front")
+            NSLog("Fable Beta: another Fable is already running on this data")
             AppInstanceLock.activateOtherInstance()
+            // A Fable with another name can't be brought to the front from
+            // here, and quitting without a word looks like a crash.
+            NSApplication.shared.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Fable is already open"
+            alert.informativeText = "Fable and Fable Beta use the same games and settings, so only one of them can be open at a time. Quit the other one, then open this again."
+            alert.runModal()
             exit(0)
         }
         let appState = AppState()
@@ -101,8 +109,8 @@ struct FableApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            MainWindow()
+        Window("Fable Beta", id: "main") {
+            wired(NewWindow())
                 .onAppear {
                     // Every window runs this, and File → New Window opens
                     // another. The managers are shared, so the wiring and the
@@ -140,9 +148,8 @@ struct FableApp: App {
                     Task.detached(priority: .utility) { RuntimeIntegrity.adoptUnrecordedEngines() }
                     gameStatsStore.attributeLegacyPlaytime(
                         engineKeys: Bottle.engineKeys(in: bottleManager.bottles))
-                    gameLauncher.onAbnormalExit = { [weak toastCenter] message in
-                        toastCenter?.error(message)
-                    }
+                    // The new interface says so on the game's own page.
+                    gameLauncher.onAbnormalExit = nil
                     // Crash correlation (the First Light rule): every exit
                     // records/clears the run's signature for its backend, so
                     // "same crash on two backends" can be diagnosed instead
@@ -221,9 +228,8 @@ struct FableApp: App {
                         guard let gameLauncher, !gameLauncher.running.isEmpty else { return }
                         toastCenter?.error(L10n.string("nudge.memory_pressure"))
                     }
-                    if settingsManager.settings.checkForUpdatesAutomatically {
-                        Task { await appUpdateChecker.checkIfDue() }
-                    }
+                    // No update check: this beta isn't the Fable that the
+                    // releases update, and must not offer to replace itself.
                     // Games Steam installs in a bottle appear on the wall by
                     // themselves. Checked every half minute: an unchanged
                     // library costs a few file stats.
@@ -256,46 +262,70 @@ struct FableApp: App {
                     gameLauncher.refreshTriggers()
                     gameLauncher.refreshControllerAdvice()
                 }
-                .environmentObject(appState)
-                .environmentObject(bottleManager)
-                .environmentObject(componentManager)
-                .environmentObject(wineManager)
-                .environmentObject(dxmtManager)
-                .environmentObject(gptkManager)
-                .environmentObject(crossOverManager)
-                .environmentObject(sikarugirManager)
-                .environmentObject(sikarugir11Manager)
-                .environmentObject(installerEngine)
-                .environmentObject(winetricksManager)
-                .environmentObject(updateManager)
-                .environmentObject(appUpdateChecker)
-                .environmentObject(diskUsageStore)
-                .environmentObject(metricsStore)
-                .environmentObject(onboardingState)
-                .environmentObject(gameLauncher)
-                .environmentObject(toastCenter)
-                .environmentObject(settingsManager)
-                .environmentObject(thermalMonitor)
-                .environmentObject(quirkService)
-                .environmentObject(userRecipeStore)
-                .environmentObject(shaderCacheStore)
-                .environmentObject(activityMonitor)
-                .environmentObject(triggerController)
-                .environmentObject(artworkStore)
-                .environmentObject(themeStore)
-                .environmentObject(nativeGamesStore)
                 // A cloned (or just repaired) bottle's games got new ids; they
                 // keep the history the old ids had.
                 .onReceive(bottleManager.$gameIDCopies) { copies in
                     guard !copies.isEmpty else { return }
                     gameStatsStore.inheritHistory(bottleManager.takeGameIDCopies())
                 }
-                .environmentObject(gameStatsStore)
-                .environmentObject(steamOwnedStore)
         }
-        .windowToolbarStyle(.unified)
-        .commands {
-            SidebarCommands()
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1240, height: 820)
+        .windowResizability(.contentMinSize)
+        .commands { NewCommands() }
+
+        // Everything the new interface doesn't draw itself yet, as it was.
+        Window("Classic Fable", id: "classic") { wired(MainWindow()) }
+            .defaultSize(width: 1100, height: 720)
+            .commandsRemoved()
+        WindowGroup("Bottle", id: "bottle", for: Bottle.ID.self) { id in
+            if let id = id.wrappedValue { wired(NavigationStack { BottleDetailView(bottleID: id) }.toastOverlay().frame(minWidth: 620, minHeight: 560)) }
+        }
+        .defaultSize(width: 760, height: 780)
+        .commandsRemoved()
+        Settings { wired(NewSettingsView()) }
+            .windowStyle(.hiddenTitleBar)
+    }
+
+    /// Fable's managers, for whichever window asks.
+    private func wired(_ content: some View) -> some View {
+        content
+            .environmentObject(appState)
+            .environmentObject(bottleManager)
+            .environmentObject(componentManager)
+            .environmentObject(wineManager)
+            .environmentObject(dxmtManager)
+            .environmentObject(gptkManager)
+            .environmentObject(crossOverManager)
+            .environmentObject(sikarugirManager)
+            .environmentObject(sikarugir11Manager)
+            .environmentObject(installerEngine)
+            .environmentObject(winetricksManager)
+            .environmentObject(updateManager)
+            .environmentObject(appUpdateChecker)
+            .environmentObject(diskUsageStore)
+            .modifier(MoreManagers(app: self))
+    }
+    private struct MoreManagers: ViewModifier {
+        let app: FableApp
+        func body(content: Content) -> some View {
+            content
+                .environmentObject(app.metricsStore)
+                .environmentObject(app.onboardingState)
+                .environmentObject(app.gameLauncher)
+                .environmentObject(app.toastCenter)
+                .environmentObject(app.settingsManager)
+                .environmentObject(app.thermalMonitor)
+                .environmentObject(app.quirkService)
+                .environmentObject(app.userRecipeStore)
+                .environmentObject(app.shaderCacheStore)
+                .environmentObject(app.activityMonitor)
+                .environmentObject(app.triggerController)
+                .environmentObject(app.artworkStore)
+                .environmentObject(app.themeStore)
+                .environmentObject(app.nativeGamesStore)
+                .environmentObject(app.gameStatsStore)
+                .environmentObject(app.steamOwnedStore)
         }
     }
 }

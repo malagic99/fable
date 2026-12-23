@@ -980,7 +980,7 @@ private struct AddGameTile: View {
 }
 
 /// Multi-select import of installed native Steam games.
-private struct NativeSteamImportView: View {
+struct NativeSteamImportView: View {
     @EnvironmentObject private var nativeGames: NativeGamesStore
     @Environment(\.dismiss) private var dismiss
     @State private var available: [(appID: Int, name: String)] = []

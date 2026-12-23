@@ -4,11 +4,14 @@ import Testing
 
 @MainActor
 @Suite struct OnboardingStateTests {
+    /// Not the real one: that says whether this Mac's own Fable is set up.
+    private let marker = FileManager.default.temporaryDirectory.appending(path: "onboarded-\(UUID().uuidString)")
+
     /// Fresh @AppStorage between tests by giving each its own UserDefaults
     /// suite name. The state's @AppStorage uses standard defaults — so
     /// every test resets it explicitly to keep them independent.
     private func freshState() -> OnboardingState {
-        let state = OnboardingState()
+        let state = OnboardingState(marker: marker)
         state.reset()
         return state
     }
@@ -82,7 +85,7 @@ import Testing
         state.source = .steam
         #expect(state.source == .steam)
         // A new instance reads the same @AppStorage backing.
-        let reloaded = OnboardingState()
+        let reloaded = OnboardingState(marker: marker)
         #expect(reloaded.source == .steam)
         reloaded.reset()
     }

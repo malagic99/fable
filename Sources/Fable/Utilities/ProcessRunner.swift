@@ -31,6 +31,8 @@ final class LaunchedProcess: @unchecked Sendable {
     }
 
     var isRunning: Bool { process.isRunning }
+    /// Nil while it runs: Foundation raises an exception when asked then.
+    var exitCode: Int32? { process.isRunning ? nil : process.terminationStatus }
 
     /// PID of the launched root process. Children (wineserver, the game
     /// itself) live under this PID — discoverable via ProcessMetrics.
