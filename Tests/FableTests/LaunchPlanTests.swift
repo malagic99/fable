@@ -488,7 +488,7 @@ import Testing
         bottle.performance.frameRateCap = 90
         let dxmtPlan = try plan(game: Game(name: "D", executablePath: "Games/Demo/demo.exe"),
                                 bottle: bottle, prefix: prefix, driveC: driveC)
-        #expect(dxmtPlan.environment["DXMT_CONFIG"]?.contains("dxgi.maxFrameRate=90") == true)
+        #expect(dxmtPlan.environment["DXMT_CONFIG"]?.contains("d3d11.preferredMaxFrameRate=90") == true)
         #expect(dxmtPlan.environment["WINEDLLOVERRIDES"]?.hasSuffix("=n") == true)
         // The builtin half (winemetal) is found through the package root.
         #expect(dxmtPlan.environment["WINEDLLPATH"] == "/stub/dxmt/v0.80-fable.1")

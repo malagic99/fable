@@ -140,7 +140,7 @@ import Testing
         )
         #expect(enabled["WINEDLLOVERRIDES"] == "mscoree,mshtml=;d3d10core,d3d11,dxgi,nvapi64=n")
         #expect(enabled["WINEDLLPATH"] == "/c/dxmt/0.80-fable.1/v0.80-fable.1")
-        #expect(enabled["DXMT_CONFIG"] == "dxgi.maxFrameRate=60;")
+        #expect(enabled["DXMT_CONFIG"] == "d3d11.preferredMaxFrameRate=60;")
         #expect(enabled["DXMT_LOG_LEVEL"] == "error")
         #expect(enabled["DXMT_LOG_PATH"] == "/tmp/logs")
 

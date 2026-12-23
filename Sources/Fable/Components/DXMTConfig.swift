@@ -21,7 +21,10 @@ struct DXMTConfig: Codable, Hashable, Sendable {
         var env: [String: String] = [:]
         var config: [String] = []
         if let maxFrameRate, maxFrameRate > 0 {
-            config.append("dxgi.maxFrameRate=\(maxFrameRate);")
+            // DXMT ignores names it doesn't know without a word: this was
+            // `dxgi.maxFrameRate`, and a game capped at 60 ran at 120
+            // (measured on 0.80-fable.2, 2026-12-22).
+            config.append("d3d11.preferredMaxFrameRate=\(maxFrameRate);")
         }
         if !config.isEmpty {
             env["DXMT_CONFIG"] = config.joined()
