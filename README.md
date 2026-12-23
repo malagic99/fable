@@ -43,7 +43,7 @@ them.
   game setups as `.fablerecipe`, whole bottles as `.fbottle` — and
   `scripts/friend-kit.sh` bundles the lot for handing to a friend
   ([the friend README](docs/FRIEND-README.md)).
-- **New in the v1.4 pre-releases.** Your **owned Steam games** on the wall,
+- **New in v1.4.** Your **owned Steam games** on the wall,
   dimmed until installed — opt-in, with your own Steam Web API key kept in the
   macOS Keychain and sent only to Valve. **Restore points:** before an engine
   move, a switch to a newer Wine, or a DXVK install, Fable saves the bottle as
@@ -52,7 +52,7 @@ them.
   engine pickers** that note each engine's test result, and a recommended
   backend with its reason in a game's Tune sheet. And **one tile per game**
   when it's installed in several bottles, with the bottle picked in the side
-  panel (v1.4.1).
+  panel.
 
 ## Graphics backends
 

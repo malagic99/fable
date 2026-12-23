@@ -107,7 +107,6 @@ h2 { font-size: clamp(38px, 4.9vw, 74px); }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--white); border-color: var(--ink); }
 .note { margin-top: 14px; font-size: 14.5px; color: var(--ink-2); min-height: 3.1em; }
 .hint { font: 500 12px var(--mono); color: var(--ink-3); margin-top: 18px; }
-.soon { font: 500 11px/1 var(--mono); color: var(--check); border: 1px solid currentColor; padding: 4px 7px; border-radius: 99px; vertical-align: middle; margin-left: 8px; white-space: nowrap; }
 
 .rungs { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 6px; font: 13.5px/1.4 var(--mono); }
 .rungs li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: center; color: var(--ink-3); transition: color .3s; }
@@ -328,7 +327,7 @@ html { scroll-snap-type: y mandatory; }
 
   <section class="beat" id="b5" data-beat="5">
     <div class="wrap"><div class="copy">
-      <div class="kicker">Undo <span class="soon">coming in 1.4</span></div>
+      <div class="kicker">Undo</div>
       <h2>Every big change can be taken back.</h2>
       <p>Before a bottle moves to a newer engine, Fable keeps a copy of it exactly as it was. On a 166 GB bottle that took four seconds and 9 MB.</p>
       <div class="row"><button class="btn" type="button" id="undoBtn">Move to a newer engine</button></div>
@@ -340,7 +339,7 @@ html { scroll-snap-type: y mandatory; }
     <div class="wrap"><div class="copy">
       <h2>Press Play.</h2>
       <div class="row" style="justify-content:center;margin-top:8px"><a class="btn" href="https://github.com/malagic99/fable/releases/latest">Download Fable</a></div>
-      <p class="fine"><span data-fable-version>v1.3.14</span> · Apple Silicon · macOS 14 or later · free and open source (<a href="https://github.com/malagic99/fable">GPL-3.0</a>)</p>
+      <p class="fine"><span data-fable-version>v1.4.4</span> · Apple Silicon · macOS 14 or later · free and open source (<a href="https://github.com/malagic99/fable">GPL-3.0</a>)</p>
       <button class="look" id="playBtn" type="button">Or look inside the bottle ↓</button>
       <details class="first"><summary>Opening it the first time</summary>
       <ol class="steps">
