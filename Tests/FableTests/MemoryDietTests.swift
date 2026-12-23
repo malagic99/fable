@@ -149,6 +149,67 @@ import Testing
         #expect(ini?.path.hasSuffix("Local/Stalker2/Saved/Config/Windows/Engine.ini") == true)
     }
 
+    /// B has never run; the only config in the bottle is A's.
+    @Test
+    func neverUsesAnotherGamesConfig() throws {
+        let driveC = try tempDriveC()
+        defer { try? fm.removeItem(at: driveC.deletingLastPathComponent()) }
+        try plantUEGame(driveC: driveC, installDir: "A", project: "GameA")
+        try plantUEGame(driveC: driveC, installDir: "B", project: "GameB", writeConfig: false)
+        #expect(MemoryDietLocator.engineINI(driveC: driveC, executablePath: "B/GameB.exe") == nil)
+        #expect(throws: MemoryDietError.self) {
+            try MemoryDietLocator.setEnabled(true, driveC: driveC, executablePath: "B/GameB.exe", poolMB: 3072)
+        }
+        #expect(MemoryDietLocator.engineINI(driveC: driveC, executablePath: "A/GameA.exe") != nil)
+    }
+
+    /// The settings folder can carry the program's name, not the folder's.
+    @Test
+    func findsTheConfigByTheShippingProgramsName() throws {
+        let driveC = try tempDriveC()
+        defer { try? fm.removeItem(at: driveC.deletingLastPathComponent()) }
+        let win64 = driveC.appending(path: "Game/Folder/Binaries/Win64", directoryHint: .isDirectory)
+        try fm.createDirectory(at: win64, withIntermediateDirectories: true)
+        try Data().write(to: win64.appending(path: "Real-Win64-Shipping.exe"))
+        try fm.createDirectory(at: driveC.appending(path: "users/u/AppData/Local/Real"), withIntermediateDirectories: true)
+        let ini = MemoryDietLocator.engineINI(driveC: driveC, executablePath: "Game/Game.exe")
+        #expect(ini?.path.hasSuffix("Local/Real/Saved/Config/Windows/Engine.ini") == true)
+    }
+
+    @Test(arguments: [
+        Data("[A]\nname=é\n".utf8),
+        Data([0xEF, 0xBB, 0xBF]) + Data("[A]\nname=é\n".utf8),
+        Data([0xFF, 0xFE]) + "[A]\nname=é\n".data(using: .utf16LittleEndian)!,
+        Data([0xFE, 0xFF]) + "[A]\nname=é\n".data(using: .utf16BigEndian)!,
+        "[A]\nname=é\n".data(using: .windowsCP1252)!,
+    ])
+    func dietKeepsTheFilesSettingsAndEncoding(original: Data) throws {
+        let driveC = try tempDriveC()
+        defer { try? fm.removeItem(at: driveC.deletingLastPathComponent()) }
+        try plantUEGame(driveC: driveC, installDir: "G", project: "G")
+        let ini = try #require(MemoryDietLocator.engineINI(driveC: driveC, executablePath: "G/G.exe"))
+        try original.write(to: ini)
+
+        try MemoryDietLocator.setEnabled(true, driveC: driveC, executablePath: "G/G.exe", poolMB: 3072)
+        #expect(MemoryDietLocator.status(driveC: driveC, executablePath: "G/G.exe").appliedPoolMB == 3072)
+        #expect(try IniText(contentsOf: ini).text.contains("name=é"))
+        try MemoryDietLocator.setEnabled(false, driveC: driveC, executablePath: "G/G.exe", poolMB: 3072)
+        #expect(try Data(contentsOf: ini) == original)
+    }
+
+    @Test(arguments: [Data([0x5B, 0x00, 0x41, 0x00]), Data([0x5B, 0x81, 0x41])])
+    func dietLeavesAFileItCannotReadAlone(original: Data) throws {
+        let driveC = try tempDriveC()
+        defer { try? fm.removeItem(at: driveC.deletingLastPathComponent()) }
+        try plantUEGame(driveC: driveC, installDir: "G", project: "G")
+        let ini = try #require(MemoryDietLocator.engineINI(driveC: driveC, executablePath: "G/G.exe"))
+        try original.write(to: ini)
+        #expect(throws: (any Error).self) {
+            try MemoryDietLocator.setEnabled(true, driveC: driveC, executablePath: "G/G.exe", poolMB: 3072)
+        }
+        #expect(try Data(contentsOf: ini) == original)
+    }
+
     // MARK: Advertised VRAM (the DXVK face of the diet)
 
     @Test

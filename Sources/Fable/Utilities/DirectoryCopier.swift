@@ -10,7 +10,9 @@ enum DirectoryCopier {
         to destination: URL,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws {
-        try await Task.detached(priority: .userInitiated) {
+        // A detached task doesn't hear about its caller's cancellation: pass
+        // it on, or Cancel lets the copy run to the end.
+        let work = Task.detached(priority: .userInitiated) {
             let fm = FileManager.default
             let files = try collectFiles(at: source)
             let totalBytes = max(files.reduce(0) { $0 + $1.size }, 1)
@@ -29,7 +31,26 @@ enum DirectoryCopier {
                 copied += file.size
                 progress(Double(copied) / Double(totalBytes))
             }
-        }.value
+        }
+        try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    /// `folder` if nothing has that name, else the first of "name 2",
+    /// "name 3"… that is free. A link counts even when its target is gone.
+    /// Installs go here, so they never replace or merge into another game.
+    static func freeLocation(for folder: URL) -> URL {
+        func isTaken(_ url: URL) -> Bool {
+            (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+        }
+        guard isTaken(folder) else { return folder }
+        let parent = folder.deletingLastPathComponent()
+        var number = 2
+        while true {
+            let candidate = parent.appending(
+                path: "\(folder.lastPathComponent) \(number)", directoryHint: .isDirectory)
+            if !isTaken(candidate) { return candidate }
+            number += 1
+        }
     }
 
     private struct FileEntry {

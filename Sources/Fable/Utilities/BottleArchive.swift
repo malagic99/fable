@@ -64,7 +64,9 @@ enum BottleArchive {
             let winetricks: String?
         }
 
-        static let currentSchemaVersion = 1
+        /// 2: the checksum is ``ChecksumFormat/contents``, which older Fable
+        /// would misread as damage. Only archives that need it say 2.
+        static let currentSchemaVersion = 2
     }
 
     /// What the importer sees after `unpack(_:)`. The caller is
@@ -250,14 +252,19 @@ enum BottleArchive {
 
         // Checksum the prefix tar stream so the importer can validate
         // before doing anything irreversible.
-        let checksum = try await prefixChecksum(
-            stagingPrefix: prefixParent.appending(path: prefixEntryName, directoryHint: .isDirectory),
-            excluding: excluding,
-            format: .normalized
-        )
+        let prefix = prefixParent.appending(path: prefixEntryName, directoryHint: .isDirectory)
+        var format = ChecksumFormat.normalized
+        var checksum = try await prefixChecksum(stagingPrefix: prefix, excluding: excluding, format: format)
+        // Files with holes need the format that ignores them. When none of
+        // them is exported both sums are the same, and the archive stays
+        // readable for older Fable.
+        if await holdsSparseFiles(prefix) {
+            let contents = try await prefixChecksum(stagingPrefix: prefix, excluding: excluding, format: .contents)
+            if contents != checksum { (format, checksum) = (.contents, contents) }
+        }
 
         let manifest = Manifest(
-            schemaVersion: Manifest.currentSchemaVersion,
+            schemaVersion: format == .contents ? 2 : 1,
             fableVersion: AppUpdateChecker.currentVersion,
             exportedAt: .now,
             originalBottleID: bottle.id,
@@ -269,7 +276,7 @@ enum BottleArchive {
                 winetricks: catalog.components["winetricks"]?.version
             ),
             prefixChecksum: checksum,
-            checksumFormat: ChecksumFormat.normalized.rawValue,
+            checksumFormat: format.rawValue,
             profilePlaceholder: profilePlaceholder
         )
         let manifestData = try JSONEncoder.fablePretty().encode(manifest)
@@ -363,10 +370,13 @@ enum BottleArchive {
     /// Extracts the archive into a temporary working directory.
     /// Verifies schema version, prefix checksum, and that bottle.json
     /// decodes cleanly. Caller cleans up `workingDirectory`.
+    /// `acceptingUnconfirmed` is the user's answer to
+    /// ``ArchiveError/unconfirmed``; it never lets any other mismatch pass.
     static func unpack(
         _ archive: URL,
         importerUserName: String = NSUserName(),
-        scratchRoot: URL = FileManager.default.temporaryDirectory
+        scratchRoot: URL = FileManager.default.temporaryDirectory,
+        acceptingUnconfirmed: Bool = false
     ) async throws -> UnpackedBottle {
         let fm = FileManager.default
         let workingDir = scratchRoot
@@ -376,7 +386,9 @@ enum BottleArchive {
         // an unreadable manifest or a failed checksum run once left a copy of
         // the whole bottle in the temp folder.
         do {
-            return try await unpack(archive, into: workingDir, importerUserName: importerUserName)
+            return try await unpack(
+                archive, into: workingDir, importerUserName: importerUserName,
+                acceptingUnconfirmed: acceptingUnconfirmed)
         } catch {
             try? fm.removeItem(at: workingDir)
             throw error
@@ -384,7 +396,7 @@ enum BottleArchive {
     }
 
     private static func unpack(
-        _ archive: URL, into workingDir: URL, importerUserName: String
+        _ archive: URL, into workingDir: URL, importerUserName: String, acceptingUnconfirmed: Bool
     ) async throws -> UnpackedBottle {
         let fm = FileManager.default
         let result = try await ProcessRunner.run(
@@ -424,11 +436,18 @@ enum BottleArchive {
         let prefixDir = workingDir.appending(path: prefixEntryName, directoryHint: .isDirectory)
         let format = ChecksumFormat(rawValue: manifest.checksumFormat ?? ChecksumFormat.raw.rawValue) ?? .raw
         let recomputed = try await prefixChecksum(stagingPrefix: prefixDir, format: format)
-        guard recomputed == manifest.prefixChecksum else {
-            throw ArchiveError.checksumMismatch(
-                expected: manifest.prefixChecksum,
-                actual: recomputed
-            )
+        if recomputed != manifest.prefixChecksum {
+            // Format 2 includes where a file's holes are, and unpacking can
+            // move them: a good backup with such files may not match. tar
+            // doesn't notice every damaged archive either (tested
+            // 2026-12-22), so this can't be settled here.
+            guard format == .normalized, await holdsSparseFiles(prefixDir) else {
+                throw ArchiveError.checksumMismatch(
+                    expected: manifest.prefixChecksum,
+                    actual: recomputed
+                )
+            }
+            guard acceptingUnconfirmed else { throw ArchiveError.unconfirmed }
         }
 
         // Verified, so now it can change: a donor's profile takes the
@@ -466,14 +485,36 @@ enum BottleArchive {
         /// permission bits, times, link targets — no extended attributes,
         /// ACLs, file flags, or owner names.
         case normalized = 2
+        /// ``normalized``, reading files with holes as plain bytes. Where the
+        /// holes are can change when an archive is unpacked, although the
+        /// contents are the same (review 2026-12-22).
+        case contents = 3
 
         var tarFlags: String {
             switch self {
             case .raw: ""
             case .normalized:
                 "--no-xattrs --no-acls --no-fflags --no-mac-metadata --uid 0 --gid 0 --uname fable --gname fable"
+            case .contents:
+                Self.normalized.tarFlags + " --no-read-sparse"
             }
         }
+    }
+
+    /// Whether any file under `directory` may have holes: sparse files, such
+    /// as Steam's unfinished downloads. Compressed files can count too.
+    static func holdsSparseFiles(_ directory: URL) async -> Bool {
+        await Task.detached { hasSparseFile(under: directory) }.value
+    }
+
+    private static func hasSparseFile(under directory: URL) -> Bool {
+        guard let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil) else { return false }
+        for case let file as URL in files {
+            var info = stat()
+            if lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+               info.st_blocks * 512 < info.st_size { return true }
+        }
+        return false
     }
 
     private static func prefixChecksum(
@@ -515,6 +556,8 @@ enum ArchiveError: LocalizedError, Equatable {
     case unsupportedSchema(Int)
     case checksumMismatch(expected: String, actual: String)
     case registryUnreadable
+    /// An older backup whose checksum can't tell damage from moved holes.
+    case unconfirmed
 
     var errorDescription: String? {
         switch self {
@@ -528,6 +571,8 @@ enum ArchiveError: LocalizedError, Equatable {
             "This archive uses schema version \(version), which this build of Fable doesn't support. Update Fable."
         case .checksumMismatch:
             "Archive prefix checksum doesn't match the manifest — the file is corrupt or tampered."
+        case .unconfirmed:
+            L10n.string("archive.unconfirmed")
         case .registryUnreadable:
             "One of the bottle's registry files couldn't be read as text, so the account details and user name in it couldn't be removed. Nothing was exported."
         }

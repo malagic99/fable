@@ -15,6 +15,13 @@ enum MemoryDietLocator {
     /// The UE project name (the directory holding `Binaries/Win64/*-Win64-
     /// Shipping.exe`), or nil if this doesn't look like an Unreal game.
     static func unrealProjectName(driveC: URL, executablePath: String) -> String? {
+        unrealNames(driveC: driveC, executablePath: executablePath).first
+    }
+
+    /// The names the game's folder in LocalAppData can have: the project's
+    /// folder, then the `X` of `X-Win64-Shipping.exe`. Empty when it isn't an
+    /// Unreal game.
+    private static func unrealNames(driveC: URL, executablePath: String) -> [String] {
         let exe = driveC.appending(path: normalizedPath(executablePath))
         // Search the install root — the exe may be a launcher at the top, or
         // the shipping exe itself deeper in. Cap the walk so a huge install
@@ -23,7 +30,7 @@ enum MemoryDietLocator {
         guard let enumerator = FileManager.default.enumerator(
             at: installRoot, includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
-        ) else { return nil }
+        ) else { return [] }
 
         var scanned = 0
         for case let url as URL in enumerator {
@@ -35,19 +42,20 @@ enum MemoryDietLocator {
             let binaries = win64.deletingLastPathComponent()     // Binaries
             guard binaries.lastPathComponent == "Binaries" else { continue }
             let project = binaries.deletingLastPathComponent()   // <Project>
-            return project.lastPathComponent
+            let target = String(url.lastPathComponent.dropLast("-Win64-Shipping.exe".count))
+            return project.lastPathComponent == target ? [target] : [project.lastPathComponent, target]
         }
-        return nil
+        return []
     }
 
     /// The game's user `Engine.ini`: the existing file if present, else the
     /// path to create (parent `AppData/Local/<Project>` must already exist,
     /// i.e. the game has run once). Returns nil for non-UE games or when no
-    /// matching config location is found.
+    /// folder has the game's name: the only other Unreal config in a bottle
+    /// is another game's, and was edited as this one's (review 2026-12-22).
     static func engineINI(driveC: URL, executablePath: String) -> URL? {
-        guard let project = unrealProjectName(driveC: driveC, executablePath: executablePath) else {
-            return nil
-        }
+        let names = unrealNames(driveC: driveC, executablePath: executablePath)
+        guard !names.isEmpty else { return nil }
         let usersDir = driveC.appending(path: "users", directoryHint: .isDirectory)
         let users = ((try? FileManager.default.contentsOfDirectory(at: usersDir, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.hasDirectoryPath && $0.lastPathComponent != "Public" }
@@ -55,8 +63,8 @@ enum MemoryDietLocator {
         // Exact project match: prefer an existing file; else the create-path
         // if the game's LocalAppData folder exists.
         var createPath: URL?
-        for user in users {
-            let localApp = user.appending(path: "AppData/Local/\(project)", directoryHint: .isDirectory)
+        for name in names { for user in users {
+            let localApp = user.appending(path: "AppData/Local/\(name)", directoryHint: .isDirectory)
             for platform in configPlatforms {
                 let ini = localApp.appending(path: "Saved/Config/\(platform)/Engine.ini")
                 if FileManager.default.fileExists(atPath: ini.path) { return ini }
@@ -64,14 +72,8 @@ enum MemoryDietLocator {
             if createPath == nil, FileManager.default.fileExists(atPath: localApp.path) {
                 createPath = localApp.appending(path: "Saved/Config/Windows/Engine.ini")
             }
-        }
-        if let createPath { return createPath }
-
-        // Fallback: the LocalAppData folder name occasionally differs from the
-        // project dir (internal UE ProjectName). If exactly one UE config
-        // exists across users, and it isn't clearly some other game, use it.
-        let allConfigs = users.flatMap { engineINIs(underUser: $0) }
-        return allConfigs.count == 1 ? allConfigs.first : nil
+        } }
+        return createPath
     }
 
     // MARK: Helpers
@@ -85,17 +87,6 @@ enum MemoryDietLocator {
             return parent.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         }
         return parent
-    }
-
-    private static func engineINIs(underUser user: URL) -> [URL] {
-        let local = user.appending(path: "AppData/Local", directoryHint: .isDirectory)
-        let projects = (try? FileManager.default.contentsOfDirectory(at: local, includingPropertiesForKeys: nil)) ?? []
-        return projects.flatMap { proj -> [URL] in
-            configPlatforms.compactMap {
-                let ini = proj.appending(path: "Saved/Config/\($0)/Engine.ini")
-                return FileManager.default.fileExists(atPath: ini.path) ? ini : nil
-            }
-        }
     }
 
     /// Windows `\` → `/` so `appending(path:)` builds a real URL.
@@ -125,7 +116,7 @@ extension MemoryDietLocator {
         guard let ini = engineINI(driveC: driveC, executablePath: executablePath) else {
             return Status(iniURL: nil, appliedPoolMB: nil)
         }
-        let content = (try? String(contentsOf: ini, encoding: .utf8)) ?? ""
+        let content = (try? IniText(contentsOf: ini))?.text ?? ""
         return Status(iniURL: ini, appliedPoolMB: MemoryDiet.appliedPoolMB(content))
     }
 
@@ -136,19 +127,61 @@ extension MemoryDietLocator {
         guard let ini = engineINI(driveC: driveC, executablePath: executablePath) else {
             throw MemoryDietError.notUnreal
         }
-        let existing = (try? String(contentsOf: ini, encoding: .utf8)) ?? ""
-        let updated = on ? MemoryDiet.apply(to: existing, poolMB: poolMB)
-                         : MemoryDiet.remove(from: existing)
+        // Only a missing file counts as empty. One that can't be read is left
+        // alone: writing would lose the settings in it (review 2026-12-22).
+        var file = try IniText(contentsOf: ini)
+        file.text = on ? MemoryDiet.apply(to: file.text, poolMB: poolMB)
+                       : MemoryDiet.remove(from: file.text)
         try FileManager.default.createDirectory(
             at: ini.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        try updated.write(to: ini, atomically: true, encoding: .utf8)
+        try file.data().write(to: ini, options: .atomic)
+    }
+}
+
+/// An `.ini` with the encoding it was saved in, so an edit keeps the rest of
+/// the file as it was. Windows editors save UTF-16 and code pages too.
+struct IniText {
+    var text = ""
+    private var encoding = String.Encoding.utf8
+    private var mark = Data()
+
+    /// Empty for a file that doesn't exist yet.
+    init(contentsOf url: URL) throws {
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return }
+        let marks: [([UInt8], String.Encoding)] = [
+            ([0xEF, 0xBB, 0xBF], .utf8), ([0xFF, 0xFE], .utf16LittleEndian), ([0xFE, 0xFF], .utf16BigEndian),
+        ]
+        if let (bytes, marked) = marks.first(where: { data.starts(with: $0.0) }) {
+            (mark, encoding) = (Data(bytes), marked)
+        } else if data.contains(0) {
+            throw MemoryDietError.unreadable  // UTF-16 without a mark, or not text
+        } else if String(data: data, encoding: .utf8) == nil {
+            // Read as Windows' Western code page. If it was another one, the
+            // bytes still go back unchanged, which is checked below.
+            encoding = .windowsCP1252
+        }
+        guard let decoded = String(data: data.dropFirst(mark.count), encoding: encoding) else {
+            throw MemoryDietError.unreadable
+        }
+        text = decoded
+        guard try self.data() == data else { throw MemoryDietError.unreadable }
+    }
+
+    func data() throws -> Data {
+        guard let body = text.data(using: encoding) else { throw MemoryDietError.unreadable }
+        return mark + body
     }
 }
 
 enum MemoryDietError: LocalizedError {
     case notUnreal
+    case unreadable
     var errorDescription: String? {
-        L10n.string("memdiet.error.not_unreal")
+        switch self {
+        case .notUnreal: L10n.string("memdiet.error.not_unreal")
+        case .unreadable: L10n.string("memdiet.error.unreadable")
+        }
     }
 }

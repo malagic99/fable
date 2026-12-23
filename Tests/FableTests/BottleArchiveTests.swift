@@ -212,6 +212,100 @@ import Testing
         #expect(mode?.intValue == 0o775)
     }
 
+    /// Data, then a hole to the end: unpacking moves where the hole starts.
+    private func plantSparseFile(in directory: URL) throws {
+        let file = directory.appending(path: "download.bin")
+        try Data(repeating: 0x78, count: 1_000_000).write(to: file)
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.truncate(atOffset: 30_000_000)
+        try handle.close()
+    }
+
+    /// A good backup was refused as "corrupt or tampered" (review 2026-12-22).
+    @Test
+    func aBottleWithSparseFilesImports() async throws {
+        let (manager, bottle, catalog, root) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let prefix = manager.prefixDirectory(for: bottle)
+        try plantSparseFile(in: prefix.appending(path: "drive_c"))
+        #expect(await BottleArchive.holdsSparseFiles(prefix))
+
+        let archive = root.appending(path: "Sparse.fbottle")
+        try await BottleArchive.pack(bottle, bottleManager: manager, catalog: catalog, to: archive)
+        let manifest = try await BottleArchive.inspect(archive)
+        #expect(manifest.checksumFormat == BottleArchive.ChecksumFormat.contents.rawValue)
+        #expect(manifest.schemaVersion == 2)
+
+        let unpacked = try await BottleArchive.unpack(archive)
+        defer { try? FileManager.default.removeItem(at: unpacked.workingDirectory) }
+        let size = try FileManager.default.attributesOfItem(
+            atPath: unpacked.prefixDirectory.appending(path: "drive_c/download.bin").path)[.size] as? NSNumber
+        #expect(size?.intValue == 30_000_000)
+    }
+
+    /// Sparse files left out of a donor don't cost older Fable the archive.
+    @Test
+    func sparseFilesThatAreNotExportedKeepTheOldFormat() async throws {
+        let (manager, bottle, catalog, root) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try plantSparseFile(in: manager.prefixDirectory(for: bottle).appending(path: "drive_c"))
+        let archive = root.appending(path: "Donor.fbottle")
+        try await BottleArchive.pack(
+            bottle, bottleManager: manager, catalog: catalog, to: archive,
+            excluding: ["prefix/drive_c/download.bin"])
+        let manifest = try await BottleArchive.inspect(archive)
+        #expect(manifest.checksumFormat == BottleArchive.ChecksumFormat.normalized.rawValue)
+        #expect(manifest.schemaVersion == 1)
+        let unpacked = try await BottleArchive.unpack(archive)
+        try? FileManager.default.removeItem(at: unpacked.workingDirectory)
+    }
+
+    /// Repacks a bottle whose manifest carries a format and a wrong checksum.
+    private func archiveWithWrongChecksum(format: Int, sparse: Bool, in root: URL) async throws -> URL {
+        let (manager, bottle, catalog, own) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: own) }
+        if sparse { try plantSparseFile(in: manager.prefixDirectory(for: bottle).appending(path: "drive_c")) }
+        let packed = own.appending(path: "a.fbottle")
+        try await BottleArchive.pack(bottle, bottleManager: manager, catalog: catalog, to: packed)
+        let folder = own.appending(path: "open", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let tar = URL(filePath: "/usr/bin/tar")
+        try #require(try await ProcessRunner.run(tar, arguments: ["--zstd", "-xpf", packed.path, "-C", folder.path]).succeeded)
+        let file = folder.appending(path: "manifest.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["checksumFormat"] = format
+        json["prefixChecksum"] = "sha256:" + String(repeating: "a", count: 64)
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        let out = root.appending(path: "wrong-\(format)-\(sparse).fbottle")
+        try #require(try await ProcessRunner.run(tar, arguments: [
+            "--zstd", "-cf", out.path, "-C", folder.path, "manifest.json", "bottle.json", "prefix",
+        ]).succeeded)
+        return out
+    }
+
+    /// Only an old backup with sparse files is the user's call; accepting
+    /// one never lets a real mismatch through.
+    @Test
+    func onlyOldSparseBackupsCanBeAcceptedUnconfirmed() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "Unconfirmed-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let old = try await archiveWithWrongChecksum(format: 2, sparse: true, in: root)
+        await #expect(throws: ArchiveError.unconfirmed) { _ = try await BottleArchive.unpack(old, scratchRoot: root) }
+        let accepted = try await BottleArchive.unpack(old, scratchRoot: root, acceptingUnconfirmed: true)
+        #expect(accepted.bottle.name == "Archived")
+
+        for (format, sparse) in [(2, false), (3, true)] {
+            let archive = try await archiveWithWrongChecksum(format: format, sparse: sparse, in: root)
+            do {
+                _ = try await BottleArchive.unpack(archive, scratchRoot: root, acceptingUnconfirmed: true)
+                Issue.record("format \(format) was accepted")
+            } catch ArchiveError.checksumMismatch {}
+        }
+    }
+
     @Test
     func archivesFromBeforeTheFormatFieldUseTheRawChecksum() throws {
         let json = #"{"schemaVersion":1,"fableVersion":"1.3.0","exportedAt":"2026-11-01T00:00:00Z","originalBottleID":"102CC732-6BC7-479E-ACD2-771AF7D7912C","originalBottleName":"B","components":{},"prefixChecksum":"sha256:00"}"#
@@ -229,7 +323,8 @@ import Testing
                                      catalog: catalog, to: archive)
 
         let manifest = try await BottleArchive.inspect(archive)
-        #expect(manifest.schemaVersion == BottleArchive.Manifest.currentSchemaVersion)
+        // Readable by every Fable; only sparse files need a newer one.
+        #expect(manifest.schemaVersion == 1)
         #expect(manifest.originalBottleID == bottle.id)
         #expect(manifest.originalBottleName == "Archived")
         #expect(manifest.components.wine == "11.10")

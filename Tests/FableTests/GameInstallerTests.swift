@@ -130,4 +130,120 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: installedRoot.appending(path: "unrelated.txt").path))
         #expect(game.executablePath == "Program Files/tool/tool.exe")
     }
+
+    // MARK: Never lose a game that is already in the bottle (review 2026-12-22)
+
+    /// A folder outside the bottle named `name`, with run.exe and shared.dll.
+    private func makeGameFolder(_ name: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "Import-\(UUID().uuidString)/\(name)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: folder.appending(path: "run.exe"))
+        try Data("new".utf8).write(to: folder.appending(path: "shared.dll"))
+        return folder
+    }
+
+    /// Another game's `Program Files/<name>`, with a save in it.
+    private func plantGame(_ name: String, _ manager: BottleManager, _ bottle: Bottle) throws -> URL {
+        let folder = manager.driveCDirectory(for: bottle)
+            .appending(path: "Program Files/\(name)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: folder.appending(path: "shared.dll"))
+        try Data("save".utf8).write(to: folder.appending(path: "slot1.sav"))
+        return folder
+    }
+
+    private func text(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
+
+    @Test(arguments: [GameInstaller.ImportMode.wholeFolder, .linkFolder])
+    func importLeavesAnotherGameWithTheSameFolderNameAlone(mode: GameInstaller.ImportMode) async throws {
+        let (manager, bottle, dir) = try makeBottle()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let existing = try plantGame("Win64", manager, bottle)
+        let source = try makeGameFolder("Win64")
+        defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+
+        let game = try await GameInstaller().importGame(
+            executable: source.appending(path: "run.exe"), mode: mode, bottle: bottle, bottleManager: manager)
+
+        #expect(text(existing.appending(path: "slot1.sav")) == "save")
+        #expect(text(existing.appending(path: "shared.dll")) == "old")
+        #expect(game.executablePath == "Program Files/Win64 2/run.exe")
+        let installed = manager.driveCDirectory(for: bottle).appending(path: game.executablePath)
+        #expect(text(installed) == "new")
+        #expect(text(source.appending(path: "run.exe")) == "new")
+    }
+
+    @Test
+    func failedImportRemovesOnlyItsOwnFiles() async throws {
+        let (manager, bottle, dir) = try makeBottle()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let existing = try plantGame("Game", manager, bottle)
+        let source = try makeGameFolder("Game")
+        let locked = source.appending(path: "locked.pak")
+        try Data("x".utf8).write(to: locked)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+
+        await #expect(throws: GameInstallError.self) {
+            try await GameInstaller().importGame(
+                executable: source.appending(path: "run.exe"), mode: .wholeFolder,
+                bottle: bottle, bottleManager: manager)
+        }
+        #expect(text(existing.appending(path: "slot1.sav")) == "save")
+        let left = try FileManager.default.contentsOfDirectory(atPath: existing.deletingLastPathComponent().path)
+        #expect(left == ["Game"])
+    }
+
+    /// Cancel used to let the whole copy finish and add the game anyway.
+    @Test
+    func cancelledImportStopsAndLeavesTheBottleAsItWas() async throws {
+        let (manager, bottle, dir) = try makeBottle()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let existing = try plantGame("Game", manager, bottle)
+        let source = try makeGameFolder("Game")
+        defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+
+        let work = Task {
+            try await GameInstaller().importGame(
+                executable: source.appending(path: "run.exe"), mode: .wholeFolder,
+                bottle: bottle, bottleManager: manager)
+        }
+        work.cancel()
+        await #expect(throws: CancellationError.self) { try await work.value }
+        #expect(text(existing.appending(path: "slot1.sav")) == "save")
+        let left = try FileManager.default.contentsOfDirectory(atPath: existing.deletingLastPathComponent().path)
+        #expect(left == ["Game"])
+        #expect(manager.bottle(with: bottle.id)?.games.isEmpty == true)
+    }
+
+    @Test
+    func linkIsReusedOrPutBeside() throws {
+        let root = try makeGameFolder("root")
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+        let fm = FileManager.default
+        let wanted = root.appending(path: "Program Files/Win64", directoryHint: .isDirectory)
+        let (a, b) = (root.appending(path: "a"), root.appending(path: "b"))
+        for folder in [a, b] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+
+        #expect(try GameInstaller.link(to: a, at: wanted).lastPathComponent == "Win64")
+        #expect(try GameInstaller.link(to: a, at: wanted).lastPathComponent == "Win64")
+        // Another game's working link keeps pointing at that game.
+        #expect(try GameInstaller.link(to: b, at: wanted).lastPathComponent == "Win64 2")
+        #expect(try fm.destinationOfSymbolicLink(atPath: wanted.path) == a.path)
+        // Also while its drive is unplugged.
+        try fm.removeItem(at: a)
+        _ = try GameInstaller.link(to: b, at: wanted)
+        #expect(try fm.destinationOfSymbolicLink(atPath: wanted.path) == a.path)
+    }
+
+    @Test
+    func extractedTitleIsAPlainFolderName() {
+        let installer = URL(filePath: "/x/setup_shock.exe")
+        #expect(GameInstaller.installFolderName(title: "System Shock 2", installer: installer) == "System Shock 2")
+        for bad in ["..", ".", "a/b", #"..\windows"#] {
+            #expect(GameInstaller.installFolderName(title: bad, installer: installer) == "setup_shock")
+        }
+        #expect(GameInstaller.installFolderName(title: nil, installer: URL(filePath: #"/x/a\b.exe"#)) == "Game")
+    }
 }
