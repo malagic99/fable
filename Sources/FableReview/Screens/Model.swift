@@ -50,6 +50,8 @@ struct Bottle: Identifiable, Codable, Hashable {
     var windows = "Windows 10"
     var retina = false, overlay = false, metalFX = false, newest = true
     var undo: String?
+    /// Just the day of the undo point, for a button.
+    var undoDay: String { undo.flatMap { $0.split(separator: ",").first.map(String.init) } ?? "before" }
 }
 
 enum LaunchStep: String, CaseIterable {

@@ -10,7 +10,7 @@ struct CoversPage: View {
         let games = app.listed.filter { (app.s.filter == "All" || (app.s.filter == "On this Mac" ? $0.installed : !$0.installed && $0.section == app.s.filter)) && (who == nil || $0.owners.contains(who!)) }
         if app.games.isEmpty { EmptyLibrary() } else { ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Title(text: "Covers")
+                Title(text: "All games")
                 HStack(spacing: 20) {
                     ForEach(Self.filters, id: \.self) { f in
                         let on = app.s.filter == f
@@ -58,17 +58,17 @@ struct UpkeepPage: View {
     var body: some View {
         let crashed = app.games.filter(\.crashed), used = app.games.filter(\.installed)
         PageBody {
-            Title(text: "Upkeep")
+            Title(text: "Help")
             Text(crashed.isEmpty ? "Everything is working." : "What needs you comes first. Everything else is working.").foregroundStyle(look.dim).padding(.top, 8)
             Part("To look at") {
-                ForEach(crashed) { g in Row("\(g.name) stopped by itself") { Link_("Open") { app.open(g.id, from: "Upkeep") } } }
+                ForEach(crashed) { g in Row("\(g.name) stopped by itself") { Link_("Open") { app.open(g.id, from: "Help") } } }
                 Row("Space on this Mac", used.isEmpty ? "no games installed" : "\(used.count) game\(used.count == 1 ? " uses" : "s use") \(sizeName(used.map(\.sizeGB).reduce(0, +)))")
             }
             Part("If something is stuck") {
                 Row("A game won’t start") { Link_("Check it") { if let g = crashed.first ?? app.games.first(where: \.installed) { app.show(.why(g.id)) } else { app.say("Install a game first.") } } }
                 if let b = app.s.bottles.first {
                     Row("A game won’t close") { Link_("Force it to stop…") { app.show(.forceStop(b.name)) } }
-                    if b.undo != nil { Row("It worked before") { Link_("Go back in time…") { app.show(.goBack(b.name)) } } }
+                    if b.undo != nil { Row("It worked before", note: "Undoes newer saves too") { Link_("Go back to \(b.undoDay)…") { app.show(.goBack(b.name)) } } }
                 }
             }
             More("Behind the scenes", note: "You can leave this alone") {
@@ -86,7 +86,7 @@ struct BottlePage: View {
     var body: some View {
         let b = app.s.bottles.first { $0.name == name } ?? Bottle(name: name), games = app.listed.filter { $0.installed && $0.bottle == name }
         PageBody {
-            Link_("Upkeep") { app.go(.upkeep) }.padding(.bottom, 10)
+            Link_("Help") { app.go(.upkeep) }.padding(.bottom, 10)
             Title(text: name)
             Text("A bottle is a small Windows of its own. This one runs on \(b.engine) and has \(games.count) game\(games.count == 1 ? "" : "s").").foregroundStyle(look.dim).padding(.top, 8)
             HStack(spacing: 22) {
@@ -108,7 +108,7 @@ struct BottlePage: View {
             }
             Part("Engine") {
                 Row(b.engine, "passed all 6 checks"); flip("Move to a newer engine by itself", \.newest)
-                if let u = b.undo { Row("Undo point from \(u)") { Link_("Go back…") { app.show(.goBack(name)) } } }
+                if let u = b.undo { Row("Undo point from \(u)") { Link_("Go back to \(b.undoDay)…") { app.show(.goBack(name)) } } }
                 Row("Test it again") { Link_("Test") { app.show(.testEngine(b.engine)) } }
             }
             Part("Steam") {

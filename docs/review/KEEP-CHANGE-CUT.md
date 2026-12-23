@@ -12,7 +12,7 @@ Rule for every call: does it help someone find a game, play it, or fix it? If it
 - Recipes, feedback, languages, update check, warnings for heat and memory while playing
 
 ## Change
-- Cover wall: from the front door to "Covers", a page for browsing. Play on hover, double-click plays, right-click for the rest, owner under each cover. Fable reopens on the page last used, with the same filter and scroll position; the list opens first on a new install.
+- Cover wall: from the front door to "All games", a page for browsing. Play on hover, double-click plays, right-click for the rest, owner under each cover. Fable reopens on the page last used, with the same filter and scroll position; the list opens first on a new install.
 - Classic and Gamer: one interface
 - Advanced Mode: gone as a switch. Deeper settings sit under "More settings" and "Expert tools" where they apply.
 - Health badges and dots: words, and the sections of the list
@@ -20,7 +20,7 @@ Rule for every call: does it help someone find a game, play it, or fix it? If it
 - Memory Diet: "Use less memory", under a game's More settings
 - Doctor: checks in order, then one plain answer
 - Components page: Settings, Engines. Benchmark and test become one "Test".
-- Restore points: "Go back in time"
+- Restore points: "Go back to 16 December", saying up front that saves go back too
 - Setup: 6 steps become 3
 - Four themes: Dark, Midnight, Deep blue, Light
 
@@ -39,7 +39,7 @@ Rule for every call: does it help someone find a game, play it, or fix it? If it
 - Old interface stays one switch away until the new one has been used for real.
 
 ## For people new to this
-- No beginner mode and no tour. Everyone gets the same app, and the machinery waits behind one closed line: "Technical settings" on a game, "Behind the scenes" on Upkeep, "Technical" in Settings.
+- No beginner mode and no tour. Everyone gets the same app, and the machinery waits behind one closed line: "Technical settings" on a game, "Behind the scenes" on Help, "Technical" in Settings.
 - Behind that line, real names stay (Wine, DXMT, bottle), so people can search for them.
 - In front of it, no word anyone has to look up. `FableReview --check` reads those screens and fails if one slips in.
 - With one bottle, nothing in front of the line mentions bottles.

@@ -34,7 +34,7 @@ struct SheetView: View {
                 for g in app.games where g.bottle == b { app.change(g.id) { $0.installed = false; $0.lastPlayed = nil } }
                 app.s.bottles.removeAll { $0.name == b }; app.go(.upkeep); app.say("\(b) is deleted.") }
         case .forceStop(let b): ask(only ? "Close everything?" : "Close everything in \(b)?", ["Games and Steam close at once, and anything unsaved is lost. Use this only when something won’t close."], "Force it to stop") { app.quitGame(); app.say("Everything has stopped.") }
-        case .goBack(let b): ask("Go back in time?", ["\(only ? "Your setup" : b) returns to how it was on \(app.s.bottles.first { $0.name == b }?.undo ?? "that day"), settings and files.", "Everything since then is undone, including game updates and saves kept with your games. Fable saves today’s state first, so you can come back."], "Go back") { app.say("Everything is back as it was.") { app.say("Back to today.") } }
+        case .goBack(let b): ask("Go back to \(app.s.bottles.first { $0.name == b }?.undoDay ?? "before")?", ["\(only ? "Your setup" : b) returns to how it was on \(app.s.bottles.first { $0.name == b }?.undo ?? "that day"), settings and files.", "Everything since then is undone, including game updates and saves kept with your games. Fable saves today’s state first, so you can come back."], "Go back") { app.say("Everything is back as it was.") { app.say("Back to today.") } }
         case .removeEngine(let e): ask("Remove \(e)?", ["No bottle uses it. You can download it again later."], "Remove it") { app.s.removedEngines.insert(e); app.say("\(e) is removed.") { app.s.removedEngines.remove(e) } }
         case .rename(let b): Rename(old: b)
         case .exportBottle(let b):

@@ -81,8 +81,8 @@ struct Sidebar: View {
                     if old.isEmpty, !new.isEmpty { app.note("Started a search") }
                     if let first = app.listed.first { app.s.selected = first.id; if app.s.page != .covers { app.s.page = .game } }
                 }
-            side("Upkeep", here: app.s.page != .game && app.s.page != .covers) { app.go(.upkeep) }
-            side("Covers", here: app.s.page == .covers) { app.go(.covers) }
+            side("Help", here: app.s.page != .game && app.s.page != .covers) { app.go(.upkeep) }
+            side("All games", here: app.s.page == .covers) { app.go(.covers) }
             side("Add a game", here: false) { app.show(.add) }
             ScrollViewReader { p in
                 ScrollView {

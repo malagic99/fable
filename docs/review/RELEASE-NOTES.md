@@ -6,6 +6,11 @@ Fable Review lets you walk through the new design: first setup, your library, in
 
 **Whether each game runs is made up too.** Don't use the answers here to decide what to buy or play.
 
+### New in 0.6
+- Plainer names: "Upkeep" is now "Help", and "Covers" is "All games".
+- Going back to an earlier setup names the day, and says that newer saves are undone too.
+- Four sample games now say they have a Mac version.
+
 ### New in 0.5
 The first window now opens on games. Type a name or click a cover to see how Fable would answer "will it run?", before setting anything up.
 

@@ -94,7 +94,7 @@ struct Saved: Codable {
     func open(_ id: Int, from: String = "list") { s.selected = id; s.page = .game; note("Opened \(game(id)?.name ?? "a game") from the \(from)") }
     func go(_ p: Page) {
         s.page = p
-        switch p { case .covers: note("Opened Covers"); case .upkeep: note("Opened Upkeep"); case .bottle(let b): note("Opened bottle \(b)"); case .game: break }
+        switch p { case .covers: note("Opened All games"); case .upkeep: note("Opened Help"); case .bottle(let b): note("Opened bottle \(b)"); case .game: break }
     }
     func sheet(inSettings here: Bool) -> Binding<Sheet?> { Binding { self.sheetInSettings == here ? self.sheet : nil } set: { self.sheet = $0 } }
     func show(_ x: Sheet, inSettings: Bool = false) { sheetInSettings = inSettings; sheet = x; note("Opened “\(String(describing: x).components(separatedBy: "(")[0])”") }

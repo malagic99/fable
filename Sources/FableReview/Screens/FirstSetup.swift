@@ -11,7 +11,7 @@ struct FirstSetup: View {
     @State private var download = 0.0
     @State private var problem: String?
     @State private var run = 0
-    private var steps: [String] { ["This Mac is fast enough", "There’s enough room", "Everything from Apple is in place", "Downloading", "Trying it with a small Windows program"] + (source == "Steam" ? ["Installing Steam"] : []) }
+    private var steps: [String] { ["This Mac is fast enough", "There’s enough room", "Everything from Apple is in place", "Adding Windows support", "Trying it with a small Windows program"] + (source == "Steam" ? ["Installing Steam"] : []) }
     /// What's typed. The answer shown is for its best match, or the cover picked.
     @State private var query = ""
     @FocusState private var typing: Bool
