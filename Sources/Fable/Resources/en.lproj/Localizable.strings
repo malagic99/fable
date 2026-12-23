@@ -385,6 +385,10 @@
 "toast.heroic.imported_many" = "Imported %@ games from Heroic.";
 "toast.steam.starting_with" = "Starting Steam for “%@”. This can take a minute.";
 "launch.steam_sign_in.black" = "Steam in “%@” is signed out, and its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and sign in. Then press Play again.";
+"toast.steam.no_client" = "“%@” is a Steam game, but its bottle has no Steam. If it doesn’t start, install Steam in that bottle.";
+"launch.steam_closed" = "Steam closed before “%@” could start. Press Play to try again.";
+"launch.steam_sign_in.black_game" = "Steam in “%@” is signed out, and its window is black on this game’s engine. Stop Steam, start it by itself in Fable and sign in. Then stop it and press Play again.";
+"toast.steam.hidden_prompt_game" = "Steam has a question before it starts “%@”, but its window is black on this game’s engine. Stop Steam, start it by itself in Fable, and press Play there to answer.";
 "launch.steam_sign_in" = "Steam in “%@” is signed out. Sign in to it, then press Play again.";
 "toast.steam.closing_window" = "Closing the Steam window to start “%@”…";
 "toast.steam.hidden_prompt_cloud" = "Steam has a question about “%@”’s cloud saves, but its window is black in this bottle. Stop Steam, choose Open Steam Window on the bottle’s page, and press Play there to answer.";

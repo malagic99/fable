@@ -817,6 +817,10 @@
 "toast.heroic.imported_many" = "Se importaron %@ juegos de Heroic.";
 "toast.steam.starting_with" = "Iniciando Steam para «%@». Puede tardar un minuto.";
 "launch.steam_sign_in.black" = "Steam no tiene la sesión iniciada en «%@» y su ventana está en negro en esta botella. Detén Steam, elige Abrir ventana de Steam en la página de la botella e inicia sesión. Después pulsa Jugar otra vez.";
+"toast.steam.no_client" = "«%@» es un juego de Steam, pero su botella no tiene Steam. Si no se inicia, instala Steam en esa botella.";
+"launch.steam_closed" = "Steam se cerró antes de que «%@» pudiera iniciarse. Pulsa Jugar para intentarlo de nuevo.";
+"launch.steam_sign_in.black_game" = "Steam no tiene la sesión iniciada en «%@» y su ventana está en negro con el motor de este juego. Detén Steam, ábrelo por separado en Fable e inicia sesión. Después detenlo y pulsa Jugar otra vez.";
+"toast.steam.hidden_prompt_game" = "Steam tiene una pregunta antes de iniciar «%@», pero su ventana está en negro con el motor de este juego. Detén Steam, ábrelo por separado en Fable y pulsa Jugar allí para responder.";
 "launch.steam_sign_in" = "Steam no tiene la sesión iniciada en «%@». Inicia sesión y pulsa Jugar otra vez.";
 "toast.steam.closing_window" = "Cerrando la ventana de Steam para iniciar «%@»…";
 "toast.steam.hidden_prompt_cloud" = "Steam tiene una pregunta sobre las partidas en la nube de «%@», pero su ventana está en negro en esta botella. Detén Steam, elige Abrir ventana de Steam en la página de la botella y pulsa Jugar allí para responder.";

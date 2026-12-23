@@ -17,28 +17,48 @@ struct SteamWindowTests {
         return b
     }
 
-    @Test(arguments: [GraphicsBackend.sikarugir11, .dxmt])
-    func wine11BottlesWithSteamGetTheAction(_ backend: GraphicsBackend) {
-        #expect(GameLauncher.steamWindowNeedsWine10(bottle(backend)))
-    }
-
-    @Test(arguments: [GraphicsBackend.sikarugir, .off, .dxvk, .gptk, .crossover])
-    func otherEnginesDrawSteamThemselves(_ backend: GraphicsBackend) {
-        #expect(!GameLauncher.steamWindowNeedsWine10(bottle(backend)))
+    /// Asked with the engine Steam will run on, which a game can override.
+    @Test
+    func steamIsBlackOnlyOnSikarugirsWine11() {
+        for backend in [GraphicsBackend.sikarugir11, .dxmt] { #expect(GameLauncher.steamWindowIsBlack(on: backend)) }
+        for backend in [GraphicsBackend.sikarugir, .off, .dxvk, .gptk, .crossover] {
+            #expect(!GameLauncher.steamWindowIsBlack(on: backend))
+        }
     }
 
     @Test
-    func noSteamNoAction() {
-        #expect(!GameLauncher.steamWindowNeedsWine10(bottle(.sikarugir11, steam: false)))
+    func signInHelpFitsTheBottle() {
+        func text(_ black: Bool, _ bottleBlack: Bool) -> String? {
+            GameLaunchError.steamNeedsSignIn(bottle: "B", windowIsBlack: black, bottleWindowIsBlack: bottleBlack).errorDescription
+        }
+        // Only a bottle on Wine 11 has the Open Steam Window button.
+        #expect(text(true, true)?.contains("Open Steam Window") == true)
+        #expect(text(true, false)?.contains("Open Steam Window") == false)
+        #expect(text(false, true)?.contains("black") == false)
     }
 
     @Test
     func findsSteamWhateverTheCaseOrSeparator() {
+        let nowhere = URL(filePath: "/nonexistent/drive_c")
         var b = Bottle(name: "B")
         b.games = [Game(name: "Steam", executablePath: #"Program Files (x86)\Steam\steam.exe"#)]
-        #expect(GameLauncher.steamClient(in: b)?.name == "Steam")
+        #expect(GameLauncher.steamClient(in: b, driveC: nowhere)?.name == "Steam")
         // A game inside Steam's folder isn't the client.
-        #expect(GameLauncher.steamClient(in: bottle(.sikarugir11, steam: false)) == nil)
+        #expect(GameLauncher.steamClient(in: bottle(.sikarugir11, steam: false), driveC: nowhere) == nil)
+    }
+
+    /// Removing Steam's entry from Fable doesn't remove Steam.
+    @Test
+    func findsSteamOnDiskWithoutAnEntry() throws {
+        let driveC = FileManager.default.temporaryDirectory.appending(path: "steam-disk-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: driveC) }
+        try FileManager.default.createDirectory(at: SteamPaths.clientRoot(inDriveC: driveC), withIntermediateDirectories: true)
+        try Data().write(to: driveC.appending(path: SteamPaths.exeRelative))
+        let b = bottle(.sikarugir11, steam: false)
+        let client = try #require(GameLauncher.steamClient(in: b, driveC: driveC))
+        #expect(client.executablePath == SteamPaths.exeRelative)
+        #expect(client.arguments.contains("-no-cef-sandbox"))
+        #expect(client.id == GameLauncher.steamClient(in: b, driveC: driveC)?.id)
     }
 
     private static let userReg = """
@@ -72,6 +92,16 @@ struct SteamWindowTests {
     @Test
     func nothingToRemoveIsNil() throws {
         let cleaned = try #require(GameLauncher.removingSteamWebHelperOverrides(from: Self.userReg))
+        #expect(GameLauncher.removingSteamWebHelperOverrides(from: cleaned) == nil)
+    }
+
+    /// An override the user added for the same program stays.
+    @Test
+    func keepsTheUsersOwnOverrides() throws {
+        let text = Self.userReg.replacingOccurrences(of: "\"dxgi\"=\"builtin\"", with: "\"dxgi\"=\"builtin\"\n\"libglesv2\"=\"native\"")
+        let cleaned = try #require(GameLauncher.removingSteamWebHelperOverrides(from: text))
+        #expect(cleaned.contains("steamwebhelper.exe\\\\DllOverrides] 1794876373\n#time=1dd762d0bc63e54\n\"libglesv2\"=\"native\"\n\n[Software"))
+        #expect(!cleaned.contains("\"nvapi64\""))
         #expect(GameLauncher.removingSteamWebHelperOverrides(from: cleaned) == nil)
     }
 

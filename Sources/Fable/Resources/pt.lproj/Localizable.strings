@@ -817,6 +817,10 @@
 "toast.heroic.imported_many" = "Foram importados %@ jogos do Heroic.";
 "toast.steam.starting_with" = "Iniciando a Steam para “%@”. Isso pode levar um minuto.";
 "launch.steam_sign_in.black" = "A Steam está desconectada em “%@”, e a janela dela está preta nesta garrafa. Pare a Steam, escolha Abrir janela da Steam na página da garrafa e entre na conta. Depois clique em Jogar de novo.";
+"toast.steam.no_client" = "“%@” é um jogo da Steam, mas a garrafa dele não tem a Steam. Se ele não iniciar, instale a Steam nessa garrafa.";
+"launch.steam_closed" = "A Steam fechou antes que “%@” pudesse iniciar. Clique em Jogar para tentar de novo.";
+"launch.steam_sign_in.black_game" = "A Steam está desconectada em “%@”, e a janela dela fica preta no motor deste jogo. Pare a Steam, abra-a sozinha no Fable e entre na conta. Depois pare-a e clique em Jogar de novo.";
+"toast.steam.hidden_prompt_game" = "A Steam tem uma pergunta antes de iniciar “%@”, mas a janela dela fica preta no motor deste jogo. Pare a Steam, abra-a sozinha no Fable e clique em Jogar lá para responder.";
 "launch.steam_sign_in" = "A Steam está desconectada em “%@”. Entre na conta e clique em Jogar de novo.";
 "toast.steam.closing_window" = "Fechando a janela da Steam para iniciar “%@”…";
 "toast.steam.hidden_prompt_cloud" = "A Steam tem uma pergunta sobre os saves na nuvem de “%@”, mas a janela dela está preta nesta garrafa. Pare a Steam, escolha Abrir janela da Steam na página da garrafa e clique em Jogar lá para responder.";

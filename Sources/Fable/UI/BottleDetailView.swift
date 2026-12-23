@@ -293,7 +293,7 @@ struct BottleDetailView: View {
 
             if bottleManager.steamRoot(for: bottle) != nil {
                 Section {
-                    if GameLauncher.steamWindowNeedsWine10(bottle) {
+                    if GameLauncher.steamWindowIsBlack(on: bottle.graphicsBackend) {
                         Button("Open Steam Window") { isConfirmingSteamWindow = true }
                             .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle))
                             .help(isAnyGameRunning(in: bottle)
@@ -310,7 +310,7 @@ struct BottleDetailView: View {
                 } header: {
                     Text("Steam")
                 } footer: {
-                    Text(GameLauncher.steamWindowNeedsWine10(bottle)
+                    Text(GameLauncher.steamWindowIsBlack(on: bottle.graphicsBackend)
                          ? L10n.string("steam_window.footer")
                          : L10n.string("steam_window.stuck_footer"))
                         .font(.caption)

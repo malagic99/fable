@@ -59,7 +59,8 @@ enum SteamPrompt {
 
     // MARK: Signing in
 
-    enum SignIn: Equatable { case signedIn, needsCredentials, notYet }
+    /// `gone` is only for the wait: Steam quit before it signed in.
+    enum SignIn: Equatable { case signedIn, needsCredentials, waitingForNetwork, notYet, gone }
 
     static func loginLog(steamRoot: URL) -> URL {
         steamRoot.appending(path: "logs/steamui_login.txt")
@@ -74,19 +75,29 @@ enum SteamPrompt {
         else { return .notYet }
         let state = last[found.upperBound...]
         if state.hasPrefix("Success") { return .signedIn }
-        return state.hasPrefix("WaitingForCredentials") ? .needsCredentials : .notYet
+        if state.hasPrefix("WaitingForCredentials") { return .needsCredentials }
+        return state.hasPrefix("WaitingForNetwork") ? .waitingForNetwork : .notYet
     }
 
     /// Waits for a Steam that is starting to sign in. Returns early when it
-    /// wants credentials, and `notYet` when neither happened in time.
+    /// wants credentials, when it has waited for the network `networkPolls`
+    /// times in a row (no connection: a normal start waits up to 10 seconds),
+    /// and when `isRunning` says twice in a row that it's gone (once can be
+    /// Steam restarting itself). `notYet` when none of that happened in time.
     static func waitForSignIn(
-        log: URL, after offset: UInt64, interval: Duration = .seconds(1), polls: Int = 90
+        log: URL, after offset: UInt64, interval: Duration = .seconds(1), polls: Int = 90,
+        networkPolls: Int = 20, isRunning: @Sendable () async -> Bool
     ) async -> SignIn {
+        var offline = 0, missing = 0
         for _ in 0..<polls {
             try? await Task.sleep(for: interval)
             if Task.isCancelled { return .notYet }
             let state = signIn(in: text(of: log, after: offset))
-            if state != .notYet { return state }
+            if state == .signedIn || state == .needsCredentials { return state }
+            missing = await isRunning() ? 0 : missing + 1
+            if missing == 2 { return .gone }
+            offline = state == .waitingForNetwork ? offline + 1 : 0
+            if offline == networkPolls { return .waitingForNetwork }
         }
         return .notYet
     }

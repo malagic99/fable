@@ -11,21 +11,60 @@ final class ToastCenter: ObservableObject {
         let id = UUID()
         let message: String
         let style: Style
+        /// Worth reading: comes back if something else replaces it early.
+        var isAdvice = false
     }
 
     @Published private(set) var current: Toast?
     private var dismissTask: Task<Void, Never>?
+    /// Stays up until its work is done; other toasts only cover it briefly.
+    private var progress: Toast?
+    private var waitingAdvice: [Toast] = []
 
     func show(_ message: String, style: Toast.Style = .info, seconds: Int? = nil) {
-        let toast = Toast(message: message, style: style)
+        present(Toast(message: message, style: style), for: .seconds(seconds ?? (style == .error ? 6 : 3)))
+    }
+
+    /// A message the user should get to read: waits its turn behind whatever
+    /// is up instead of replacing it or being lost under it.
+    func advise(_ message: String, style: Toast.Style = .info) {
+        guard current?.message != message, !waitingAdvice.contains(where: { $0.message == message }) else { return }
+        waitingAdvice.append(Toast(message: message, style: style, isAdvice: true))
+        if current == nil { showNext() }
+    }
+
+    /// Shows `message` until ``endProgress(_:)`` is called with the result.
+    func startProgress(_ message: String) -> Toast.ID {
+        let toast = Toast(message: message, style: .info)
+        progress = toast
+        present(toast, for: nil)
+        return toast.id
+    }
+
+    func endProgress(_ id: Toast.ID) {
+        guard progress?.id == id else { return }
+        progress = nil
+        if current?.id == id { showNext() }
+    }
+
+    private func present(_ toast: Toast, for duration: Duration?) {
+        if let current, current.isAdvice { waitingAdvice.insert(current, at: 0) }
         current = toast
         dismissTask?.cancel()
+        guard let duration else { return }
         dismissTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds ?? (style == .error ? 6 : 3)))
-            guard !Task.isCancelled else { return }
-            if self?.current == toast {
-                self?.current = nil
-            }
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled, self?.current == toast else { return }
+            self?.showNext()
+        }
+    }
+
+    private func showNext() {
+        current = nil
+        if let progress {
+            present(progress, for: nil)
+        } else if !waitingAdvice.isEmpty {
+            present(waitingAdvice.removeFirst(), for: .seconds(6))
         }
     }
 

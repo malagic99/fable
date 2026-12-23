@@ -72,10 +72,92 @@ struct SteamPromptTests {
     func waitsForThisStartOnly() async throws {
         let url = try file(Self.states("Success"))
         defer { try? FileManager.default.removeItem(at: url) }
-        #expect(await SteamPrompt.waitForSignIn(log: url, after: 0, interval: .milliseconds(5), polls: 2) == .signedIn)
+        #expect(await SteamPrompt.waitForSignIn(log: url, after: 0, interval: .milliseconds(5), polls: 2) { true } == .signedIn)
         // An earlier start's sign-in doesn't count.
         #expect(await SteamPrompt.waitForSignIn(
-            log: url, after: SteamPrompt.size(of: url), interval: .milliseconds(5), polls: 2) == .notYet)
+            log: url, after: SteamPrompt.size(of: url), interval: .milliseconds(5), polls: 2) { true } == .notYet)
+    }
+
+    /// Steam stopped or crashed: the game must not start 90 seconds later.
+    @Test
+    func stopsWaitingWhenSteamIsGone() async throws {
+        let url = try file(Self.states("WaitingForServerResponse"))
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(await SteamPrompt.waitForSignIn(log: url, after: 0, interval: .milliseconds(5), polls: 50) { false } == .gone)
+        // Missing once is Steam restarting itself.
+        #expect(await SteamPrompt.waitForSignIn(log: url, after: 0, interval: .milliseconds(5), polls: 1) { false } == .notYet)
+    }
+
+    @Test
+    func goesOnWithoutANetwork() async throws {
+        let offline = try file(Self.states("WaitingForNetwork"))
+        let slow = try file(Self.states("WaitingForNetwork", "WaitingForServerResponse"))
+        defer { for url in [offline, slow] { try? FileManager.default.removeItem(at: url) } }
+        #expect(await SteamPrompt.waitForSignIn(
+            log: offline, after: 0, interval: .milliseconds(5), polls: 50, networkPolls: 3) { true } == .waitingForNetwork)
+        #expect(await SteamPrompt.waitForSignIn(
+            log: slow, after: 0, interval: .milliseconds(5), polls: 5, networkPolls: 3) { true } == .notYet)
+    }
+
+    /// Only a game that ships Steam's library needs a signed-in Steam.
+    @Test
+    func knowsWhichGamesNeedAnAccount() throws {
+        let driveC = FileManager.default.temporaryDirectory.appending(path: "steam-api-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: driveC) }
+        let game = Game(name: "G", executablePath: #"Steam\steamapps\common\G\Bin\Win64\G.exe"#)
+        let folder = GameLauncher.steamInstallFolder(of: game, driveC: driveC)
+        #expect(folder.path.hasSuffix("/Steam/steamapps/common/G"))
+        #expect(GameLauncher.usesSteamAPI(in: folder)) // unreadable: assume it does
+
+        let library = folder.appending(path: "Engine/Steamworks")
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        #expect(!GameLauncher.usesSteamAPI(in: folder))
+        try Data().write(to: library.appending(path: "Steam_API64.dll"))
+        #expect(GameLauncher.usesSteamAPI(in: folder))
+    }
+
+    /// Pressing Play again joins the launch under way, and nothing else may
+    /// use the bottle meanwhile.
+    @Test @MainActor
+    func oneLaunchPerGameAtATime() {
+        let launcher = GameLauncher()
+        let bottle = Bottle(name: "B")
+        let game = Game(name: "G", executablePath: "G.exe")
+        #expect(!launcher.isLaunching(in: bottle.id))
+        #expect(launcher.beginLaunch(game, in: bottle))
+        #expect(!launcher.beginLaunch(game, in: bottle))
+        #expect(launcher.isLaunching(in: bottle.id))
+        launcher.endLaunch(game)
+        #expect(!launcher.isLaunching(in: bottle.id))
+        #expect(launcher.beginLaunch(game, in: bottle))
+    }
+
+    // MARK: Messages
+
+    @Test @MainActor
+    func launchAdviceSurvivesTheStartingMessage() {
+        let toasts = ToastCenter()
+        toasts.advise("switched backend")
+        toasts.advise("pad won't work")
+        #expect(toasts.current?.message == "switched backend")
+        let progress = toasts.startProgress("Starting Steam")
+        #expect(toasts.current?.message == "Starting Steam")
+        toasts.advise("first launch")
+        #expect(toasts.current?.message == "Starting Steam")
+        toasts.endProgress(progress)
+        #expect(toasts.current?.message == "switched backend")
+    }
+
+    @Test @MainActor
+    func adviceIsShownInTurnAndProgressComesBack() async throws {
+        let toasts = ToastCenter()
+        let progress = toasts.startProgress("Starting Steam")
+        toasts.show("other", seconds: 0)
+        #expect(toasts.current?.message == "other")
+        for _ in 0..<200 where toasts.current?.message != "Starting Steam" { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(toasts.current?.message == "Starting Steam")
+        toasts.endProgress(progress)
+        #expect(toasts.current == nil)
     }
 
     /// Steam restarts the game with Steam's own environment.

@@ -180,13 +180,17 @@ struct FableApp: App {
                             // still be open there, and both of these steps
                             // change files Steam owns (scan 2026-12-04,
                             // Medium 14). The next exit tries again.
-                            guard gameLauncher?.isBottleIdle(bottle) == true else { return }
+                            // A launch that closed Steam to take its place owns
+                            // the prefix too, before its game shows up.
+                            guard gameLauncher?.isBottleIdle(bottle) == true,
+                                  gameLauncher?.isLaunching(in: bottleID) == false else { return }
                             let committed = await bottleManager.commitStuckSteamInstalls(in: bottle)
                             if !committed.isEmpty {
                                 toastCenter?.success(L10n.string("toast.steam.finished_installing", committed.joined(separator: ", ")))
                             }
                             // Run any bundled VC++/DirectX redists the install left behind.
-                            if let wineManager, let redistInstaller {
+                            if let wineManager, let redistInstaller,
+                               gameLauncher?.isLaunching(in: bottleID) == false {
                                 // Redists run the DEFAULT wine; the game that
                                 // just exited may have left its runtime's
                                 // wineserver — drain it (no-op if busy again).
