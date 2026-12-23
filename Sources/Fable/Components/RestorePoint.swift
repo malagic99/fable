@@ -124,6 +124,15 @@ enum RestorePoints {
         wineGeneration(new) > wineGeneration(old)
     }
 
+    /// Why switching from `old` to `new` needs a restore point first, or nil
+    /// when the switch can simply be switched back.
+    static func reasonToSave(
+        from old: GraphicsBackend, to new: GraphicsBackend, installsDXVK: Bool
+    ) -> RestorePoint.Reason? {
+        if isOneWay(from: old, to: new) { return .backendSwitch(from: old, to: new) }
+        return installsDXVK ? .dxvkInstall : nil
+    }
+
     /// Games the bottle has now that undoing to `point` would take away:
     /// their files are in the prefix being replaced.
     static func gamesLost(current: Bottle, restoring point: RestorePoint) -> [Game] {
