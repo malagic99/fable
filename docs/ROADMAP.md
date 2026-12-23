@@ -1,6 +1,6 @@
 # Fable — Roadmap
 
-> **Status: living document, last updated 2026-12-20 (v1.4.2, a
+> **Status: living document, last updated 2026-12-22 (v1.4.3, a
 > pre-release; v1.3.14 is still Latest).** The plan for January–June 2027
 > is [ROADMAP-2027.md](ROADMAP-2027.md); rules for coding agents are in
 > [`CLAUDE.md`](../CLAUDE.md).
@@ -78,7 +78,7 @@ One slice per release. Each one must leave working bottles alone.
 |---|---|---|
 | **v1.2** | Runtime identity and pinning; no-Terminal setup; evidence-based labels; provenance | **Shipped 2026-11-12** |
 | **v1.3** | Integrity manifests; the first canaries (D3D12 through D3DMetal first) | **Shipped 2026-11-12 → 11-30** (v1.3.0–v1.3.14) |
-| **v1.4** | Say how sure; undo for engine and backend changes | **Pre-releases 2026-12-01 →** (v1.4.0, v1.4.1, v1.4.2); 32-bit installer check still open |
+| **v1.4** | Say how sure; undo for engine and backend changes | **Pre-releases 2026-12-01 →** (v1.4.0–v1.4.3); 32-bit installer check still open |
 | **v1.5** (Jan 2027) | Reliability and completion; the Rosetta / macOS 28 check | Planned — the two known data-safety bugs fixed in #173 |
 | **v1.5.x–v1.6** (Feb–Mar) | One evidence slice end to end, then the FRICL foundation | Planned |
 | **v1.6.x** (Apr) | External validation (the friend test, then 10–20 testers) | Planned |
@@ -189,9 +189,12 @@ pre-releases; v1.3.14 stays the Latest release until v1.4 is promoted.
   account, per-game PlayStation pad routing (Sony's pad library can't run on
   the Sikarugir 10 engine: `gs:0x60` is empty there), and `-cef-disable-gpu`
   for Steam on Wine 11 engines.
-- After v1.4.2, on main (#173): cloned and imported bottles get fresh game
-  ids (existing duplicates are repaired, keeping their history), and only one
-  Fable runs per data folder.
+- In v1.4.3: cloned and imported bottles get fresh game ids (existing
+  duplicates are repaired, keeping their history), and only one Fable runs
+  per data folder (#173); imports, backups and Memory Diet stop losing files
+  (#176); Open Steam Window runs a Wine 11 bottle's Steam on Wine 10, and
+  Steam starts before its games (#177). `-cef-disable-gpu` did not fix the
+  black Steam window: the engine draws ordinary windows black.
 - Not done: the installer engine's 32-bit check (4), and engine tests for
   DXVK and CrossOver (carried from v1.3). Smart Bottle's own backend pick
   doesn't read the engine test yet; the recommendation shows in the Tune
