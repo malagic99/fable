@@ -78,7 +78,7 @@ One slice per release. Each one must leave working bottles alone.
 |---|---|---|
 | **v1.2** | Runtime identity and pinning; no-Terminal setup; evidence-based labels; provenance | **Shipped 2026-11-12** |
 | **v1.3** | Integrity manifests; the first canaries (D3D12 through D3DMetal first) | **Shipped 2026-11-12 → 11-30** (v1.3.0–v1.3.14) |
-| **v1.4** | Say how sure; undo for engine and backend changes | **Pre-releases 2026-12-01 →** (v1.4.0–v1.4.3); 32-bit installer check still open |
+| **v1.4** | Say how sure; undo for engine and backend changes | **Pre-releases 2026-12-01 →** (v1.4.0–v1.4.3); the 32-bit installer check is built, for the next release |
 | **v1.5** (Jan 2027) | Reliability and completion; the Rosetta / macOS 28 check | Planned — the two known data-safety bugs fixed in #173 |
 | **v1.5.x–v1.6** (Feb–Mar) | One evidence slice end to end, then the FRICL foundation | Planned |
 | **v1.6.x** (Apr) | External validation (the friend test, then 10–20 testers) | Planned |
@@ -195,8 +195,14 @@ pre-releases; v1.3.14 stays the Latest release until v1.4 is promoted.
   (#176); Open Steam Window runs a Wine 11 bottle's Steam on Wine 10, and
   Steam starts before its games (#177). `-cef-disable-gpu` did not fix the
   black Steam window: the engine draws ordinary windows black.
-- Not done: the installer engine's 32-bit check (4), and engine tests for
-  DXVK and CrossOver (carried from v1.3). Smart Bottle's own backend pick
+- Built after v1.4.3: the installer engine's 32-bit check (4). Before the
+  first 32-bit installer, Fable runs a 32-bit program on that engine and has
+  it handle errors, also inside a window. A pass is kept for those engine
+  files; a failure warns, never blocks, and is tried again next time. Its
+  limit: Wine 11.10 passes it too, so it proves the engine's 32-bit side
+  works, not that it avoids InstallShield's failure. The evidence for that is
+  still the installer runs (5 of 5, against 2 of 5).
+- Not done: engine tests for DXVK and CrossOver (carried from v1.3). Smart Bottle's own backend pick
   doesn't read the engine test yet; the recommendation shows in the Tune
   sheet.
 

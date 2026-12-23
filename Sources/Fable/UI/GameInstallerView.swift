@@ -32,7 +32,13 @@ struct GameInstallerView: View {
 
             switch phase {
             case .running:
-                if installer.isPreparingEngine {
+                if installer.isCheckingEngine {
+                    SheetStatusView(
+                        systemImage: nil,
+                        title: "Checking the Installer Engine",
+                        message: L10n.string("installer_engine.checking")
+                    )
+                } else if installer.isPreparingEngine {
                     SheetStatusView(
                         systemImage: nil,
                         title: "Getting the Installer Engine",
@@ -45,6 +51,12 @@ struct GameInstallerView: View {
                         message: "Complete the “\(installerExe.lastPathComponent)” installer in its own window. Fable will continue when it finishes."
                             + (installer.compatibilityRuntimeName.map { " Running via \($0) for 32-bit compatibility." } ?? "")
                     )
+                    if let warning = installer.engineCheckWarning {
+                        Label(warning, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: 420)
+                    }
                 }
 
             case .finished(let exitCode):

@@ -110,6 +110,12 @@ final class InstallerEngineManager: ObservableObject {
     /// The assembled engine as a compatibility runtime, or nil when it isn't
     /// installed. Nonisolated and path-based so discovery can call it.
     nonisolated static func installedRuntime(componentsDirectory: URL) -> CompatibilityRuntime? {
+        installedEngine(componentsDirectory: componentsDirectory)?.runtime
+    }
+
+    /// The newest assembled engine: its folder (named for its version) and
+    /// the runtime it provides.
+    nonisolated static func installedEngine(componentsDirectory: URL) -> (root: URL, runtime: CompatibilityRuntime)? {
         let fm = FileManager.default
         let dir = componentsDirectory.appending(path: componentID, directoryHint: .isDirectory)
         let versions = ((try? fm.contentsOfDirectory(
@@ -119,10 +125,89 @@ final class InstallerEngineManager: ObservableObject {
             let bundle = root.appending(path: "wswine.bundle", directoryHint: .isDirectory)
             let wine = bundle.appending(path: "bin/wine")
             guard fm.isExecutableFile(atPath: wine.path) else { continue }
-            return CompatibilityRuntime(
-                name: runtimeName, wineBinary: wine, environment: launchEnvironment(bundleRoot: bundle))
+            return (root, CompatibilityRuntime(
+                name: runtimeName, wineBinary: wine, environment: launchEnvironment(bundleRoot: bundle)))
         }
         return nil
+    }
+
+    // MARK: The 32-bit check
+
+    /// The stored pass for the installed engine, or a fresh run when there is
+    /// none. nil when the engine isn't installed or the check was stopped.
+    func checkIfNeeded(stop: StopSignal) async -> InstallerEngineCheck.Result? {
+        guard let engine = Self.installedEngine(componentsDirectory: componentManager.componentsDirectory) else {
+            return nil
+        }
+        let stored = InstallerEngineCheck.latest(engineVersion: engine.root.lastPathComponent)
+        if InstallerEngineCheck.stands(stored, manifestID: Self.manifestID(of: engine.root)) { return stored }
+        // Stop, or the caller's task being cancelled, ends the run early.
+        return await withTaskCancellationHandler { await runCheck(stop: stop) } onCancel: { stop.stop() }
+    }
+
+    nonisolated private static func manifestID(of root: URL) -> String? {
+        (try? RuntimeIntegrity.load(root: root))?.id
+    }
+
+    /// Runs the installer engine's check in a throwaway prefix and returns the
+    /// result, storing it when it says something lasting about the engine. nil
+    /// when the engine isn't installed or `stop` was signalled. Never touches
+    /// a user's bottle; the prefix is removed afterwards.
+    func runCheck(stop: StopSignal) async -> InstallerEngineCheck.Result? {
+        guard let engine = Self.installedEngine(componentsDirectory: componentManager.componentsDirectory) else {
+            return nil
+        }
+        let started = Date()
+        let exit: EngineCanary.Exit
+        var output = "", errorTail = ""
+
+        let fm = FileManager.default
+        let root = AppPaths.applicationSupport
+            .appending(path: "Canary", directoryHint: .isDirectory)
+            .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let prefix = root.appending(path: "prefix", directoryHint: .isDirectory)
+        let programDirectory = prefix.appending(path: "drive_c/fable-canary", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: root) }
+
+        if let program = InstallerEngineCheck.program, Rosetta.isInstalled() {
+            do {
+                try fm.createDirectory(at: programDirectory, withIntermediateDirectories: true)
+                let staged = programDirectory.appending(path: InstallerEngineCheck.programName)
+                try fm.copyItem(at: program, to: staged)
+                // As an installer runs: the base prefix environment plus the
+                // engine's own, with diagnostic logging.
+                var environment = WineEnv.withDiagnosticDebug(WineEnv.base(prefix: prefix))
+                environment.merge(engine.runtime.environment) { _, new in new }
+                let outcome = await EngineCanary.execute(EngineCanary.Invocation(
+                    wine: engine.runtime.wineBinary,
+                    arguments: [staged.path] + InstallerEngineCheck.arguments,
+                    environment: environment,
+                    workingDirectory: programDirectory,
+                    resultFile: programDirectory.appending(path: EngineCanary.resultName),
+                    wineserver: engine.runtime.wineserverBinary),
+                    timeout: InstallerEngineCheck.timeoutSeconds, stop: stop)
+                exit = outcome.exit
+                output = outcome.output
+                errorTail = outcome.errorTail
+            } catch {
+                exit = .couldNotStart(error.localizedDescription)
+            }
+        } else if InstallerEngineCheck.program == nil {
+            exit = .couldNotStart("the check program is missing from Fable")
+        } else {
+            exit = .couldNotStart(L10n.string("rosetta.missing_at_launch"))
+        }
+
+        if stop.isStopped { return nil }
+        let result = InstallerEngineCheck.Result(
+            engineVersion: engine.root.lastPathComponent,
+            manifestID: Self.manifestID(of: engine.root),
+            date: started,
+            durationSeconds: Date().timeIntervalSince(started),
+            rungs: InstallerEngineCheck.rungs(output: output, exit: exit, errorTail: errorTail),
+            fableVersion: EngineCanary.appVersion)
+        if InstallerEngineCheck.isConclusive(output: output) { InstallerEngineCheck.save(result) }
+        return result
     }
 
     /// What the engine needs beyond the prefix: its own `lib/` for the fonts
