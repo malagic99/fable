@@ -56,6 +56,16 @@ struct MachORpathTests {
     }
 
     @Test
+    func knowsAUniversalFile() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "macho-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        for (head, universal) in [([0xCA, 0xFE, 0xBA, 0xBE], true), ([0xCA, 0xFE, 0xBA, 0xBF], true), ([0xCF, 0xFA, 0xED, 0xFE], false), ([], false)] as [([UInt8], Bool)] {
+            try Data(head).write(to: file)
+            #expect(try MachORpath.isUniversal(file) == universal)
+        }
+    }
+
+    @Test
     func addingTwiceChangesNothing() throws {
         let once = try MachORpath.adding("@loader_path/../lib", to: image())
         #expect(try MachORpath.adding("@loader_path/../lib", to: once) == once)

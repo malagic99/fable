@@ -3,7 +3,7 @@
         "wine": {
             "name": "Wine Devel",
             "version": "11.10_1",
-            "url": "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-devel-11.10-osx64.tar.xz",
+            "url": "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-devel-11.10-macos-x64.tar.xz",
             "sha256": "6d0637c3526fbe7051a5f8968dbde68fbc3ac417717648b9331c46642b52173b"
         },
         "gptk": {
@@ -32,9 +32,9 @@
         },
         "sikarugir-template-wine10": {
             "name": "Sikarugir template for Wine 10 (D3DMetal renderer)",
-            "version": "1.0.10",
-            "url": "https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.10.tar.xz",
-            "sha256": "7eaa983dbe3d670705e594f7910ab5f260ec4c90512b61a80763778395ad6466"
+            "version": "1.0.31",
+            "url": "https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.31.tar.xz",
+            "sha256": "39f8d3ee1bfbb6f106cddef7a6106159b49d4ac5427e7f138f1284e7091a81f5"
         },
         "sikarugir11": {
             "name": "Sikarugir Wine 11 engine",
@@ -44,9 +44,9 @@
         },
         "sikarugir-template": {
             "name": "Sikarugir template (D3DMetal renderer)",
-            "version": "1.0.27",
-            "url": "https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.27.tar.xz",
-            "sha256": "dd0778f7b553d63df9b0f4e2cda3f3c6c005aabb75588c84d604afe80cdedbb9"
+            "version": "1.0.31",
+            "url": "https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.31.tar.xz",
+            "sha256": "39f8d3ee1bfbb6f106cddef7a6106159b49d4ac5427e7f138f1284e7091a81f5"
         },
         "installer-engine": {
             "name": "Installer engine (CrossOver 24 source build)",

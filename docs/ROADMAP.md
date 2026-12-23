@@ -1,6 +1,6 @@
 # Fable — Roadmap
 
-> **Status: living document, last updated 2026-12-23 (v1.4.4,
+> **Status: living document, last updated 2026-12-23 (v1.4.5,
 > the stable v1.4).** The plan for January–June 2027
 > is [ROADMAP-2027.md](ROADMAP-2027.md); rules for coding agents are in
 > [`CLAUDE.md`](../CLAUDE.md).
@@ -30,7 +30,7 @@ than that. The road there is the Runtime Integrity & Compatibility Lab
 (FRICL), the evidence layer underneath Fable. The month-by-month plan is in
 [ROADMAP-2027.md](ROADMAP-2027.md).
 
-## Where we are (v1.4.4, 900+ tests, CI required on main)
+## Where we are (v1.4.5, 900+ tests, CI required on main)
 
 - **Seven backends.** Flagship Sikarugir (Wine 10 + matched D3DMetal): Steam's
   client renders, AAA D3D12 plays. Sikarugir 11 (Wine 11) for newer Denuvo
@@ -40,7 +40,10 @@ than that. The road there is the Runtime Integrity & Compatibility Lab
   [ARCHITECTURE.md](ARCHITECTURE.md). Fix map: [wine-quirks.md](wine-quirks.md).
 - **Setup needs no Terminal.** Engines are checksum-pinned downloads, Rosetta
   is installed from the wizard, `cabextract` and `innoextract` ship in the
-  app. Not yet proven on a Mac that never had Homebrew or Rosetta.
+  app. Not yet proven on a Mac that never had Homebrew or Rosetta. The
+  downloads belong to other projects: two were deleted and one renamed in
+  December 2026, which broke every new install until v1.4.5.
+  `LiveEngineDownloadsTests` checks them all from an empty home.
 - **Runtime identity.** Each bottle records and keeps its engine version
   (`BottleRuntime`), with a backed-up, explicit move to a newer one.
 - **Runtime proof (v1.3).** Every engine has a file record checked on demand

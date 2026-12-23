@@ -167,15 +167,16 @@ import Testing
     }
 
     @Test
-    func assemblyMarkerMatchesTheTemplateVersion() throws {
+    func anEngineAssembledWithAnyTemplateCounts() throws {
         let root = fm.temporaryDirectory.appending(path: "sik11-marker-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: root) }
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
-        #expect(!Sikarugir11Manager.isAssembled(engineRoot: root, templateVersion: "1.0.27"))
+        #expect(!Sikarugir11Manager.isAssembled(engineRoot: root))
         try Data("1.0.27\n".utf8).write(to: root.appending(path: Sikarugir11Manager.assembledMarker))
-        #expect(Sikarugir11Manager.isAssembled(engineRoot: root, templateVersion: "1.0.27"))
-        // A template bump re-assembles.
-        #expect(!Sikarugir11Manager.isAssembled(engineRoot: root, templateVersion: "1.0.28"))
+        #expect(Sikarugir11Manager.isAssembled(engineRoot: root))
+        // An empty marker is an assembly that never finished.
+        try Data().write(to: root.appending(path: Sikarugir11Manager.assembledMarker))
+        #expect(!Sikarugir11Manager.isAssembled(engineRoot: root))
     }
 
     @Test

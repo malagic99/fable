@@ -74,9 +74,8 @@ final class SikarugirManager: ObservableObject {
     /// Set up the engine the pre-v1.3.5 way (Settings → Advanced → Legacy).
     /// Mirrored from settings like ``preferredD3DMetalSource``. The legacy
     /// setup is kept for a few releases in case the shared one misbehaves:
-    /// it is an older copy of the shared code, and finds the support
-    /// libraries by a path that only works for the template layout Wine 10
-    /// uses today, so a newer template would break it without an error.
+    /// it is an older copy of the shared code that lays the renderer in
+    /// differently. The support libraries come the same way for both.
     var useLegacySetup = false
 
     init(componentManager: ComponentManager, catalog: VersionCatalog? = nil) {
@@ -367,13 +366,10 @@ final class SikarugirManager: ObservableObject {
         //     app bundle. Without this step the FIRST launch crashes
         //     with `dyld: Library not loaded: @rpath/libinotify.0.dylib`.
         //     Real-world bite: user's Sikarugir backend, 2026-06-15.
-        if shared, let templateApp {
-            // Straight from the template's Frameworks, whatever folder its
-            // renderer sits in (newer templates moved it to SharedSupport).
-            try Self.copyTemplateSupportLibs(templateApp: templateApp, intoLib: lib)
-        } else {
-            try Self.copyBundleSupportLibs(renderer: renderer, intoLib: lib)
-        }
+        // Straight from the template's Frameworks, whatever folder its
+        // renderer sits in (newer templates moved it to SharedSupport).
+        try Self.copyTemplateSupportLibs(
+            templateApp: templateApp ?? Self.templateApp(ofRenderer: renderer), intoLib: lib)
 
         // 3. Strip quarantine — Rosetta-loaded wine fails dlopen on
         //    quarantined dylibs/frameworks otherwise.
@@ -399,7 +395,7 @@ final class SikarugirManager: ObservableObject {
         refresh()
         // A fresh extract lays down Sikarugir's own framework, so an opted-in
         // GPTK 4 pairing would be silently reverted by an update. Re-apply it.
-        if preferredD3DMetalSource == .gptk4, gptk4Framework() != nil {
+        if preferredD3DMetalSource == .gptk4, gptk4Framework() != nil, !shipsGPTK4 {
             try? await setD3DMetalSource(.gptk4)
         }
     }
@@ -418,7 +414,7 @@ final class SikarugirManager: ObservableObject {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: freetype.path), !fm.fileExists(atPath: freetype6.path) else { return false }
         guard let renderer = try? d3dMetalRenderer() else { return false }
-        try Self.copyBundleSupportLibs(renderer: renderer, intoLib: lib)
+        try Self.copyTemplateSupportLibs(templateApp: Self.templateApp(ofRenderer: renderer), intoLib: lib)
         return true
     }
 
@@ -428,43 +424,26 @@ final class SikarugirManager: ObservableObject {
         let frameworks = templateApp.appending(path: "Contents/Frameworks", directoryHint: .isDirectory)
         let fm = FileManager.default
         try fm.createDirectory(at: lib, withIntermediateDirectories: true)
-        for item in (try? fm.contentsOfDirectory(at: frameworks, includingPropertiesForKeys: nil)) ?? []
-        where item.pathExtension == "dylib" {
+        let dylibs = ((try? fm.contentsOfDirectory(at: frameworks, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "dylib" }
+        // Without it no Wine process starts, so an engine must never be marked
+        // finished when the libraries weren't where they were expected.
+        guard dylibs.contains(where: { $0.lastPathComponent.hasPrefix("libinotify") }) else {
+            throw SikarugirError.rendererMissing(frameworks.path)
+        }
+        for item in dylibs {
             try Sikarugir11Manager.replaceItem(at: lib.appending(path: item.lastPathComponent), with: item)
         }
     }
 
-    /// Copies the support dylibs the engine wineserver/wine64 dlopen
-    /// at runtime (libinotify, gnutls, freetype, etc.) from Sikarugir's
-    /// Template app `Contents/Frameworks/` into our engine's `lib/`. Symlinks
-    /// are preserved with `cp -P` so `libinotify.dylib → libinotify.0.dylib`
-    /// stays a link, not a duplicate file.
-    nonisolated private static func copyBundleSupportLibs(renderer: URL, intoLib lib: URL) throws {
-        // renderer is …/Template-1.0.10.app/Contents/Frameworks/renderer/d3dmetal
-        // so its grandparent is the Frameworks dir we want to mine.
-        let frameworks = renderer.deletingLastPathComponent().deletingLastPathComponent()
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: frameworks.path) else { return }
-        try fm.createDirectory(at: lib, withIntermediateDirectories: true)
-        let items = (try? fm.contentsOfDirectory(at: frameworks, includingPropertiesForKeys: nil)) ?? []
-        for item in items where item.pathExtension == "dylib" {
-            let target = lib.appending(path: item.lastPathComponent)
-            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
-            // copyItem follows symlinks; use the underlying syscall via
-            // FileManager's link-preserving copy where possible.
-            do {
-                let attrs = try fm.attributesOfItem(atPath: item.path)
-                if (attrs[.type] as? FileAttributeType) == .typeSymbolicLink {
-                    let dest = try fm.destinationOfSymbolicLink(atPath: item.path)
-                    try fm.createSymbolicLink(atPath: target.path, withDestinationPath: dest)
-                } else {
-                    try fm.copyItem(at: item, to: target)
-                }
-            } catch {
-                // Skip unreadable entries — won't all be required at runtime.
-                continue
-            }
+    /// The template `.app` a renderer sits in, whichever folder of it that is.
+    nonisolated static func templateApp(ofRenderer renderer: URL) throws -> URL {
+        var folder = renderer
+        while folder.pathComponents.count > 1 {
+            if folder.pathExtension == "app" { return folder }
+            folder = folder.deletingLastPathComponent()
         }
+        throw SikarugirError.rendererMissing(renderer.path)
     }
 
     /// Copies the renderer's three payload groups into the engine lib:
@@ -511,6 +490,10 @@ final class SikarugirManager: ObservableObject {
         for name in ["d3d12.so", "d3d11.so", "dxgi.so"] {
             let so = unixDir.appending(path: name)
             guard FileManager.default.fileExists(atPath: so.path) else { continue }
+            // Newer templates (1.0.31) ship universal files, signed as they
+            // are. They find the framework through D3DMETAL_FRAMEWORK_PATH,
+            // which every launch sets.
+            guard try !MachORpath.isUniversal(so) else { continue }
             // In Swift, not with otool/install_name_tool: those need Xcode's
             // Command Line Tools, which a clean Mac doesn't have, and their
             // failure used to be ignored here — leaving an engine that
@@ -578,6 +561,24 @@ final class SikarugirManager: ObservableObject {
         D3DMetalIdentity.generation(of: binary) == .gptk4OrNewer
     }
 
+    /// True when the engine came with GPTK 4's D3DMetal of its own, as it does
+    /// since template 1.0.31 (4.0b4). Swapping in the toolkit's copy could then
+    /// only put an older framework under newer dispatch libraries.
+    var shipsGPTK4: Bool {
+        guard let root = componentManager.installedDirectory(for: Self.componentID) else { return false }
+        return Self.shipsGPTK4(engineRoot: root)
+    }
+
+    nonisolated static func shipsGPTK4(engineRoot root: URL) -> Bool {
+        let stock = root.appending(path: "\(stockFolder)/D3DMetal.framework", directoryHint: .isDirectory)
+        let installed = root.appending(path: "wswine.bundle/lib/external/D3DMetal.framework", directoryHint: .isDirectory)
+        let own = FileManager.default.fileExists(atPath: stock.path) ? stock : installed
+        return D3DMetalIdentity.generation(ofFramework: own) == .gptk4OrNewer
+    }
+
+    /// Where the engine's own framework waits while GPTK 4's is in its place.
+    nonisolated private static let stockFolder = ".d3dmetal-stock"
+
     /// Points the installed engine at `source`, swapping the framework if the
     /// engine isn't already on it. Idempotent, and safe to call on every
     /// launch — that's how the choice survives a Sikarugir update, which would
@@ -592,12 +593,14 @@ final class SikarugirManager: ObservableObject {
         let installed = external.appending(path: "D3DMetal.framework", directoryHint: .isDirectory)
         // Stock framework, stashed before the first swap so .sikarugir can be
         // restored without reinstalling the whole component.
-        let backup = root.appending(path: ".d3dmetal-stock", directoryHint: .isDirectory)
+        let backup = root.appending(path: Self.stockFolder, directoryHint: .isDirectory)
         let fm = FileManager.default
 
         let replacement: URL
         switch source {
         case .gptk4:
+            // Nothing to gain: the engine's own is as new or newer.
+            guard !Self.shipsGPTK4(engineRoot: root) else { return }
             guard let framework = gptk4Framework() else { throw SikarugirError.gptk4Unavailable }
             if !fm.fileExists(atPath: backup.path) {
                 try fm.createDirectory(at: backup, withIntermediateDirectories: true)

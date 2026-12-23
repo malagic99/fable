@@ -118,6 +118,15 @@ enum MachORpath {
         return true
     }
 
+    /// True for a file holding more than one architecture.
+    static func isUniversal(_ file: URL) throws -> Bool {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        // FAT_MAGIC and FAT_MAGIC_64, big-endian on disk.
+        let head = try handle.read(upToCount: 4).map(Array.init) ?? []
+        return head == [0xCA, 0xFE, 0xBA, 0xBE] || head == [0xCA, 0xFE, 0xBA, 0xBF]
+    }
+
     // MARK: Parsing
 
     private static func forEachCommand(

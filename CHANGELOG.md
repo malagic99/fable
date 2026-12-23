@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.4.5 — 2026-12-23
+
+**Setting up Fable on a new Mac works again.** Files Fable downloads for its
+Windows engines were deleted or renamed by the projects that publish them, so
+every earlier version now stops with "Download failed (HTTP 404)". If Fable is
+already set up on your Mac, your engines keep working as they are.
+
+- **New installs and new engines download again.** Both Sikarugir engines and
+  the installer engine now use Sikarugir's current package, which brings
+  Apple's D3DMetal 4 (beta 4). Wine 11.10 is the same file at its new address.
+  Checked from an empty folder: every engine downloads, and both Sikarugir
+  engines pass all six steps of Fable's engine test.
+- **An engine you already have stays.** Fable no longer sets Sikarugir 11 up
+  again because the package it was built with is an older one.
+- **Engines can be set up at the same time.** They share downloads, and one
+  could delete a file while another was still reading it.
+- **The GPTK 4 switch can't swap in something older.** New engines already
+  come with GPTK 4's D3DMetal, so the switch stays off for them and says why.
+- **A Wine 10 engine without its support libraries is no longer called
+  finished,** and the legacy Wine 10 setup works with the new package.
+
+Not tested: actual games on a newly downloaded engine. The engine test draws a
+frame with Direct3D 11 and 12, which is not the same as playing.
+
 ## v1.4.4 — 2026-12-23
 
 **Fable 1.4 is the stable release: big changes can be undone, and your whole Steam library is on the wall.** If you're coming from v1.3, this is everything new.
