@@ -111,6 +111,7 @@ Vars we wire (verified present):
 |---|---|---|
 | `D3DM_ENABLE_METALFX` | MetalFX upscaler (was misnamed `D3DM_USE_METALFX_UPSCALER` in Fable ≤0.23.0 — a silent no-op) | all |
 | `D3DM_MAX_FPS` | Frame cap (was misnamed `D3DM_FRAME_RATE_LIMIT` — no-op) | 4.0+ only |
+| `DXMT_CONFIG=d3d11.preferredMaxFrameRate=60;` | DXMT's frame cap (was misnamed `dxgi.maxFrameRate`, a no-op) | DXMT; measured on 0.80-fable.2 |
 
 Other confirmed vars, unwired but interesting:
 

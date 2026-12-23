@@ -14,8 +14,8 @@ struct PerformanceOptions: Codable, Hashable, Sendable {
     var metalFXUpscaling: Bool = false
 
     /// Frame-rate cap in FPS. nil = uncapped.
-    /// DXMT: routed through `DXMT_CONFIG=dxgi.maxFrameRate`.
-    /// GPTK: routed through `D3DM_FRAME_RATE_LIMIT`.
+    /// DXMT: routed through `DXMT_CONFIG=d3d11.preferredMaxFrameRate`.
+    /// GPTK: routed through `D3DM_MAX_FPS`.
     var frameRateCap: Int?
 
     /// Sensible performance defaults for a backend ON THIS HARDWARE, so heavy
