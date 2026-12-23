@@ -40,7 +40,7 @@ struct GoButton: View {
     @State private var over = false
     var body: some View {
         Button(action: action) {
-            HStack { Text(title).font(.system(size: wide ? 17 : 14, weight: .semibold)); if wide { Spacer() }; if let key { Text(key).font(.system(size: 12, weight: .medium)).opacity(0.75) } }
+            HStack { Text(title).font(.system(size: wide ? 17 : 14, weight: .semibold)).lineLimit(1).fixedSize(); if wide { Spacer() }; if let key { Text(key).font(.system(size: 12, weight: .medium)).opacity(0.75) } }
                 .padding(.horizontal, wide ? 20 : 16).frame(width: wide ? 290 : nil, height: wide ? 48 : 34)
                 .foregroundStyle(busy ? look.ink : look.goInk)
                 .background(busy ? look.ink.opacity(0.1) : over ? look.go.blend(.white, by: 0.18) : look.go, in: .rect(cornerRadius: Corner.control))
@@ -151,9 +151,9 @@ struct Part<C: View>: View {
 struct More<C: View>: View {
     @Environment(\.look) private var look
     @Environment(\.opened) private var opened
-    let title: String, note: String?; @ViewBuilder let content: C
-    @State private var open = false
-    init(_ title: String, note: String? = nil, @ViewBuilder content: () -> C) { self.title = title; self.note = note; self.content = content() }
+    let title: String, note: String?, first: Bool; @ViewBuilder let content: C
+    @State private var open: Bool
+    init(_ title: String, note: String? = nil, open: Bool = false, @ViewBuilder content: () -> C) { self.title = title; self.note = note; first = open; _open = State(initialValue: open); self.content = content() }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Button { open.toggle() } label: {
@@ -161,7 +161,7 @@ struct More<C: View>: View {
                     .frame(minHeight: 30).contentShape(.rect)
             }.buttonStyle(Quiet()).accessibilityValue(open ? "open" : "closed")
             if open { content }
-        }.onAppear { if opened { open = true } }
+        }.onAppear { if opened { open = true } }.onChange(of: first) { open = first }
     }
 }
 /// A page that scrolls, with the same margins everywhere.

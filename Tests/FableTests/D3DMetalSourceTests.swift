@@ -6,6 +6,24 @@ import Testing
 @Suite("D3DMetal source selection")
 struct D3DMetalSourceTests {
 
+    /// The engine's own framework decides, also while GPTK 4's is swapped in.
+    @Test
+    func knowsWhenTheEngineBringsGPTK4Itself() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: "fable-ships-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: root) }
+        func framework(_ folder: String, _ text: String) throws {
+            let dir = root.appending(path: "\(folder)/D3DMetal.framework/Versions/A", directoryHint: .isDirectory)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: dir.appending(path: "D3DMetal"))
+        }
+        #expect(!SikarugirManager.shipsGPTK4(engineRoot: root))
+        try framework("wswine.bundle/lib/external", "IUnknownIface")
+        #expect(SikarugirManager.shipsGPTK4(engineRoot: root))
+        try framework(".d3dmetal-stock", "older")
+        #expect(!SikarugirManager.shipsGPTK4(engineRoot: root))
+    }
+
     /// GPTK 4's framework exports `GFXTOSInterface::IUnknownIface`; Sikarugir's
     /// bundled one doesn't. That single symbol is how Fable tells a framework
     /// new enough to pair with modern Wine from one that isn't — the component

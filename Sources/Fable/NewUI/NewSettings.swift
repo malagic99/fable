@@ -45,6 +45,8 @@ struct NewSettingsView: View {
             let n = app.games.filter { !$0.owners.isEmpty }.count
             return [
                 item("General", "", "Add new Steam games by itself", "When Steam finishes an install, the game appears in your list.") { sw(\.autoAddSteamGames, "Add new Steam games by itself") },
+                item("General", "", "How much Fable shows", app.s.level.gives) { Choice(title: "How much Fable shows", options: Level.allCases.map(\.name), value: Binding { app.s.level.name } set: { v in if let l = Level.allCases.first(where: { $0.name == v }) { app.setLevel(l) } }) },
+                item("General", "", "First setup", "Checks everything is in place. Your games and settings stay as they are.") { Link_("Run it again") { app.sheet = nil; app.setup = true; open(id: "main") } },
                 item("General", "", "Everything else", "Engines, language, defaults for new bottles and storage, in classic Fable.") { Link_("Open") { open(id: "classic") } },
                 item("Library", "Steam", "Games you own", settings.settings.steamOwnedEnabled ? "\(n) games. Your key stays in your Keychain." : "Fable needs your own Steam key to see them.") { Link_("Manage…") { sheet = .steamAccount } },
                 item("Library", "Steam", "Show games that aren’t installed", "Off shows only what’s on this Mac.") { sw(\.steamOwnedEnabled, "Show games that aren’t installed") },

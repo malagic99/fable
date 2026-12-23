@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-enum Page: Codable, Hashable { case game, covers, upkeep, bottle(UUID) }
+enum Page: Codable, Hashable { case game, covers, upkeep, bottles, bottle(UUID) }
 
 enum Sheet: Identifiable, Hashable {
     case add, addFile(URL), uninstall(String), deleteBottle(UUID), forceStop(UUID), goBack(UUID), rename(UUID)
@@ -20,6 +20,10 @@ struct Saved: Codable, Equatable {
     var selected: String?
     var page = Page.game
     var filter = "All"
+    /// How much to show. Someone from before the question keeps what they had.
+    var level = Level.some
+    /// A bottle the first setup was still making when Fable last closed.
+    var unfinished: UUID?
     /// Seconds each game usually takes to open.
     var starts: [String: Int] = [:]
     /// "Did it play properly?", as answered.
@@ -34,6 +38,8 @@ struct Saved: Codable, Equatable {
         selected = try? c.decode(String.self, forKey: .selected)
         page = (try? c.decode(Page.self, forKey: .page)) ?? .game
         filter = (try? c.decode(String.self, forKey: .filter)) ?? "All"
+        level = (try? c.decode(Level.self, forKey: .level)) ?? .some
+        unfinished = try? c.decode(UUID.self, forKey: .unfinished)
         starts = (try? c.decode([String: Int].self, forKey: .starts)) ?? [:]
         answers = (try? c.decode([String: String].self, forKey: .answers)) ?? [:]
         crashed = (try? c.decode([String: String].self, forKey: .crashed)) ?? [:]
@@ -54,6 +60,11 @@ struct Saved: Codable, Equatable {
     var s: Saved { didSet { if s != oldValue { save() } } }
     var query = ""
     var sheet: Sheet?
+    /// The first setup is on screen, in place of the library.
+    var setup = false
+    /// Kept here, not in the window: closing it must not lose sight of a setup
+    /// that's still working, or a second one would start beside it.
+    @ObservationIgnored var setUp: SetUp?
     private(set) var games: [Item] = []
     private(set) var launch: Launch?
     /// Downloads Steam is working on, by Steam's number for the game.
@@ -162,7 +173,7 @@ struct Saved: Codable, Equatable {
         }
         // Every bottle has its own Steam: say which is which.
         let names = Dictionary(grouping: out.filter(\.isStore), by: \.name)
-        for i in out.indices where out[i].isStore && names[out[i].name, default: []].count > 1 { if let c = out[i].copies.first { out[i].filedAs = out[i].name; out[i].name += " in \(c.name)" } }
+        for i in out.indices where out[i].isStore && names[out[i].name, default: []].count > 1 { if let c = out[i].copies.first { out[i].home = c.name } }
         // Two lines must never share an id: the list would show one twice.
         var seen = Set<String>()
         out = out.filter { seen.insert($0.id).inserted }
@@ -195,6 +206,14 @@ struct Saved: Codable, Equatable {
         let n = Self.plain(name)
         if GameRecipeCatalog.all.contains(where: { Self.plain($0.name) == n }) { return (.likely, "Fable has a setup for it that was tested on a Mac.") }
         return (.unknown, "Fable has no test of this one yet. Installing it is the way to find out.")
+    }
+
+    func setLevel(_ l: Level) {
+        s.level = l
+        // Classic Fable has a switch for the same thing. Only turned on here:
+        // someone may have set it there, and Fable shares it with this beta.
+        if l == .expert, !kit.settings.settings.advancedMode { kit.settings.settings.advancedMode = true }
+        if l != .expert, s.page == .bottles { s.page = .upkeep }
     }
 
     var selected: Item? { s.selected.flatMap(game) ?? listed.first }
@@ -458,9 +477,16 @@ struct Saved: Codable, Equatable {
         let all = SteamOwnedGames.preferring(kit.bottles.steamBottleAccounts(), owners: Array(owners))
         return all.filter { !GameLauncher.steamWindowIsBlack(on: $0.graphicsBackend) } + all.filter { GameLauncher.steamWindowIsBlack(on: $0.graphicsBackend) }
     }
+    /// Whether Steam was put in a bottle, even if it hasn't been opened there yet.
+    func hasSteam(_ b: Bottle) -> Bool { FileManager.default.fileExists(atPath: kit.bottles.driveCDirectory(for: b).appending(path: SteamPaths.exeRelative).path) }
     func install(_ id: String, in bottle: Bottle.ID? = nil) {
         guard let g = game(id), !g.installed, let app = g.steamID else { return }
-        guard let b = bottle.flatMap(self.bottle) ?? steamBottles(for: g).first else { say("Set up a bottle with Steam first: Add a game, then New bottle."); return }
+        guard let b = bottle.flatMap(self.bottle) ?? steamBottles(for: g).first else {
+            // A Steam that was only just set up still has to fetch the rest of itself.
+            if let new = bottles.first(where: { $0.status == .ready && hasSteam($0) }) { openSteam(in: new.id); say("Steam has to finish updating first. Sign in there, then try again.") }
+            else { sheet = .newBottle; say("It needs a bottle with Steam in it. Make one here first.") }
+            return
+        }
         open(id); asked.insert(app)
         attempt { [self] in
             do { try await steam("steam://install/\(app)", in: b) } catch { asked.remove(app); throw error }

@@ -23,10 +23,9 @@ struct HomebrewFreeEngineTests {
         #expect(engine.url.lastPathComponent == "\(engine.version).tar.xz")
         #expect(ChecksumVerifier.isPinned(engine.sha256))
         #expect(ChecksumVerifier.isPinned(template.sha256))
-        // A renderer is tied to one Wine generation: the Wine 11 path's
-        // template must not be the one paired with Wine 10.
+        // Each engine names its own template. 1.0.31 runs on both (engine test
+        // passed 2026-12-23); 1.0.10 and 1.0.27 each ran on only one.
         #expect(SikarugirManager.templateComponentID != Sikarugir11Manager.templateComponentID)
-        #expect(template.version != catalog.components[Sikarugir11Manager.templateComponentID]?.version)
     }
 
     @Test

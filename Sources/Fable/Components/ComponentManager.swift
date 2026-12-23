@@ -28,6 +28,8 @@ enum ComponentError: LocalizedError {
 @MainActor
 final class ComponentManager: ObservableObject {
     @Published private(set) var states: [String: ComponentState] = [:]
+    /// Installs at work, by component and version.
+    private var installs: [String: Task<URL, Error>] = [:]
 
     let componentsDirectory: URL
     let downloadsDirectory: URL
@@ -86,16 +88,39 @@ final class ComponentManager: ObservableObject {
     }
 
     /// Ensures `component` is installed, downloading if needed.
-    /// Returns the installed version directory.
+    /// Returns the installed version directory. Several engines need the same
+    /// component (Sikarugir 11 and the installer engine share a template), so
+    /// whoever asks while it's being installed joins that install: a second
+    /// one would write over, and then delete, the first one's download.
     @discardableResult
     func install(id: String, component: VersionCatalog.Component) async throws -> URL {
+        let key = "\(id) \(component.version)"
+        while let running = installs[key] {
+            do { return try await running.value } catch is CancellationError {
+                // Whoever started it gave up. This caller hasn't.
+                try Task.checkCancellation()
+            }
+        }
+        let task = Task {
+            // Cleared before anyone waiting hears of it, so none joins a finished one.
+            defer { installs[key] = nil }
+            return try await performInstall(id: id, component: component)
+        }
+        installs[key] = task
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    private func performInstall(id: String, component: VersionCatalog.Component) async throws -> URL {
         if let existing = installedDirectory(for: id, version: component.version) {
             states[id] = .installed
             return existing
         }
 
         do {
-            let archive = downloadsDirectory.appending(path: component.url.lastPathComponent)
+            // Named for the component too: two of them can share one download
+            // (both engines' templates), and must not write to or delete each
+            // other's file when they're set up at the same time.
+            let archive = downloadsDirectory.appending(path: "\(id)-\(component.url.lastPathComponent)")
             defer { try? FileManager.default.removeItem(at: archive) }
 
             // A checksum mismatch means a corrupted download — one fresh
@@ -120,6 +145,10 @@ final class ComponentManager: ObservableObject {
             states[id] = .notInstalled
             throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
+            states[id] = .notInstalled
+            throw CancellationError()
+        } catch where Task.isCancelled {
+            // Stopped while unpacking, which looks like a broken archive.
             states[id] = .notInstalled
             throw CancellationError()
         } catch {

@@ -21,9 +21,8 @@ struct Item: Identifiable, Hashable {
 
     let id: String
     var name: String
-    /// What Fable files its pictures under, when the list calls it something else.
-    var filedAs: String?
-    var pictureName: String { filedAs ?? name }
+    /// The bottle a store is in, when another bottle has one by the same name.
+    var home: String?
     var place: Place
     var steamID: Int?
     var runs = Runs.unknown

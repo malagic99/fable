@@ -33,13 +33,16 @@ extension AppModel {
     }
 }
 
-/// The main window: the new interface, and Fable's own first setup over it
-/// for someone who hasn't been through it.
+/// The main window: the first setup until it's done, then the library.
 struct NewWindow: View {
     @EnvironmentObject private var onboarding: OnboardingState
     var body: some View {
-        WithModel { RootView().modifier(Keys()) }
-            .sheet(isPresented: Binding(get: { onboarding.isShowingWizard }, set: { if !$0 { onboarding.hasCompleted = true } })) { OnboardingView() }
+        WithModel { Shown(first: onboarding.isShowingWizard) }
+    }
+    private struct Shown: View {
+        @Environment(AppModel.self) private var app
+        let first: Bool
+        var body: some View { Group { if first || app.setup { FirstSetupWindow() } else { RootView() } }.modifier(Keys()) }
     }
 }
 struct RootView: View {
@@ -66,6 +69,7 @@ struct RootView: View {
         case .game: if !app.noMatch, let g = app.selected { GamePage(game: g).id(g.id) } else { EmptyLibrary() }
         case .covers: CoversPage()
         case .upkeep: UpkeepPage()
+        case .bottles: BottlesPage()
         case .bottle(let b): if let b = app.bottle(b) { BottlePage(bottle: b).id(b.id) } else { UpkeepPage() }
         }
     }
@@ -118,8 +122,9 @@ struct Sidebar: View {
                 .overlay { RoundedRectangle(cornerRadius: Corner.control).stroke(searching ? look.dim : look.rule) }
                 .padding(.horizontal, 12).padding(.top, 42).padding(.bottom, 8)
                 .onChange(of: app.query) { if !app.query.isEmpty, let first = app.listed.first { app.s.selected = first.id; if app.s.page != .covers { app.s.page = .game } } }
-            side("Help", here: app.s.page != .game && app.s.page != .covers) { app.s.page = .upkeep }
+            side("Help", here: app.s.level == .expert ? app.s.page == .upkeep : app.s.page != .game && app.s.page != .covers) { app.s.page = .upkeep }
             side("All games", here: app.s.page == .covers) { app.s.page = .covers }
+            if app.s.level == .expert { side("Bottles", here: app.s.page != .game && app.s.page != .covers && app.s.page != .upkeep) { app.s.page = .bottles } }
             side("Add a game", here: false) { app.sheet = .add }
             ScrollViewReader { p in
                 ScrollView {
@@ -170,19 +175,21 @@ struct GameLine: View {
     @State private var over = false
     private var here: Bool { app.s.page == .game && app.selected?.id == game.id }
     var body: some View {
-        let s = app.status(game), tall = big || s.0.hasPrefix("Installing") || s.0 == "Running" || s.1 && game.installed
+        let s = app.status(game), tall = big || game.home != nil || s.0.hasPrefix("Installing") || s.0 == "Running" || s.1 && game.installed
+        // Two bottles each have a Steam: which one matters more than when.
+        let line = game.home.map { s.1 || s.0 == "Running" || s.0 == "Starting" ? "\(s.0), \($0)" : "In \($0)" } ?? s.0
         Button { app.open(game.id) } label: {
             HStack(spacing: 10) {
                 Cover(game: game).frame(width: tall ? 31 : 17).clipShape(.rect(cornerRadius: Corner.picture))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: game.name).fontWeight(big ? .medium : .regular).lineLimit(1)
-                    if tall { Text(verbatim: s.0).font(.system(size: 13)).foregroundStyle(s.1 ? look.bad : look.dim).lineLimit(1).monospacedDigit() }
+                    if tall { Text(verbatim: line).font(.system(size: 13)).foregroundStyle(s.1 ? look.bad : look.dim).lineLimit(1).monospacedDigit() }
                 }
                 Spacer(minLength: 0)
             }.padding(.horizontal, 8).padding(.vertical, 4)
                 .background(here ? look.sel : over ? look.ink.opacity(0.06) : .clear, in: .rect(cornerRadius: Corner.control)).contentShape(.rect)
         }
-        .buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel("\(game.name), \(s.0)").accessibilityAddTraits(here ? .isSelected : [])
+        .buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel("\(game.name), \(line)").accessibilityAddTraits(here ? .isSelected : [])
         .contextMenu { GameMenu(game: game, page: false) }
     }
 }
@@ -222,7 +229,7 @@ struct Keys: ViewModifier {
     }
     /// False when the event was used here.
     @MainActor static func handle(_ e: NSEvent, _ app: AppModel) -> Bool {
-        guard let w = e.window, w.identifier?.rawValue.hasPrefix("main") == true, w.attachedSheet == nil else { return true }
+        guard !app.setup, let w = e.window, w.identifier?.rawValue.hasPrefix("main") == true, w.attachedSheet == nil else { return true }
         if e.type == .leftMouseDown {
             if e.clickCount == 2, Date().timeIntervalSince(app.coverClick) < 0.6, let g = app.selected, g.installed { app.coverClick = .distantPast; app.play(g.id); return false }
             return true
@@ -251,7 +258,7 @@ extension NSView { var firstTextField: NSTextField? { if let t = self as? NSText
 struct NewCommands: Commands {
     @Environment(\.openWindow) private var open
     var body: some Commands {
-        CommandGroup(replacing: .newItem) { Button { AppModel.current?.sheet = .add } label: { Text(verbatim: "Add a Game…") }.keyboardShortcut("n") }
+        CommandGroup(replacing: .newItem) { Button { if AppModel.current?.setup != true { AppModel.current?.sheet = .add } } label: { Text(verbatim: "Add a Game…") }.keyboardShortcut("n") }
         CommandGroup(before: .windowList) { Button { open(id: "classic") } label: { Text(verbatim: "Classic Fable") }.keyboardShortcut("0", modifiers: [.command, .shift]); Divider() }
     }
 }

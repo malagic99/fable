@@ -126,7 +126,7 @@ private struct AddSheet: View {
         else { Pick("From Steam", "Show the games you own, ready to install.") { app.sheet = .steamAccount } }
         Pick("From Epic or GOG", "Bring over games you installed with Heroic, another game app.") { app.sheet = .heroic }
         Pick("From Steam for Mac", "Games you already have there open from here too.") { app.sheet = .macSteam }
-        Pick("New bottle", "A fresh Windows, with Steam or another store in it.") { app.sheet = .newBottle }
+        if app.s.level != .new { Pick("New bottle", "A fresh Windows, with Steam or another store in it.") { app.sheet = .newBottle } }
         Pick("From a friend", "Import a bottle someone shared, in classic Fable.") { app.sheet = nil; open(id: "classic") }
         SheetEnd { }
     }
@@ -188,7 +188,7 @@ private struct Pictures: View {
         let game: Item, kind: Picture
         @State private var over = false
         @State private var busy = false
-        private var image: NSImage? { kind == .wide ? app.banners.image(game) : art.image(named: game.pictureName) }
+        private var image: NSImage? { kind == .wide ? app.banners.image(game) : art.image(named: game.name) }
         private func work(_ f: @escaping @MainActor () async -> Void) { busy = true; Task { await f(); busy = false } }
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {

@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 
     init(own: URL, cache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Fable Beta/banners")) { self.own = own; self.cache = cache }
 
-    static func key(_ g: Item) -> String { GameArtwork.cacheKey(for: g.pictureName) }
+    static func key(_ g: Item) -> String { GameArtwork.cacheKey(for: g.name) }
     private func ownFile(_ g: Item) -> URL { own.appending(path: "\(Self.key(g)).jpg") }
     private func cached(_ g: Item) -> URL { cache.appending(path: g.steamID.map { "\($0).jpg" } ?? "name-\(Self.key(g)).jpg") }
     func image(_ g: Item) -> NSImage? { images[Self.key(g)] }
@@ -84,15 +84,17 @@ struct Cover: View {
     @Environment(AppModel.self) private var app
     @EnvironmentObject private var art: ArtworkStore
     let game: Item; var name = false
+    @State private var icon: NSImage?
     var body: some View {
         Color.clear.aspectRatio(2 / 3, contentMode: .fit)
             .background(look.list.blend(look.ink, by: 0.08))
             .overlay {
-                if let i = art.image(named: game.pictureName) { Image(nsImage: i).resizable().scaledToFill() }
+                if let i = art.image(named: game.name) { Image(nsImage: i).resizable().scaledToFill() }
+                else if let icon { Image(nsImage: icon).resizable().scaledToFit().padding(.horizontal, name ? 24 : 0) }
                 else if name { Text(verbatim: game.name).font(.system(size: 14)).foregroundStyle(look.dim).multilineTextAlignment(.center).padding(10) }
             }
             .clipped().accessibilityHidden(true)
-            .task(id: game.id) { await app.loadCover(game) }
+            .task(id: game.id) { await app.loadCover(game); if game.isStore, art.image(named: game.name) == nil { icon = await app.programIcon(game) } }
     }
 }
 extension AppModel {
@@ -103,6 +105,12 @@ extension AppModel {
         case .mac(let id): if let n = kit.mac.games.first(where: { $0.id == id }) { await kit.art.fetchIfNeeded(native: n, settings: settings) }
         case .steam: if let id = g.steamID { await kit.art.fetchIfNeeded(owned: SteamOwnedGame(appID: id, name: g.name, playtimeMinutes: 0, lastPlayed: nil), settings: settings) }
         }
+    }
+    /// A store has no cover, but its program has an icon.
+    func programIcon(_ g: Item) async -> NSImage? {
+        guard let e = entry(g) else { return nil }
+        let exe = kit.bottles.driveCDirectory(for: e.bottle).appending(path: e.game.executablePath.replacingOccurrences(of: "\\", with: "/"))
+        return await Task.detached(priority: .utility) { (try? Data(contentsOf: exe, options: .alwaysMapped)).flatMap(ExeIconExtractor.icoData(from:)) }.value.flatMap(NSImage.init(data:))
     }
     var online: Bool { kit.settings.settings.onlineArtwork }
     /// Uses the player's own picture for a game.
@@ -117,7 +125,7 @@ extension AppModel {
                 let file = FileManager.default.temporaryDirectory.appending(path: "cover-\(UUID().uuidString).jpg")
                 defer { try? FileManager.default.removeItem(at: file) }
                 try data.write(to: file)
-                kit.art.setCustomArt(named: g.pictureName, from: file)
+                kit.art.setCustomArt(named: g.name, from: file)
             }
         } catch { problem(error) }
     }
@@ -127,7 +135,7 @@ extension AppModel {
         do {
             switch p {
             case .wide: try await banners.reset(g, online: true); if banners.image(g) == nil { say("Steam has no such picture for \(g.name).") }
-            case .cover: if !(await kit.art.lookUpAgain(named: g.pictureName, fetch: { await loadCover(g) })) { say("Fable found no other cover for \(g.name).") }
+            case .cover: if !(await kit.art.lookUpAgain(named: g.name, fetch: { await loadCover(g) })) { say("Fable found no other cover for \(g.name).") }
             }
         } catch { problem(error) }
     }

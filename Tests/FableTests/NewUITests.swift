@@ -97,9 +97,9 @@ import Testing
         let m = AppModel(kit: f.kit, defaults: f.defaults)
         #expect(m.games.filter { $0.steamID == 400 }.map(\.installed) == [true])
         #expect(m.games.first { $0.steamID == 1145360 }?.installed == false)
-        #expect(Set(m.games.filter(\.isStore).map(\.name)) == ["Steam in A", "Steam in B"])
-        // Their pictures are filed under the name Fable knows them by.
-        #expect(Set(m.games.filter(\.isStore).map(\.pictureName)) == ["Steam"])
+        #expect(Set(m.games.filter(\.isStore).map(\.name)) == ["Steam"])
+        // Same name, so each says which bottle it's in.
+        #expect(Set(m.games.filter(\.isStore).compactMap(\.home)) == ["A", "B"])
     }
 
     @Test func whatOnlyTheNameTellsAboutAGame() throws {
@@ -192,6 +192,235 @@ import Testing
         #expect(late.end > late.start && late.end <= 1 && early.end > early.start && early.start >= 0)
     }
 
+    // MARK: The first setup
+
+    @MainActor private final class Mac {
+        var room: Int64? = 50_000_000_000, rosetta = true, failsEngine = false, did: [String] = []
+        let bottle = UUID()
+        var holdsEngine = false
+        var work: SetUpWork {
+            SetUpWork(
+                room: { self.room }, hasRosetta: { self.rosetta }, installRosetta: { self.did.append("rosetta"); self.rosetta = true },
+                engine: {
+                    self.did.append("engine")
+                    if self.holdsEngine { try await Task.sleep(for: .seconds(60)) }
+                    if self.failsEngine { throw SetUp.Problem(text: "No internet.") }
+                },
+                test: { self.did.append("test") },
+                bottle: { steam, report in self.did.append(steam ? "steam" : "own"); report(.creatingPrefix); report(.installing("Winetricks steam")); return self.bottle })
+        }
+    }
+
+    @Test func theSetupDoesItsStepsInOrder() async {
+        let mac = Mac(), s = SetUp(work: mac.work)
+        s.start(steam: true); await s.task?.value
+        #expect(mac.did == ["engine", "test", "steam"] && s.done && s.bottle == mac.bottle && !s.locked && s.problem == nil)
+        s.start(steam: false); await s.task?.value
+        #expect(mac.did.last == "own" && !s.steps.contains(.steam) && s.done)
+    }
+    @Test func rosettaWaitsForAYes() async {
+        let mac = Mac(), s = SetUp(work: mac.work); mac.rosetta = false
+        s.start(steam: true); await s.task?.value
+        #expect(s.asksRosetta && mac.did.isEmpty && !s.done)
+        s.again(rosettaAgreed: true); await s.task?.value
+        #expect(mac.did.first == "rosetta" && s.done && !s.asksRosetta)
+    }
+    @Test func aFailedSetupSaysWhyAndCanGoAgain() async {
+        let mac = Mac(), s = SetUp(work: mac.work)
+        mac.room = 1_000_000_000
+        s.start(steam: true); await s.task?.value
+        #expect(s.problem?.contains("free") == true && mac.did.isEmpty)
+        mac.room = nil; mac.failsEngine = true
+        s.again(); await s.task?.value
+        #expect(s.problem == "No internet." && s.steps[s.at] == .engine && !s.done)
+        mac.failsEngine = false
+        s.again(); await s.task?.value
+        #expect(s.done && s.problem == nil)
+    }
+    @Test func goingBackStopsTheSetupQuietly() async {
+        let mac = Mac(), s = SetUp(work: mac.work); mac.holdsEngine = true
+        s.start(steam: true)
+        while mac.did.isEmpty { await Task.yield() }
+        s.stop(); await s.task?.value
+        #expect(!s.done && s.problem == nil && mac.did == ["engine"])
+    }
+    /// Going back after everything finished must not leave a bottle to open.
+    @Test func goingBackForgetsAFinishedSetup() async {
+        let mac = Mac(), s = SetUp(work: mac.work)
+        s.start(steam: true); await s.task?.value
+        #expect(s.done && s.running)
+        s.stop()
+        #expect(!s.done && s.bottle == nil && !s.running)
+    }
+    @Test func theSetupAsksOnlyForTheRoomItStillNeeds() async {
+        let mac = Mac(); mac.room = 1_000_000_000
+        var work = mac.work; work.needs = { _ in 0 }
+        let s = SetUp(work: work)
+        s.start(steam: true); await s.task?.value
+        #expect(s.done && s.problem == nil)
+    }
+    /// The engine download can't be stopped halfway. Leaving must not wait for
+    /// it, and coming back must join it instead of starting a second one.
+    @Test func leavingADownloadIsInstantAndComingBackJoinsIt() async throws {
+        var starts = 0, open = false
+        let shared = Shared { starts += 1; while !open { try await Task.sleep(for: .milliseconds(5)) } }
+        let first = Task { try await shared.run() }
+        while starts == 0 { await Task.yield() }
+        first.cancel()
+        await #expect(throws: CancellationError.self) { try await first.value }
+        let second = Task { try await shared.run() }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(starts == 1)
+        open = true
+        try await second.value
+        #expect(starts == 1)
+        // Done means done: asking again does the work again.
+        try await shared.run()
+        #expect(starts == 2)
+        let bad = Shared { throw SetUp.Problem(text: "No internet.") }
+        await #expect(throws: SetUp.Problem.self) { try await bad.run() }
+    }
+    /// The installer's Wine may start after the first attempt to stop it.
+    @Test func cancellingKeepsStoppingUntilTheWorkEnds() async throws {
+        var stops = 0
+        let t = Task { try await BottleProvisioner.stoppable { stops += 1 } _: { while stops < 2 { try? await Task.sleep(for: .milliseconds(5)); await Task.yield() } } }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(stops == 0)
+        t.cancel()
+        await #expect(throws: CancellationError.self) { try await t.value }
+        #expect(stops == 2)
+        try await Task.sleep(for: .seconds(1.3))
+        #expect(stops == 2)
+    }
+    /// Rosetta arrived while the player had gone back: nothing left to ask.
+    @Test func rosettaThatArrivedMeanwhileIsntAskedForAgain() async {
+        var here = false
+        let mac = Mac(); var work = mac.work
+        work.hasRosetta = { here }; work.room = { here = true; return 100_000_000_000 }
+        let s = SetUp(work: work)
+        s.start(steam: true); await s.task?.value
+        #expect(s.done && !s.asksRosetta)
+    }
+    /// A second Steam bottle isn't the answer to a Steam that's still updating.
+    @Test func aSteamThatHasntOpenedYetCountsAsSteam() throws {
+        let f = try fixture(); defer { try? FileManager.default.removeItem(at: f.folder) }
+        let a = try f.kit.bottles.createBottle(name: "A"), m = AppModel(kit: f.kit, defaults: f.defaults)
+        #expect(!m.hasSteam(a))
+        let exe = f.kit.bottles.driveCDirectory(for: a).appending(path: SteamPaths.exeRelative)
+        try FileManager.default.createDirectory(at: exe.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: exe)
+        #expect(m.hasSteam(a))
+    }
+    @Test func aWindowsFolderThatHangsIsStopped() async throws {
+        var stopped = false
+        await #expect(throws: BottleProvisioner.TookTooLong.self) {
+            try await BottleProvisioner.limited(to: .milliseconds(20)) { stopped = true } _: { while !stopped { try await Task.sleep(for: .milliseconds(5)) } }
+        }
+        #expect(stopped)
+        stopped = false
+        try await BottleProvisioner.limited(to: .seconds(30)) { stopped = true } _: {}
+        await #expect(throws: SetUp.Problem.self) { try await BottleProvisioner.limited(to: .seconds(30)) { stopped = true } _: { throw SetUp.Problem(text: "No.") } }
+        #expect(!stopped)
+    }
+    @Test func aNewcomerStillSeesTechnicalSettingsThatAreInUse() throws {
+        let f = try fixture(); defer { try? FileManager.default.removeItem(at: f.folder) }
+        let a = try f.kit.bottles.createBottle(name: "A")
+        try f.kit.bottles.addGame(Game(name: "Portal", executablePath: "Games/portal.exe"), to: a.id)
+        let m = AppModel(kit: f.kit, defaults: f.defaults)
+        func used() throws -> Bool { let g = m.games[0]; return GamePage.usesTechnical(g, try #require(m.entry(g))) }
+        #expect(try !used())
+        // Fable's own choice for a new bottle isn't the player's.
+        f.kit.bottles.applyRecommendedPerformanceIfDefault(for: a.id); m.rebuild()
+        #expect(try !used())
+        m.edit(m.games[0]) { $0.environment = ["DXVK_HUD": "1"] }
+        #expect(try used())
+        m.edit(m.games[0]) { $0.environment = [:] }
+        m.setTriggers(.racing, for: a.id)
+        #expect(try used())
+    }
+    @Test func theAnswerIsKeptAndOnlyAnExpertTurnsOnTheAdvancedSwitch() throws {
+        let f = try fixture(); defer { try? FileManager.default.removeItem(at: f.folder) }
+        let m = AppModel(kit: f.kit, defaults: f.defaults)
+        #expect(m.s.level == .some)
+        m.setLevel(.new)
+        #expect(AppModel(kit: f.kit, defaults: f.defaults).s.level == .new && !f.kit.settings.settings.advancedMode)
+        m.setLevel(.expert); m.s.page = .bottles
+        #expect(f.kit.settings.settings.advancedMode)
+        m.setLevel(.new)
+        #expect(m.s.page == .upkeep)
+    }
+    @Test func theFirstWindowHasRealAnswers() throws {
+        let f = try fixture(antiCheat: try #require(AntiCheatDatabase.bundledSnapshot.flatMap(AntiCheatDatabase.load(from:))))
+        defer { try? FileManager.default.removeItem(at: f.folder) }
+        let m = AppModel(kit: f.kit, defaults: f.defaults), known = FirstSetup.known
+        #expect(Set(known.map(\.id)).count == known.count)
+        #expect(m.answer(forGameNamed: "Apex Legends").0 == .no && m.answer(forGameNamed: "Balatro").0 == .likely && m.answer(forGameNamed: "S.T.A.L.K.E.R. 2").0 == .likely)
+    }
+    /// The whole first setup for real: downloads, Windows and Steam. Only with
+    /// $FABLE_REAL_SETUP, and only in a home folder that isn't the user's.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FABLE_REAL_SETUP"] != nil))
+    func aNewMacGetsSetUpForReal() async throws {
+        try SpareHome.require()
+        let f = try fixture(AppPaths.applicationSupport), k = f.kit, c = f.extras.1, cat = f.extras.0.versionCatalog
+        let m = AppModel(kit: k, defaults: f.defaults), sik11 = Sikarugir11Manager(componentManager: c, catalog: cat), tricks = WinetricksManager(componentManager: c, catalog: cat)
+        let s = SetUp(work: SetUpWork(
+            app: m, sikarugir: SikarugirManager(componentManager: c, catalog: cat), dxmt: DXMTManager(componentManager: c, catalog: cat, sikarugir11: sik11, wineManager: k.wine),
+            gptk: GPTKManager(componentManager: c, catalog: cat), winetricks: tricks))
+        let began = Date()
+        // First, back out in the middle of an install: everything it started
+        // ends, and its folder stays gone.
+        s.start(steam: true)
+        while tricks.installing.values.allSatisfy(\.isEmpty), s.problem == nil, !s.done { try await Task.sleep(for: .seconds(0.1)) }
+        try await Task.sleep(for: .seconds(3))
+        let half = try #require(k.bottles.bottles.first), folder = k.bottles.directory(for: half)
+        s.stop(); let left = Date(); await s.task?.value
+        print("SETUP backed out in \(Date().timeIntervalSince(left)) s")
+        try await Task.sleep(for: .seconds(5))
+        let running = try await ProcessRunner.run(URL(filePath: "/bin/ps"), arguments: ["-axEo", "pid=,command="]).standardOutput.split(separator: "\n").filter { $0.contains(half.id.uuidString) && !$0.contains("/bin/ps") }
+        #expect(running.isEmpty && k.bottles.bottles.isEmpty && !FileManager.default.fileExists(atPath: folder.path))
+        s.start(steam: true)
+        var last = "", seen = false
+        while !s.done, s.problem == nil, !s.asksRosetta {
+            let now = s.steps[min(s.at, s.steps.count - 1)].rawValue
+            if now != last { print("SETUP \(Int(Date().timeIntervalSince(began))) s: \(now)"); last = now }
+            for id in [SikarugirManager.componentID, SikarugirManager.templateComponentID, WineManager.componentID] { if case .downloading(let p) = c.state(of: id), (p.fraction ?? 0) > 0 { seen = true } }
+            try await Task.sleep(for: .seconds(0.2))
+        }
+        print("SETUP \(Int(Date().timeIntervalSince(began))) s: done \(s.done), problem \(s.problem ?? "none"), progress seen \(seen)")
+        let b = try #require(s.bottle.flatMap(k.bottles.bottle(with:)))
+        try? await k.wine.forceKillPrefix(k.bottles.prefixDirectory(for: b))
+        #expect(b.status == .ready && b.games.map(\.name) == ["Steam"] && b.graphicsBackend == .sikarugir && m.s.unfinished == nil)
+        // A second run finds it all there.
+        s.start(steam: true); await s.task?.value
+        #expect(s.bottle == b.id && k.bottles.bottles.count == 1)
+    }
+    /// The setup makes nothing where there is something to use, and clears only
+    /// what an earlier setup left half made.
+    @Test func theSetupUsesTheBottleThatsThere() async throws {
+        let f = try fixture(); defer { try? FileManager.default.removeItem(at: f.folder) }
+        let k = f.kit, a = try k.bottles.createBottle(name: "A"), half = try k.bottles.createBottle(name: "Half"), other = try k.bottles.createBottle(name: "Other")
+        try k.bottles.setStatus(.ready, for: a.id)
+        let m = AppModel(kit: k, defaults: f.defaults), c = f.extras.1, cat = f.extras.0.versionCatalog
+        m.s.unfinished = half.id
+        let sik11 = Sikarugir11Manager(componentManager: c, catalog: cat)
+        let work = SetUpWork(
+            app: m, sikarugir: SikarugirManager(componentManager: c, catalog: cat), dxmt: DXMTManager(componentManager: c, catalog: cat, sikarugir11: sik11, wineManager: k.wine),
+            gptk: GPTKManager(componentManager: c, catalog: cat), winetricks: WinetricksManager(componentManager: c, catalog: cat))
+        #expect(try await work.bottle(false) { _ in } == a.id)
+        #expect(k.bottles.bottle(with: half.id) != nil)
+        // Unfinished ones are thrown away one at a time, by name.
+        let maker = BottleProvisioner(bottleManager: k.bottles, wineManager: k.wine, dxmtManager: DXMTManager(componentManager: c, catalog: cat), gptkManager: GPTKManager(componentManager: c, catalog: cat), winetricksManager: WinetricksManager(componentManager: c, catalog: cat), settings: k.settings.settings)
+        let extra = try k.bottles.createBottle(name: "Extra")
+        await maker.discard(extra.id)
+        #expect(k.bottles.bottle(with: extra.id) == nil)
+        #expect(k.bottles.bottles.count == 3 && k.bottles.bottle(with: other.id) != nil)
+        // Steam that was installed but never opened counts: its installer brings only Steam.exe.
+        let exe = k.bottles.driveCDirectory(for: a).appending(path: SteamPaths.exeRelative)
+        try FileManager.default.createDirectory(at: exe.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: exe)
+        #expect(try await work.bottle(true) { _ in } == a.id)
+    }
+
     /// A picture file of one color, w by h.
     private func picture(_ w: Int, _ h: Int, in folder: URL) throws -> URL {
         let r = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
@@ -243,7 +472,7 @@ import Testing
     func drawEveryScreen() async throws {
         let env = ProcessInfo.processInfo.environment, out = URL(filePath: env["FABLE_DRAW"]!)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let f = try fixture(env["FABLE_DRAW_DATA"].map { URL(filePath: $0) }), m = AppModel(kit: f.kit, defaults: f.defaults), k = f.kit
+        let f = try fixture(env["FABLE_DRAW_DATA"].map { URL(filePath: $0) }, antiCheat: .loadFromDefaultLocations()), m = AppModel(kit: f.kit, defaults: f.defaults), k = f.kit
         func draw(_ name: String, _ w: CGFloat = 1240, _ h: CGFloat = 820, _ v: some View, dialog: Sheet? = nil) async {
             let win = NSWindow(contentRect: .init(x: -9000, y: -9000, width: w, height: h), styleMask: .borderless, backing: .buffered, defer: false)
             win.isReleasedWhenClosed = false
@@ -282,6 +511,22 @@ import Testing
             await draw("9-triggers-dialog", 1240, 820, RootView(), dialog: .triggers(g.id))
             m.sheet = nil
         }
+        // The three amounts, and every step of the first setup.
+        for l in Level.allCases {
+            m.s.level = l
+            m.s.page = .upkeep; await draw("a-help-\(l.rawValue)", 1240, 820, RootView())
+            if let g = playable { m.open(g.id); await draw("a-game-\(l.rawValue)", 1240, 1250, RootView().environment(\.opened, true)) }
+        }
+        m.s.page = .bottles; await draw("a-bottles", 1240, 820, RootView())
+        if let g = m.listed.first(where: \.isStore) { m.open(g.id); await draw("a-store", 1240, 820, RootView()) }
+        let mac = Mac(), setUp = SetUp(work: mac.work)
+        func first(_ n: String, _ p: FirstSetup.Page, _ q: String = "", w: CGFloat = 1240, h: CGFloat = 820) async { await draw("b-\(n)", w, h, FirstSetup(setUp: setUp, finish: {}, page: p, query: q).environmentObject(f.extras.1)) }
+        await first("welcome", .welcome); await first("welcome-typed", .welcome, "apex"); await first("welcome-small", .welcome, "cyber", w: 900, h: 600)
+        await first("level", .level); await first("level-small", .level, w: 900, h: 600)
+        mac.holdsEngine = true; setUp.start(steam: true); await first("working", .ready); setUp.stop(); mac.holdsEngine = false
+        mac.failsEngine = true; setUp.again(); await first("failed", .ready); mac.failsEngine = false
+        mac.rosetta = false; setUp.again(); await first("rosetta", .ready, w: 900, h: 600); mac.rosetta = true
+        setUp.again(); await first("ready", .ready); await first("ready-small", .ready, w: 900, h: 600)
         for (n, s) in [("add", Sheet.add), ("why", .why(playable?.id ?? "")), ("pictures", .pictures(playable?.id ?? "")), ("remove", .uninstall(playable?.id ?? "")), ("options", .options(playable?.id ?? ""))] { await draw("7-\(n)", 540, 620, SheetView(sheet: s)) }
     }
 }

@@ -185,6 +185,8 @@ final class ArtworkStore: ObservableObject {
         await fetch()
         if images[key] != nil { return true }
         images[key] = old
+        // The first cover ever chosen may still be on its way to disk, folder and all.
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data?.write(to: file, options: .atomic)
         return false
     }

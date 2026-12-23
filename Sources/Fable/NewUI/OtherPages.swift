@@ -39,7 +39,7 @@ struct Tile: View {
                 Cover(game: game, name: true).clipShape(.rect(cornerRadius: Corner.picture)).brightness(over ? 0.05 : 0).padding(.bottom, 7)
                 // The cover already says the name; without art, its place does.
                 Text(verbatim: status).font(.system(size: 13.5)).foregroundStyle(s.1 ? look.bad : look.ink).lineLimit(1)
-                if owner, let o = app.owner(game) { Text(verbatim: o).font(.system(size: 12.5)).foregroundStyle(look.dim).lineLimit(1) }
+                if let o = game.home ?? (owner ? app.owner(game) : nil) { Text(verbatim: o).font(.system(size: 12.5)).foregroundStyle(look.dim).lineLimit(1) }
             }.contentShape(.rect)
         }
         .buttonStyle(.plain).help(Text(verbatim: game.name)).accessibilityLabel("\(game.name), \(status)")
@@ -73,11 +73,30 @@ struct UpkeepPage: View {
                 else { ForEach(app.bottles.filter { b in b.games.contains { app.isOpen($0, in: b) } }) { b in Row("Something in \(b.name) won’t close") { Link_("Force it to stop…") { app.sheet = .forceStop(b.id) } } } }
                 Row("Tell us about it") { Link_("Write to us…") { app.sheet = .feedback } }
             }
-            More("Behind the scenes", note: "You can leave this alone") {
+            if app.s.level == .new { Link_("Show me more settings") { app.setLevel(.some); app.say("Each game’s page now has technical settings, and Help has your bottles. Settings changes it back.") }.padding(.top, 28) }
+            if app.s.level == .some { More("Behind the scenes", note: "You can leave this alone") {
                 Text(verbatim: "Games run in a bottle: a small Windows of its own. Most people need only one.").foregroundStyle(look.dim).fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
                 ForEach(app.bottles) { b in Row(b.name, note: b.graphicsBackend.shortName) { Link_("Open") { app.s.page = .bottle(b.id) } } }
                 HStack(spacing: 22) { Link_("New bottle…") { app.sheet = .newBottle }; Link_("Open classic Fable") { open(id: "classic") } }.padding(.top, 6)
-            }.padding(.top, 28)
+            }.padding(.top, 28) }
+        }.task { for b in app.bottles where disk.size(for: b.id) == nil { disk.scan(b, manager: app.kit.bottles) } }
+    }
+}
+/// Every bottle, for someone who wants them close by.
+struct BottlesPage: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.look) private var look
+    @Environment(\.openWindow) private var open
+    @EnvironmentObject private var disk: BottleDiskUsageStore
+    var body: some View {
+        PageBody {
+            Title(text: "Bottles")
+            Text(verbatim: app.bottles.isEmpty ? "None yet. A bottle is a small Windows of its own, and games live in one." : "Each is a small Windows of its own.").foregroundStyle(look.dim).padding(.top, 8)
+            HStack(spacing: 22) { Link_("New bottle…") { app.sheet = .newBottle }; Link_("Open classic Fable") { open(id: "classic") } }.padding(.top, 14).padding(.bottom, 20)
+            ForEach(app.bottles) { b in
+                let n = app.games.filter { g in !g.isStore && g.copies.contains { $0.bottle == b.id } }.count
+                Row(b.name, note: ["\(n) game\(n == 1 ? "" : "s")", b.graphicsBackend.shortName, disk.size(for: b.id)?.formatted(.byteCount(style: .file))].compactMap { $0 }.joined(separator: ", ")) { Link_("Open") { app.s.page = .bottle(b.id) } }
+            }
         }.task { for b in app.bottles where disk.size(for: b.id) == nil { disk.scan(b, manager: app.kit.bottles) } }
     }
 }
@@ -90,7 +109,7 @@ struct BottlePage: View {
     var body: some View {
         let games = app.listed.filter { g in g.copies.contains { $0.bottle == bottle.id } }, point = app.kit.bottles.restorePoint(for: bottle.id), n = games.filter { !$0.isStore }.count
         PageBody {
-            Link_("Help") { app.s.page = .upkeep }.padding(.bottom, 10)
+            if app.s.level == .expert { Link_("Bottles") { app.s.page = .bottles }.padding(.bottom, 10) } else { Link_("Help") { app.s.page = .upkeep }.padding(.bottom, 10) }
             Title(text: bottle.name)
             Text(verbatim: "A bottle is a small Windows of its own. This one draws with \(bottle.graphicsBackend.shortName) and has \(n) game\(n == 1 ? "" : "s").").foregroundStyle(look.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             HStack(spacing: 22) {

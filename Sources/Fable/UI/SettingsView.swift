@@ -366,6 +366,10 @@ private struct AdvancedSettingsTab: View {
     /// Only offer the pairing when a GPTK 4 framework is actually on the Mac —
     /// GPTK 3's is too old, and the toggle would just throw.
     private var gptk4Available: Bool { sikarugirManager.gptk4Framework() != nil }
+    /// Newer engines bring GPTK 4's D3DMetal themselves: nothing to switch on.
+    private var nothingToSwap: Bool {
+        sikarugirManager.shipsGPTK4 && !settingsManager.settings.sikarugirUsesGPTK4D3DMetal
+    }
 
     private func applyD3DMetalSource(_ useGPTK4: Bool) {
         let source: SikarugirManager.D3DMetalSource = useGPTK4 ? .gptk4 : .sikarugir
@@ -397,11 +401,13 @@ private struct AdvancedSettingsTab: View {
                             settingsManager.settings.sikarugirUsesGPTK4D3DMetal = newValue
                             applyD3DMetalSource(newValue)
                         }))
-                .disabled(!gptk4Available || isSwappingD3DMetal)
+                .disabled(!gptk4Available || nothingToSwap || isSwappingD3DMetal)
             } header: {
                 Text("Experimental")
             } footer: {
-                Text(gptk4Available
+                Text(sikarugirManager.shipsGPTK4
+                     ? L10n.string("settings.gptk4.already_included")
+                     : gptk4Available
                      ? "Apple's Game Porting Toolkit 4 ships a much newer D3DMetal than Sikarugir does, but ties it to a Wine too old for modern games. This pairs GPTK 4's renderer with Sikarugir's modern Wine — a combination neither project ships, and one that isn't tested the way the stock pairing is. If a game starts misbehaving, turn this off: Sikarugir's own renderer is kept and restored."
                      : "Needs Game Porting Toolkit 4 installed. GPTK 3's renderer is too old to pair with Sikarugir's Wine, so this stays off.")
                     .font(.caption)

@@ -806,6 +806,9 @@
 "toast.performance.rock_solid" = "Rock Solid aplicado: limite de 60 fps.";
 "toast.performance.rock_solid_metalfx" = "Rock Solid aplicado: limite de 60 fps + MetalFX.";
 "toast.winetricks.installed" = "Winetricks: %@ instalado";
+"components.d3dmetal.stranded_overlay_included" = "Este renderizador é mais novo do que o Wine do GPTK consegue usar, então jogos modernos não ganham nada aqui. O Sikarugir já inclui o D3DMetal do GPTK 4: use o Sikarugir para eles.";
+"settings.gptk4.already_included" = "O Sikarugir já inclui o D3DMetal do GPTK 4, por isso não há nada para trocar.";
+"bottle.prefix_took_too_long" = "A configuração do Windows demorou demasiado e o Fable interrompeu-a. Tentar novamente costuma resolver.";
 "toast.bottle.optional_setup_failed" = "A garrafa está pronta, mas parte da configuração opcional não terminou (provavelmente um servidor de transferência falhou): %@. Tente de novo com o botão Winetricks da garrafa.";
 "toast.dependency.installed" = "%@ instalado";
 "toast.dependency.failed" = "%1$@: %2$@";

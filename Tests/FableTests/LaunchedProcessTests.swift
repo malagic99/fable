@@ -64,4 +64,33 @@ import Testing
         let code = await process.waitForExit()
         #expect(code == 0)
     }
+
+    /// Ending only the script left its download running, and the script's
+    /// children went on to the next line.
+    @Test
+    func endingAScriptEndsWhatItStarted() async throws {
+        let mark = FileManager.default.temporaryDirectory.appending(path: "tree-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: mark) }
+        let script = try ProcessRunner.start(
+            URL(filePath: "/bin/sh"),
+            arguments: ["-c", "(sleep 31; echo late > '\(mark.path)') & sh -c 'sleep 32; true'; echo late > '\(mark.path)'"])
+        var children: Set<Int32> = []
+        while children.count < 4 {
+            try await Task.sleep(for: .milliseconds(50))
+            children = ProcessMetricsSampler.descendants(of: script.processIdentifier, in: try await ProcessMetricsSampler.psSnapshot())
+        }
+        await script.terminateTree()
+        _ = await script.waitForExit()
+        for _ in 0..<40 where children.contains(where: { kill($0, 0) == 0 }) { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(children.allSatisfy { kill($0, 0) != 0 })
+        #expect(!FileManager.default.fileExists(atPath: mark.path))
+    }
+
+    @Test
+    func descendantsAreFoundAtEveryDepth() {
+        let row = { ProcessMetricsSampler.Snapshot(pid: $0, ppid: $1, rssKB: 0, cpuPercent: 0) }
+        let all = [row(2, 1), row(3, 2), row(4, 3), row(5, 1), row(6, 5)]
+        #expect(ProcessMetricsSampler.descendants(of: 2, in: all) == [3, 4])
+        #expect(ProcessMetricsSampler.descendants(of: 9, in: all).isEmpty)
+    }
 }

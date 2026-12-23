@@ -5,6 +5,9 @@ struct GamePage: View {
     @Environment(\.look) private var look
     let game: Item
     @State private var diet: MemoryDietLocator.Status?
+    /// Stays true while the page is open, or turning the last of these
+    /// settings off would take its own switch away.
+    @State private var technical = false
     private var launch: Launch? { app.launch?.game == game.id ? app.launch : nil }
     private var install: SteamInstall? { game.installed ? nil : game.steamID.flatMap { app.installs[$0] } }
     private var asked: Bool { !game.installed && game.steamID.map(app.asked.contains) == true }
@@ -32,6 +35,7 @@ struct GamePage: View {
         }
         .task(id: game.steamID) { await app.banners.load(game, online: app.online) }
         .task(id: game.place) { readDiet() }
+        .onChange(of: app.entry(game).map { Self.usesTechnical(game, $0) } ?? false, initial: true) { _, used in if used { technical = true } }
     }
     private func readDiet() {
         guard let e = app.entry(game) else { return }
@@ -46,10 +50,11 @@ struct GamePage: View {
             .contentShape(.rect).contextMenu { Button { app.sheet = .pictures(game.id) } label: { Text(verbatim: "Change its pictures…") } }.accessibilityHidden(true)
     }
     private var facts: String {
+        if game.isStore { return "Opens in its own window." + (game.home.map { " This is the one in \($0)." } ?? "") }
         if let d = game.lastPlayed { return "Last played \(dayName(d))." + (game.seconds >= 60 ? " \(playTime(minutes: Int(game.seconds / 60)).capitalizedFirst) in all." : "") }
         if game.isMac { return "A Mac game. It opens by itself, without Windows." }
         if game.steamMinutes > 0 { return "You’ve played it for \(playTime(minutes: game.steamMinutes)) on Steam." }
-        return game.isStore ? "Opens in its own window." : game.installed ? "Installed, not played here yet." : "You own it and haven’t played it."
+        return game.installed ? "Installed, not played here yet." : "You own it and haven’t played it."
     }
     @ViewBuilder private var actions: some View {
         HStack(spacing: 22) {
@@ -79,14 +84,15 @@ struct GamePage: View {
         if let e = app.entry(game) {
             let perf = e.bottle.performance, many = e.bottle.games.filter { ($0.executablePath as NSString).lastPathComponent.lowercased() != "steam.exe" }.count > 1
             let shared = many ? "For every game in \(e.bottle.name)" : nil
-            let n = [e.game.controllerMode != .automatic, diet?.appliedPoolMB != nil, e.game.graphicsBackend != nil, e.game.triggerProfile != nil, !e.game.arguments.isEmpty].filter { $0 }.count
-            More("Change how it plays", note: n == 0 ? nil : "\(n) set for this game") {
+            let n = [e.game.controllerMode != .automatic, diet?.appliedPoolMB != nil, e.game.graphicsBackend != nil, e.game.triggerProfile != nil, !game.isStore && !e.game.arguments.isEmpty].filter { $0 }.count
+            More("Change how it plays", note: n == 0 ? nil : "\(n) set \(game.isStore ? "here" : "for this game")", open: app.s.level == .expert) {
                 Row("Frame rate", note: shared) { FrameRate(bottle: e.bottle) }
                 Row("Controller") { Choice(title: "Controller", options: Pads.names, value: Binding { Pads.name(e.game.controllerMode) } set: { v in app.edit(game) { $0.controllerMode = Pads.mode(v) } }) }
                 if let diet, diet.iniURL != nil {
                     Row("Use less memory", note: "If it stops by itself or stutters") { Switch(title: "Use less memory", on: Binding { diet.appliedPoolMB != nil } set: { setDiet($0, e) }) }
                 }
-                More("Technical settings") {
+                // Hidden from a newcomer, unless one of them is already in use.
+                if app.s.level != .new || technical || Self.usesTechnical(game, e) { More("Technical settings", open: app.s.level == .expert) {
                     if game.copies.count > 1 { Row("Runs in") { Choice(title: "Runs in", options: game.copies.map(\.name), value: Binding { e.bottle.name } set: { v in if let c = game.copies.first(where: { $0.name == v }) { app.move(game, to: c.bottle) } }) } }
                     else { Row("Runs in") { Link_(e.bottle.name) { app.s.page = .bottle(e.bottle.id) } } }
                     Row("Graphics") { Choice(title: "Graphics", options: Graphics.names(for: e), value: Binding { Graphics.name(e.game.graphicsBackend, in: e.bottle) } set: { app.setGraphics(game, Graphics.backend($0, in: e.bottle)) }) }
@@ -95,9 +101,16 @@ struct GamePage: View {
                     }
                     Row("Adaptive triggers") { Link_(e.game.effectiveTriggerProfile(bottleDefault: e.bottle.triggerProfile).isActive ? "Change…" : "Set up…") { app.sheet = .triggers(game.id) } }
                     Row("Launch options") { Link_(e.game.arguments.isEmpty ? "Add…" : "Change…") { app.sheet = .options(game.id) } }
-                }
+                } }
             }.padding(.top, 14)
         }
+    }
+    /// Whether anything among the technical settings was changed from what
+    /// Fable would choose itself.
+    static func usesTechnical(_ g: Item, _ e: (bottle: Bottle, game: Game)) -> Bool {
+        g.copies.count > 1 || e.game.graphicsBackend != nil || e.game.effectiveTriggerProfile(bottleDefault: e.bottle.triggerProfile).isActive
+            || !g.isStore && !(e.game.arguments.isEmpty && e.game.environment.isEmpty)
+            || e.bottle.graphicsBackend.usesD3DMetal && ![false, PerformanceOptions.recommended(for: e.bottle.graphicsBackend).metalFXUpscaling].contains(e.bottle.performance.metalFXUpscaling)
     }
     private func setDiet(_ on: Bool, _ e: (bottle: Bottle, game: Game)) {
         do {
@@ -106,7 +119,7 @@ struct GamePage: View {
         readDiet()
     }
     private var contents: some View {
-        Part("This game") {
+        Part(game.isStore ? "This program" : "This game") {
             if !game.isMac {
                 if game.crash == nil { Row("Something wrong?") { Link_("Check it") { app.sheet = .why(game.id) } } }
                 if !game.isStore, !game.why.isEmpty { Row("What Fable knows") { Text(verbatim: game.why).multilineTextAlignment(.trailing).frame(maxWidth: 380, alignment: .trailing).fixedSize(horizontal: false, vertical: true) } }
