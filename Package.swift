@@ -26,6 +26,9 @@ let package = Package(
                 .process("Resources/pt.lproj"),
             ]
         ),
+        // The new interface on a pretend engine, for testing it with people.
+        // Runs no Wine, installs nothing, and shares no data with Fable.
+        .executableTarget(name: "FableReview", path: "Sources/FableReview"),
         .testTarget(
             name: "FableTests",
             dependencies: [

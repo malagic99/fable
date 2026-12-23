@@ -1,0 +1,22 @@
+FABLE REVIEW (beta)
+
+This is a review copy of Fable's new look. Nothing in it is real: it doesn't
+download, install or play any game, and it never asks for a password.
+
+Opening it (needs an Apple silicon Mac with macOS 14 or newer)
+1. Double-click Fable Review. macOS says it can't check the app. Choose Done.
+2. Open System Settings, then Privacy & Security.
+3. Scroll down to "Fable Review was blocked" and choose Open Anyway.
+You do this once.
+
+What it uses
+- The internet, only to fetch game covers from Steam's public picture server.
+  Turn that off in Settings, Library.
+- A small file for your place in the app, in
+  Library/Application Support/Fable Review. Covers are kept in
+  Library/Caches/Fable Review. Delete both to remove every trace.
+- It never touches the real Fable or its games.
+
+Try this
+Set it up as if it were your own Mac, find a game you'd like to play, and get
+it running. Then say what felt unclear, slow or annoying.
