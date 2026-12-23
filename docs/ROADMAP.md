@@ -1,7 +1,7 @@
 # Fable — Roadmap
 
-> **Status: living document, last updated 2026-12-22 (v1.4.3, a
-> pre-release; v1.3.14 is still Latest).** The plan for January–June 2027
+> **Status: living document, last updated 2026-12-23 (v1.4.4,
+> the stable v1.4).** The plan for January–June 2027
 > is [ROADMAP-2027.md](ROADMAP-2027.md); rules for coding agents are in
 > [`CLAUDE.md`](../CLAUDE.md).
 > A themed plan, not a burndown. Real-game debugging *will* interrupt it —
@@ -30,7 +30,7 @@ than that. The road there is the Runtime Integrity & Compatibility Lab
 (FRICL), the evidence layer underneath Fable. The month-by-month plan is in
 [ROADMAP-2027.md](ROADMAP-2027.md).
 
-## Where we are (v1.4 pre-releases, 800+ tests, CI required on main)
+## Where we are (v1.4.4, 900+ tests, CI required on main)
 
 - **Seven backends.** Flagship Sikarugir (Wine 10 + matched D3DMetal): Steam's
   client renders, AAA D3D12 plays. Sikarugir 11 (Wine 11) for newer Denuvo
@@ -78,7 +78,7 @@ One slice per release. Each one must leave working bottles alone.
 |---|---|---|
 | **v1.2** | Runtime identity and pinning; no-Terminal setup; evidence-based labels; provenance | **Shipped 2026-11-12** |
 | **v1.3** | Integrity manifests; the first canaries (D3D12 through D3DMetal first) | **Shipped 2026-11-12 → 11-30** (v1.3.0–v1.3.14) |
-| **v1.4** | Say how sure; undo for engine and backend changes | **Pre-releases 2026-12-01 →** (v1.4.0–v1.4.3); the 32-bit installer check is built, for the next release |
+| **v1.4** | Say how sure; undo for engine and backend changes | **Shipped 2026-12-23** (v1.4.4, after pre-releases v1.4.0–v1.4.3) |
 | **v1.5** (Jan 2027) | Reliability and completion; the Rosetta / macOS 28 check | Planned — the two known data-safety bugs fixed in #173 |
 | **v1.5.x–v1.6** (Feb–Mar) | One evidence slice end to end, then the FRICL foundation | Planned |
 | **v1.6.x** (Apr) | External validation (the friend test, then 10–20 testers) | Planned |
@@ -161,7 +161,7 @@ Wine 7.7 and a newer renderer, found without being told.
 
 One minor release, built on branches, tried as a pre-release before it
 reaches the updater. Shipped as the v1.4.0 (2026-12-01) and v1.4.1
-pre-releases; v1.3.14 stays the Latest release until v1.4 is promoted.
+pre-releases, then v1.4.2 and v1.4.3; stable since v1.4.4 (2026-12-23).
 
 1. **The "validated runtime" level.** A passed engine test on the engine a
    bottle is pinned to becomes the level between "untested" and "played":
@@ -195,7 +195,7 @@ pre-releases; v1.3.14 stays the Latest release until v1.4 is promoted.
   (#176); Open Steam Window runs a Wine 11 bottle's Steam on Wine 10, and
   Steam starts before its games (#177). `-cef-disable-gpu` did not fix the
   black Steam window: the engine draws ordinary windows black.
-- Built after v1.4.3: the installer engine's 32-bit check (4). Before the
+- In v1.4.4: the installer engine's 32-bit check (4). Before the
   first 32-bit installer, Fable runs a 32-bit program on that engine and has
   it handle errors, also inside a window. A pass is kept for those engine
   files; a failure warns, never blocks, and is tried again next time. Its

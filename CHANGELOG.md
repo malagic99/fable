@@ -1,5 +1,42 @@
 # Changelog
 
+## v1.4.4 — 2026-12-23
+
+**Fable 1.4 is the stable release: big changes can be undone, and your whole Steam library is on the wall.** If you're coming from v1.3, this is everything new.
+
+- **Undo.** Before a bottle moves to a newer engine or gets DXVK, Fable saves
+  it as it was. Undo in the Engine section puts it back. On a 166 GB bottle
+  the copy took about four seconds and 9 MB.
+- **Your whole Steam library on the wall.** Games you own but haven't
+  installed show up dimmed, from every signed-in account, with one tile per
+  game. It's opt-in and uses your own Steam Web API key, kept in the macOS
+  Keychain.
+- **Fable says how sure it is.** "Engine checked" marks games whose engine
+  passed Fable's test on this Mac. The engine menus show each engine's test
+  result, and a game's Tune sheet recommends one with its reason.
+- **PlayStation controllers, per game.** Fable picks native or Xbox mode by
+  reading the game, and you can choose yourself in the Tune sheet.
+- **Your files are safer.** Installing a game never replaces another one's
+  folder, good backups are no longer refused, and only one Fable runs at a
+  time.
+- **Steam starts before its games,** and Fable says when Steam needs you to
+  sign in.
+
+New since v1.4.3:
+
+- **Undo covers the compatibility banner too.** Its Use button could move a
+  bottle to a newer Wine, or start a DXVK install, without a restore point.
+- **The installer engine is checked first.** Before the first 32-bit Windows
+  installer, Fable spends about 20 seconds testing that its installer engine
+  works on this Mac. A problem shows a warning and never blocks the install.
+- **An .msi that wants a restart counts as installed.** It was shown as
+  failed. The reasons for other .msi failures show up again too.
+- **The frame rate limit works on DXMT.** It was ignored there. DXMT games in
+  a bottle with a limit now follow it.
+
+Good to know: Steam's own window is still black on Sikarugir 11 and DXMT. Use
+**Open Steam Window** on the bottle's page. DXMT needs macOS 15.
+
 ## v1.4.3 — 2026-12-22
 
 **Your files stay safe, and Steam works on Wine 11.** Pre-release.
