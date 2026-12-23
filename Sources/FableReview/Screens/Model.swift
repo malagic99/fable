@@ -21,6 +21,11 @@ struct Game: Identifiable, Codable, Hashable {
     var lastPlayed: Date?
     var usualStart: Int?
     var crashed = false
+    /// What the log said about the crash, or nil when Fable recognised nothing.
+    var clue: String?
+    /// The player's own answer after playing. Only they can know.
+    var played: String?
+    static let answers = ["Properly", "Not quite"]
 
     var bottle = "Steam Ready"
     var cap = "60 fps, steady"
@@ -70,13 +75,18 @@ struct Install {
     var problem: String?
 }
 
+/// What Fable found out about a game that misbehaves. `fix` is a graphics
+/// setting to try, and is nil when Fable doesn't know: it never guesses.
+struct Diagnosis {
+    var checks: [Check], answer: String, fix: String?
+}
 struct Check: Identifiable {
     let id = UUID()
     var title: String, detail: String, ok = true
 }
 
 enum InstallEvent { case progress(Install), done, failed(String) }
-enum LaunchEvent { case began(LaunchStep), needsSignIn, finished(LaunchStep), open, crashed }
+enum LaunchEvent { case began(LaunchStep), needsSignIn, finished(LaunchStep), open, crashed(clue: String?) }
 enum SetupEvent { case began(Int), progress(Double), finished(Int), failed(Int, String) }
 
 /// Everything the screens need from whatever runs the games. The review app
@@ -85,7 +95,7 @@ enum SetupEvent { case began(Int), progress(Double), finished(Int), failed(Int, 
     func install(_ game: Game) -> AsyncStream<InstallEvent>
     func launch(_ game: Game, signedIn: @escaping @MainActor () -> Bool) -> AsyncStream<LaunchEvent>
     func setUp(steps: Int, download: Int) -> AsyncStream<SetupEvent>
-    func checks(for game: Game) -> [Check]
+    func diagnose(_ game: Game) -> Diagnosis
     func pause(_ seconds: Double) async
 }
 

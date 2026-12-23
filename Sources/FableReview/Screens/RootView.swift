@@ -26,7 +26,7 @@ struct RootView: View {
     }
     @ViewBuilder private var detail: some View {
         switch app.s.page {
-        case .game: if let g = app.selected { GamePage(game: g).id(g.id) } else { EmptyLibrary() }
+        case .game: if !app.noMatch, let g = app.selected { GamePage(game: g).id(g.id) } else { EmptyLibrary() }
         case .covers: CoversPage()
         case .upkeep: UpkeepPage()
         case .bottle(let b): BottlePage(name: b).id(b)
@@ -53,8 +53,8 @@ struct ToastView: View {
     var body: some View {
         if let t = app.toast {
             HStack(spacing: 16) { Text(t.text); if let undo = t.undo { Link_("Undo") { undo(); app.toast = nil } } }
-                .padding(.horizontal, 18).padding(.vertical, 11).background(look.list, in: .rect(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).stroke(look.rule) }.shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+                .padding(.horizontal, 18).padding(.vertical, 11).background(look.list, in: .rect(cornerRadius: Corner.control))
+                .overlay { RoundedRectangle(cornerRadius: Corner.control).stroke(look.dim.opacity(0.6)) }
                 .padding(.bottom, 22).transition(.opacity.combined(with: .offset(y: 8)))
                 .onAppear { AccessibilityNotification.Announcement(t.text).post() }
         }
@@ -71,9 +71,9 @@ struct Sidebar: View {
         @Bindable var app = app
         let list = app.listed
         VStack(alignment: .leading, spacing: 0) {
-            TextField("Find one of \(app.games.count) games", text: $app.query).textFieldStyle(.plain).focused($searching)
-                .padding(.horizontal, 11).frame(height: 32).background(look.field, in: .rect(cornerRadius: 8))
-                .overlay { RoundedRectangle(cornerRadius: 8).stroke(searching ? look.dim : look.rule) }
+            TextField("Search", text: $app.query).textFieldStyle(.plain).focused($searching)
+                .padding(.horizontal, 11).frame(height: 32).background(look.field, in: .rect(cornerRadius: Corner.control))
+                .overlay { RoundedRectangle(cornerRadius: Corner.control).stroke(searching ? look.dim : look.rule) }
                 .padding(.horizontal, 12).padding(.top, 42).padding(.bottom, 8)
                 .onChange(of: app.query) { old, new in
                     if old.isEmpty, !new.isEmpty { app.note("Started a search") }
@@ -89,16 +89,16 @@ struct Sidebar: View {
                             HStack { Text(name); Spacer(); Text("\(games.count)") }.font(.system(size: 12.5, weight: .medium)).foregroundStyle(look.dim).padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 3).accessibilityAddTraits(.isHeader)
                             ForEach(games) { GameLine(game: $0, big: !app.query.isEmpty || $0.section == "Played").id($0.id) }
                         }
-                        if list.isEmpty, !app.query.isEmpty { Text("No game called “\(app.query)” in your library.").foregroundStyle(look.dim).padding(8).padding(.top, 8) }
+                        if app.noMatch, app.s.page != .game { Text("No game called “\(app.query)” in your library.").foregroundStyle(look.dim).padding(8).padding(.top, 8) }
                     }.padding(.horizontal, 8).padding(.bottom, 12)
                 }
                 .onChange(of: app.s.selected) { _, id in if let id { p.scrollTo(id) } }
             }
             Rectangle().fill(look.rule).frame(height: 1)
             HStack {
-                Button { openSettings() } label: { Text("Settings").frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain)
+                SideRow(title: "Settings", here: false) { openSettings() }
                 Text(footnote ?? "⌘ ,").font(.system(size: 12)).foregroundStyle(look.dim)
-            }.padding(.horizontal, 16).frame(height: 42)
+            }.padding(.leading, 8).padding(.trailing, 16).frame(height: 42)
         }
     }
     private func sections(_ l: [Game]) -> [(String, [Game])] {
@@ -107,8 +107,7 @@ struct Sidebar: View {
         return Game.sections.compactMap { k in d[k].map { (k, $0) } }
     }
     private func side(_ t: String, here: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(t).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).frame(height: 32).background(here ? look.sel : .clear, in: .rect(cornerRadius: 7)).contentShape(.rect) }
-            .buttonStyle(.plain).padding(.horizontal, 8).accessibilityAddTraits(here ? .isSelected : [])
+        SideRow(title: t, here: here, action: action).padding(.horizontal, 8)
     }
 }
 struct GameLine: View {
@@ -128,14 +127,14 @@ struct GameLine: View {
         let s = status, tall = big || app.installs[game.id] != nil
         Button { app.open(game.id) } label: {
             HStack(spacing: 10) {
-                Cover(game: game).frame(width: tall ? 31 : 17).clipShape(.rect(cornerRadius: tall ? 3 : 2))
+                Cover(game: game).frame(width: tall ? 31 : 17).clipShape(.rect(cornerRadius: Corner.picture))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(game.name).fontWeight(big ? .medium : .regular).lineLimit(1)
                     if tall { Text(s.0).font(.system(size: 13)).foregroundStyle(s.1 ? look.bad : look.dim).lineLimit(1).monospacedDigit() }
                 }
                 Spacer(minLength: 0)
             }.padding(.horizontal, 8).padding(.vertical, 4)
-                .background(here ? look.sel : over ? look.ink.opacity(0.06) : .clear, in: .rect(cornerRadius: 7)).contentShape(.rect)
+                .background(here ? look.sel : over ? look.ink.opacity(0.06) : .clear, in: .rect(cornerRadius: Corner.control)).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel("\(game.name), \(s.0)").accessibilityAddTraits(here ? .isSelected : [])
         .contextMenu { GameMenu(game: game, page: false) }
@@ -151,7 +150,6 @@ struct GameMenu: View {
             Button("Is something wrong?") { app.show(.why(game.id)) }
             Divider()
             Button("Put a shortcut on the Desktop") { app.say("In Fable, a shortcut to \(game.name) appears on the Desktop.") }
-            Button("Share this setup…") { app.show(.share(game.id)) }
             Divider()
             Button("Uninstall…") { app.show(.uninstall(game.id)) }
         } else { Button("Install") { app.open(game.id, from: "menu"); app.install(game.id) } }

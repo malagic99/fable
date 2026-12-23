@@ -37,3 +37,16 @@ Rule for every call: does it help someone find a game, play it, or fix it? If it
 ## Rules for the build
 - Cutting a control never drops a saved value: existing notes, themes and per-game settings are still read and kept.
 - Old interface stays one switch away until the new one has been used for real.
+
+## For people new to this
+- No beginner mode and no tour. Everyone gets the same app, and the machinery waits behind one closed line: "Technical settings" on a game, "Behind the scenes" on Upkeep, "Technical" in Settings.
+- Behind that line, real names stay (Wine, DXMT, bottle), so people can search for them.
+- In front of it, no word anyone has to look up. `FableReview --check` reads those screens and fails if one slips in.
+- With one bottle, nothing in front of the line mentions bottles.
+
+## Honest in plain words
+Plain words must not hide how sure Fable is (ROADMAP-2027, "Evidence over assumptions").
+- Every answer about a game says where it comes from: tested on a Mac, reports from Linux, Steam's own list, or nothing found.
+- After a crash, Fable suggests a fix only when the log matches something it knows. Otherwise it says it doesn't know. It makes no promise about saves.
+- "Report it" is offered where the problem is, and shows everything the report holds first.
+- After playing, one question: "Did it play properly?" It's asked once per game, and the answer stays on the game's page. In Fable, ask only after a real session, and again after the engine changes.

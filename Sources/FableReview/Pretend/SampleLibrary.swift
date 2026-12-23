@@ -3,13 +3,16 @@ import Foundation
 /// A made-up player's library. The games are real and public; the hours,
 /// owners and answers are invented for testing.
 enum SampleLibrary {
+    /// Games this made-up world has tested on a Mac.
+    private static let onMac: Set<Int> = [620, 1091500, 292030, 220, 391540, 1593500, 550]
     private static func g(_ id: Int, _ n: String, _ r: Runs, _ gb: Double, _ hours: Int = 0, _ o: [Int] = [0]) -> Game {
+        // Every answer says where it comes from, in words anyone can weigh.
         let why = switch r {
-        case .likely: "Works well for other players, and Fable has settings for it."
-        case .mac: "Steam lists a Mac version, so it doesn’t need a bottle."
-        case .might: "Some players needed extra settings. Playing alone is the safer bet."
-        case .unknown: "Nobody has told Fable how this one runs. You’d be the first to try."
-        case .no: "Its anti-cheat blocks it, and no setting gets around that."
+        case .likely: onMac.contains(id) ? "It was tested on a Mac, and Fable uses the same settings." : "It runs well on Linux, which plays Windows games in a similar way. Fable has no Mac test of it yet."
+        case .mac: "Steam lists a Mac version, so that’s the one to get."
+        case .might: "Players on Linux had to change settings to get it going. If it doesn’t work for you, uninstall it."
+        case .unknown: "Fable found no tests or reports for this one. If it doesn’t work for you, uninstall it."
+        case .no: "Its protection against cheaters only works on Windows, and no setting changes that."
         }
         return Game(id: id, name: n, runs: r, why: why, owners: o, steamMinutes: hours * 60, sizeGB: gb)
     }

@@ -18,7 +18,16 @@ enum Look: String, CaseIterable, Codable {
 extension Color {
     init(hex: UInt32) { self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) }
 }
-extension EnvironmentValues { @Entry var look = Look.dark }
+extension EnvironmentValues {
+    @Entry var look = Look.dark
+    /// Draws closed parts open, for pictures.
+    @Entry var opened = false
+}
+
+/// The only two corner sizes. Anything that runs edge to edge is square.
+enum Corner { static let control: CGFloat = 8, picture: CGFloat = 3 }
+/// Every page's text and rows share this width, so nothing shifts between states.
+let columnWidth: CGFloat = 640
 
 struct Title: View {
     let text: String; var size: CGFloat = 38
@@ -34,7 +43,7 @@ struct GoButton: View {
             HStack { Text(title).font(.system(size: wide ? 17 : 14, weight: .semibold)); if wide { Spacer() }; if let key { Text(key).font(.system(size: 12, weight: .medium)).opacity(0.75) } }
                 .padding(.horizontal, wide ? 20 : 16).frame(width: wide ? 290 : nil, height: wide ? 48 : 34)
                 .foregroundStyle(busy ? look.ink : look.goInk)
-                .background(busy ? look.ink.opacity(0.1) : over ? look.go.blend(.white, by: 0.18) : look.go, in: .rect(cornerRadius: 9))
+                .background(busy ? look.ink.opacity(0.1) : over ? look.go.blend(.white, by: 0.18) : look.go, in: .rect(cornerRadius: Corner.control))
                 .contentShape(.rect)
         }
         .buttonStyle(Press()).disabled(busy).onHover { over = $0 }
@@ -44,6 +53,29 @@ struct Press: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration c: Configuration) -> some View {
         c.label.scaleEffect(c.isPressed && !still ? 0.985 : 1).opacity(c.isPressed ? 0.85 : 1).animation(.easeOut(duration: 0.1), value: c.isPressed)
+    }
+}
+/// Quiet text that answers the mouse.
+struct Quiet: ButtonStyle {
+    var on = false
+    func makeBody(configuration c: Configuration) -> some View { Body_(label: c.label, on: on) }
+    private struct Body_<L: View>: View {
+        @Environment(\.look) private var look
+        let label: L; let on: Bool
+        @State private var over = false
+        var body: some View { label.foregroundStyle(on || over ? look.ink : look.dim).onHover { over = $0 } }
+    }
+}
+/// A line in a sidebar.
+struct SideRow: View {
+    @Environment(\.look) private var look
+    let title: String; let here: Bool; let action: () -> Void
+    @State private var over = false
+    var body: some View {
+        Button(action: action) {
+            Text(title).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).frame(height: 32)
+                .background(here ? look.sel : over ? look.ink.opacity(0.06) : .clear, in: .rect(cornerRadius: Corner.control)).contentShape(.rect)
+        }.buttonStyle(.plain).onHover { over = $0 }.accessibilityAddTraits(here ? .isSelected : [])
     }
 }
 struct Link_: View {
@@ -72,9 +104,9 @@ struct Row<V: View>: View {
     init(_ title: String, note: String? = nil, bad: Bool = false, @ViewBuilder value: () -> V) { self.title = title; self.note = note; self.bad = bad; self.value = value() }
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text(title).foregroundStyle(bad ? look.bad : look.ink)
+            Text(title).foregroundStyle(bad ? look.bad : look.ink).layoutPriority(1)
             if let note { Text(note).font(.system(size: 13)).foregroundStyle(look.dim) }
-            Leader(); value
+            Leader(); value.layoutPriority(1)
         }.frame(minHeight: 30)
     }
 }
@@ -84,13 +116,19 @@ extension Row where V == Text {
 struct Choice: View {
     @Environment(\.look) private var look
     let title: String; let options: [String]; @Binding var value: String
+    @State private var over = false
     var body: some View {
-        Menu {
-            Picker(title, selection: $value) { ForEach(options, id: \.self) { Text($0) } }.pickerStyle(.inline).labelsHidden()
-        } label: {
-            HStack(spacing: 6) { Text(value); Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(look.dim) }.foregroundStyle(look.ink).contentShape(.rect)
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel(title).accessibilityValue(value)
+        // A menu's own label sits lower than the text beside it, so the menu
+        // lies invisibly over plain text that lines up.
+        HStack(alignment: .firstTextBaseline, spacing: 6) { Text(value); Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(over ? look.ink : look.dim).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 } }
+            .foregroundStyle(look.ink).fixedSize().accessibilityHidden(true)
+            .overlay {
+                Menu {
+                    Picker(title, selection: $value) { ForEach(options, id: \.self) { Text($0) } }.pickerStyle(.inline).labelsHidden()
+                } label: { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).accessibilityLabel(title).accessibilityValue(value)
+            }
+            .onHover { over = $0 }
     }
 }
 struct Switch: View {
@@ -112,24 +150,25 @@ struct Part<C: View>: View {
 }
 struct More<C: View>: View {
     @Environment(\.look) private var look
-    let title: String; @ViewBuilder let content: C
+    @Environment(\.opened) private var opened
+    let title: String, note: String?; @ViewBuilder let content: C
     @State private var open = false
-    init(_ title: String, @ViewBuilder content: () -> C) { self.title = title; self.content = content() }
+    init(_ title: String, note: String? = nil, @ViewBuilder content: () -> C) { self.title = title; self.note = note; self.content = content() }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Button { open.toggle() } label: {
-                HStack(spacing: 6) { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)); Text(title) }
-                    .foregroundStyle(look.dim).frame(minHeight: 30).contentShape(.rect)
-            }.buttonStyle(.plain).accessibilityValue(open ? "open" : "closed")
+                HStack(spacing: 6) { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)); Text(title); if let note { Text(note).font(.system(size: 13)).foregroundStyle(look.dim).padding(.leading, 4) } }
+                    .frame(minHeight: 30).contentShape(.rect)
+            }.buttonStyle(Quiet()).accessibilityValue(open ? "open" : "closed")
             if open { content }
-        }
+        }.onAppear { if opened { open = true } }
     }
 }
 /// A page that scrolls, with the same margins everywhere.
 struct PageBody<C: View>: View {
     @ViewBuilder let content: C
     var body: some View {
-        ScrollView { VStack(alignment: .leading, spacing: 0) { content }.padding(.horizontal, 48).padding(.top, 52).padding(.bottom, 56).frame(maxWidth: 980, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }
+        ScrollView { VStack(alignment: .leading, spacing: 0) { content }.padding(.horizontal, 48).padding(.top, 52).padding(.bottom, 56).frame(maxWidth: columnWidth + 96, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }
     }
 }
 extension Color {

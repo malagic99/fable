@@ -11,6 +11,8 @@ struct SheetView: View {
             .padding(28).frame(width: 540, alignment: .leading).background(look.page).font(.system(size: 15)).foregroundStyle(look.ink).tint(look.go).preferredColorScheme(look.scheme)
             .onExitCommand { app.sheet = nil }
     }
+    /// With a single bottle, there’s no need to name it.
+    private var only: Bool { app.s.bottles.count < 2 }
     @ViewBuilder private var content: some View {
         switch sheet {
         case .add: AddSheet()
@@ -31,8 +33,8 @@ struct SheetView: View {
             ask("Delete \(b)?", [n == 0 ? "It has no games in it." : "Its \(n) game\(n == 1 ? " goes" : "s go") too, with any saves kept inside.", "This can’t be undone. An export first keeps a copy."], "Delete it") {
                 for g in app.games where g.bottle == b { app.change(g.id) { $0.installed = false; $0.lastPlayed = nil } }
                 app.s.bottles.removeAll { $0.name == b }; app.go(.upkeep); app.say("\(b) is deleted.") }
-        case .forceStop(let b): ask("Stop everything in \(b)?", ["Games and Steam close at once, and anything unsaved is lost. Use this only when something won’t close."], "Force it to stop") { app.quitGame(); app.say("Everything in the bottle has stopped.") }
-        case .goBack(let b): ask("Go back in time?", ["\(b) returns to how it was on \(app.s.bottles.first { $0.name == b }?.undo ?? "that day"), settings and files.", "Everything since then is undone, including game updates and saves kept in the bottle. Fable saves today’s state first, so you can come back."], "Go back") { app.say("The bottle is back as it was.") { app.say("Back to today.") } }
+        case .forceStop(let b): ask(only ? "Close everything?" : "Close everything in \(b)?", ["Games and Steam close at once, and anything unsaved is lost. Use this only when something won’t close."], "Force it to stop") { app.quitGame(); app.say("Everything has stopped.") }
+        case .goBack(let b): ask("Go back in time?", ["\(only ? "Your setup" : b) returns to how it was on \(app.s.bottles.first { $0.name == b }?.undo ?? "that day"), settings and files.", "Everything since then is undone, including game updates and saves kept with your games. Fable saves today’s state first, so you can come back."], "Go back") { app.say("Everything is back as it was.") { app.say("Back to today.") } }
         case .removeEngine(let e): ask("Remove \(e)?", ["No bottle uses it. You can download it again later."], "Remove it") { app.s.removedEngines.insert(e); app.say("\(e) is removed.") { app.s.removedEngines.remove(e) } }
         case .rename(let b): Rename(old: b)
         case .exportBottle(let b):
@@ -45,10 +47,16 @@ struct SheetView: View {
             top("Write to us", "In Fable, this opens a public page with your text filled in. You read it and post it yourself.")
             end("OK", cancel: nil) {}
         case .triggers: Triggers()
-        case .why(let id): if let g = app.game(id) { Checks(title: g.crashed ? "Why it stopped" : "Is something wrong?", sub: g.name, checks: app.engine.checks(for: g), answer: g.crashed ? "Fable’s suggestion: play it on the bottle’s other graphics setting. You can undo this at any time." : "Nothing looks wrong. If it still misbehaves, try another graphics setting under More settings.", fix: g.crashed ? ("Use it and play", { app.change(id) { $0.graphics = "DXMT"; $0.crashed = false }; app.sheet = nil; app.note("Took the suggested fix"); app.play(id) }) : nil) }
-        case .testEngine(let e): Checks(title: "Testing \(e)", sub: "Fable runs six small Windows programs and checks what they draw.", checks: ["Windows programs start", "DirectX loads", "DirectX 12 starts", "It finds the graphics chip", "DirectX 11 starts", "A picture appears"].map { Check(title: $0, detail: "") }, answer: "All six passed. This engine is ready for games.", fix: nil)
+        case .report(let id): if let g = app.game(id) { Report(game: g) }
+        case .why(let id): if let g = app.game(id) {
+            let d = app.engine.diagnose(g)
+            Checks(title: g.crashed ? "What happened" : "Is something wrong?", sub: g.name, checks: d.checks, answer: d.answer,
+                   fix: d.fix.map { f in ("Try that", { app.change(id) { $0.graphics = f; $0.crashed = false }; app.sheet = nil; app.note("Took the suggested fix"); app.play(id) }) }
+                       ?? (g.crashed ? ("Try again", { app.sheet = nil; app.play(id) }) : nil),
+                   report: id) }
+        case .testEngine(let e): Checks(title: "Testing \(e)", sub: "Fable runs six small Windows programs and checks what they draw.", checks: ["Windows programs start", "DirectX loads", "DirectX 12 starts", "It finds the graphics chip", "DirectX 11 starts", "A picture appears"].map { Check(title: $0, detail: "") }, answer: "All six passed. This engine is ready for games.", fix: nil, report: nil)
         case .options(let id): Options(id: id)
-        case .share: 
+        case .share:
             top("Share this setup", "Settings and your Mac’s model go in. Your name, files and saves don’t.")
             Pick("Save it as a file", "Anyone with Fable can open it.") { app.sheet = nil; app.say("In Fable, this saves a recipe file.") }
             Pick("Suggest it for everyone", "Opens a page on GitHub. You read it and post it yourself.") { app.sheet = nil; app.say("In Fable, this opens GitHub.") }
@@ -85,7 +93,7 @@ struct SheetEnd: View {
 struct Field: View {
     @Environment(\.look) private var look
     let title: String; var hint = ""; @Binding var text: String
-    var body: some View { HStack(spacing: 18) { Text(title); Spacer(); TextField(hint, text: $text).textFieldStyle(.plain).padding(.horizontal, 10).frame(width: 290, height: 32).background(look.field, in: .rect(cornerRadius: 7)).overlay { RoundedRectangle(cornerRadius: 7).stroke(look.rule) }.accessibilityLabel(title) }.padding(.vertical, 5) }
+    var body: some View { HStack(spacing: 18) { Text(title); Spacer(); TextField(hint, text: $text).textFieldStyle(.plain).padding(.horizontal, 10).frame(width: 290, height: 32).background(look.field, in: .rect(cornerRadius: Corner.control)).overlay { RoundedRectangle(cornerRadius: Corner.control).stroke(look.rule) }.accessibilityLabel(title) }.padding(.vertical, 5) }
 }
 private struct AddSheet: View {
     @Environment(AppModel.self) private var app
@@ -96,14 +104,14 @@ private struct AddSheet: View {
         SheetTop(title: "Add a game")
         Button { picking = true } label: {
             VStack(spacing: 4) { Text("Drop it here, or choose a file").font(.system(size: 16, weight: .medium)); Text("An installer, a game’s folder, or a Mac app").foregroundStyle(look.dim) }
-                .frame(maxWidth: .infinity).padding(.vertical, 30).background(over ? look.ink.opacity(0.06) : .clear, in: .rect(cornerRadius: 10)).overlay { RoundedRectangle(cornerRadius: 10).stroke(over ? look.ink : look.dim.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) }.contentShape(.rect)
+                .frame(maxWidth: .infinity).padding(.vertical, 30).background(over ? look.ink.opacity(0.06) : .clear, in: .rect(cornerRadius: Corner.control)).overlay { RoundedRectangle(cornerRadius: Corner.control).stroke(over ? look.ink : look.dim.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) }.contentShape(.rect)
         }.buttonStyle(Press())
             .dropDestination(for: URL.self) { u, _ in take(u.first) } isTargeted: { over = $0 }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.item, .folder]) { _ = take(try? $0.get()) }
         Pick("Use a sample installer", "Only in this review copy, if you have no file at hand.") { app.sheet = .confirmAdd("setup_the_lost_lighthouse_1.2.exe"); app.note("Used the sample installer") }
         Pick("From Steam", "Games you own are already in your list. Pick one there and press Install.") { app.sheet = nil; if !app.s.signedIn { app.steamWindow = true } }
-        Pick("From Epic or GOG", "Bring over what you installed with Heroic.") { app.sheet = nil; app.say("In Fable, this lists your Heroic games.") }
-        Pick("From a friend", "Open a bottle someone exported for you.") { app.sheet = nil; app.say("In Fable, this opens an exported bottle.") }
+        Pick("From Epic or GOG", "Bring over games you installed with Heroic, another game app.") { app.sheet = nil; app.say("In Fable, this lists your Heroic games.") }
+        Pick("From a friend", "Open a setup someone shared with you.") { app.sheet = nil; app.say("In Fable, this opens an exported bottle.") }
         SheetEnd { }
     }
     /// Reads the name only. The file itself is never opened.
@@ -117,7 +125,7 @@ private struct ConfirmAdd: View {
     var body: some View {
         SheetTop(title: "Install this game?", detail: file)
         Field(title: "Name", text: $name)
-        Row("Goes in") { Choice(title: "Goes in", options: app.s.bottles.map(\.name), value: $bottle) }
+        if app.s.bottles.count > 1 { Row("Goes in") { Choice(title: "Goes in", options: app.s.bottles.map(\.name), value: $bottle) } }
         SheetEnd(yes: "Install", ok: !name.trimmingCharacters(in: .whitespaces).isEmpty) { app.addFile(name: name) }
             .onAppear {
                 name = (file as NSString).deletingPathExtension.replacingOccurrences(of: #"(?i)^(setup|install(er)?)[_\- ]+|[_\- ]+v?\d+(\.\d+)+.*$"#, with: "", options: .regularExpression).replacingOccurrences(of: "_", with: " ").capitalized
@@ -182,6 +190,7 @@ private struct Checks: View {
     @Environment(\.look) private var look
     let title: String, sub: String, checks: [Check], answer: String
     let fix: (String, () -> Void)?
+    let report: Int?
     @State private var shown = 0
     var body: some View {
         SheetTop(title: title, detail: sub)
@@ -191,7 +200,31 @@ private struct Checks: View {
                 VStack(alignment: .leading, spacing: 1) { Text(c.title).fontWeight(.medium); if !c.detail.isEmpty { Text(c.detail).font(.system(size: 13.5)).foregroundStyle(look.dim).opacity(i < shown ? 1 : 0) } }
             }.foregroundStyle(i < shown && !c.ok ? look.bad : look.ink).opacity(i < shown ? 1 : 0.45).padding(.vertical, 5).accessibilityElement(children: .combine)
         }
-        VStack(alignment: .leading, spacing: 14) { Text(answer).fixedSize(horizontal: false, vertical: true); if let fix { GoButton(title: fix.0, wide: false, action: fix.1) } }.padding(.top, 14).opacity(shown >= checks.count ? 1 : 0)
+        VStack(alignment: .leading, spacing: 14) { Text(answer).fixedSize(horizontal: false, vertical: true); HStack(spacing: 22) { if let fix { GoButton(title: fix.0, wide: false, action: fix.1) }; if let report { Link_("Report it…") { app.show(.report(report)) } } } }.padding(.top, 14).opacity(shown >= checks.count ? 1 : 0)
         SheetEnd { }.task { for i in 1...checks.count { await app.engine.pause(0.4); if Task.isCancelled { return }; shown = i } }
+    }
+}
+/// Everything a report holds, shown before it goes anywhere. Fable sends nothing.
+private struct Report: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.look) private var look
+    let game: Game
+    @State private var saw = ""
+    var body: some View {
+        SheetTop(title: "Report a problem", detail: "Fable sends nothing by itself. This is everything in the report.")
+        Row("Game", game.name)
+        Row("What happened", game.crashed ? (game.clue ?? "It stopped by itself") : game.played == "Not quite" ? "It didn’t play properly" : "Nothing Fable noticed")
+        Row("This Mac", "its chip, memory and macOS")
+        Row("Fable", "its version and this game’s settings")
+        Row("Last lines of the game’s log", "names and folders taken out")
+        Text("What did you see?").padding(.top, 14)
+        TextField("Black screen, no sound, it closed…", text: $saw, axis: .vertical).textFieldStyle(.plain).lineLimit(3, reservesSpace: true).padding(10)
+            .background(look.field, in: .rect(cornerRadius: Corner.control)).overlay { RoundedRectangle(cornerRadius: Corner.control).stroke(look.rule) }.padding(.top, 6)
+        HStack(spacing: 22) {
+            GoButton(title: "Save the report…", wide: false) { app.sheet = nil; app.note("Saved a report"); app.say("In Fable, this saves a file you can send to us.") }
+            Link_("Post it on GitHub…") { app.sheet = nil; app.note("Chose GitHub for a report"); app.say("In Fable, this opens a public page. You read it and post it yourself.") }
+            Spacer()
+            Link_("Cancel") { app.sheet = nil }
+        }.padding(.top, 22)
     }
 }

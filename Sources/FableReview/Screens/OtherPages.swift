@@ -8,23 +8,23 @@ struct CoversPage: View {
         @Bindable var app = app
         let who = AppModel.accounts.firstIndex(of: app.s.account)
         let games = app.listed.filter { (app.s.filter == "All" || (app.s.filter == "On this Mac" ? $0.installed : !$0.installed && $0.section == app.s.filter)) && (who == nil || $0.owners.contains(who!)) }
-        ScrollView {
+        if app.games.isEmpty { EmptyLibrary() } else { ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Title(text: "Covers")
                 HStack(spacing: 20) {
                     ForEach(Self.filters, id: \.self) { f in
                         let on = app.s.filter == f
-                        Button { app.s.filter = f; app.note("Filtered covers: \(f)") } label: { Text(f).foregroundStyle(on ? look.ink : look.dim).padding(.vertical, 5).overlay(alignment: .bottom) { if on { Rectangle().fill(look.go).frame(height: 2) } }.contentShape(.rect) }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                        Button { app.s.filter = f; app.note("Filtered covers: \(f)") } label: { Text(f).padding(.vertical, 5).overlay(alignment: .bottom) { if on { Rectangle().fill(look.go).frame(height: 2) } }.contentShape(.rect) }.buttonStyle(Quiet(on: on)).accessibilityAddTraits(on ? .isSelected : [])
                     }
                     Spacer()
                     Choice(title: "Steam account", options: ["Every account"] + AppModel.accounts, value: $app.s.account)
                 }.padding(.top, 10).lineLimit(1)
-                Text(games.count == 1 ? "1 game." : "\(games.count) games.").foregroundStyle(look.dim).padding(.vertical, 8)
+                Text(games.isEmpty ? "No games here." : games.count == 1 ? "1 game." : "\(games.count) games.").foregroundStyle(look.dim).padding(.top, 10).padding(.bottom, 14)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 138, maximum: 190), spacing: 18, alignment: .top)], alignment: .leading, spacing: 22) {
                     ForEach(games) { Tile(game: $0, owner: who == nil).id($0.id) }
                 }.scrollTargetLayout()
             }.padding(.horizontal, 48).padding(.top, 52).padding(.bottom, 56)
-        }.scrollPosition(id: $app.s.coverAt, anchor: .top)
+        }.scrollPosition(id: $app.s.coverAt, anchor: .top) }
     }
 }
 struct Tile: View {
@@ -36,13 +36,13 @@ struct Tile: View {
         let status = game.crashed ? "Stopped by itself" : game.lastPlayed.map { "Played \(dayName($0))" } ?? game.section
         Button { app.coverClick = Date(); app.open(game.id, from: "covers") } label: {
             VStack(alignment: .leading, spacing: 1) {
-                Cover(game: game, name: true).clipShape(.rect(cornerRadius: 6)).brightness(over ? 0.05 : 0).padding(.bottom, 7)
-                Text(game.name).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                Text(status).font(.system(size: 12.5)).foregroundStyle(game.crashed || (game.runs == .no && !game.installed) ? look.bad : look.dim).lineLimit(1)
-                if owner, let o = app.owner(game) { Text(o).font(.system(size: 12.5)).foregroundStyle(look.dim) }
+                Cover(game: game, name: true).clipShape(.rect(cornerRadius: Corner.picture)).brightness(over ? 0.05 : 0).padding(.bottom, 7)
+                // The cover already says the name; without art, its place does.
+                Text(status).font(.system(size: 13.5)).foregroundStyle(game.crashed || (game.runs == .no && !game.installed) ? look.bad : look.ink).lineLimit(1)
+                if owner, let o = app.owner(game) { Text(o).font(.system(size: 12.5)).foregroundStyle(look.dim).lineLimit(1) }
             }.contentShape(.rect)
         }
-        .buttonStyle(.plain).accessibilityLabel("\(game.name), \(status)")
+        .buttonStyle(.plain).help(game.name).accessibilityLabel("\(game.name), \(status)" + (app.owner(game).map { ", \($0)" } ?? ""))
         .overlay(alignment: .top) {
             if over, game.installed, !game.crashed {
                 Color.clear.aspectRatio(2 / 3, contentMode: .fit).allowsHitTesting(false)
@@ -62,19 +62,20 @@ struct UpkeepPage: View {
             Text(crashed.isEmpty ? "Everything is working." : "What needs you comes first. Everything else is working.").foregroundStyle(look.dim).padding(.top, 8)
             Part("To look at") {
                 ForEach(crashed) { g in Row("\(g.name) stopped by itself") { Link_("Open") { app.open(g.id, from: "Upkeep") } } }
-                Row("Space on this Mac", used.isEmpty ? "no games installed" : "\(used.count) game\(used.count == 1 ? "" : "s") use \(sizeName(used.map(\.sizeGB).reduce(0, +)))")
-            }
-            Part("Bottles") {
-                ForEach(app.s.bottles) { b in Row(b.name, note: b.engine) { Link_("Open") { app.go(.bottle(b.name)) } } }
-                Link_("New bottle…") { app.show(.newBottle) }
+                Row("Space on this Mac", used.isEmpty ? "no games installed" : "\(used.count) game\(used.count == 1 ? " uses" : "s use") \(sizeName(used.map(\.sizeGB).reduce(0, +)))")
             }
             Part("If something is stuck") {
-                Row("A game won’t start") { Link_("Find out why") { if let g = crashed.first ?? app.games.first(where: \.installed) { app.show(.why(g.id)) } else { app.say("Install a game first.") } } }
+                Row("A game won’t start") { Link_("Check it") { if let g = crashed.first ?? app.games.first(where: \.installed) { app.show(.why(g.id)) } else { app.say("Install a game first.") } } }
                 if let b = app.s.bottles.first {
                     Row("A game won’t close") { Link_("Force it to stop…") { app.show(.forceStop(b.name)) } }
                     if b.undo != nil { Row("It worked before") { Link_("Go back in time…") { app.show(.goBack(b.name)) } } }
                 }
             }
+            More("Behind the scenes", note: "You can leave this alone") {
+                Text("Games run in a bottle: a small Windows of its own. Most people need only one.").foregroundStyle(look.dim).fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
+                ForEach(app.s.bottles) { b in Row(b.name, note: b.engine) { Link_("Open") { app.go(.bottle(b.name)) } } }
+                Link_("New bottle…") { app.show(.newBottle) }
+            }.padding(.top, 28)
         }
     }
 }
@@ -87,7 +88,7 @@ struct BottlePage: View {
         PageBody {
             Link_("Upkeep") { app.go(.upkeep) }.padding(.bottom, 10)
             Title(text: name)
-            Text("A bottle is a small Windows of its own. This one runs on \(b.engine) and holds \(games.count) game\(games.count == 1 ? "" : "s").").foregroundStyle(look.dim).padding(.top, 8)
+            Text("A bottle is a small Windows of its own. This one runs on \(b.engine) and has \(games.count) game\(games.count == 1 ? "" : "s").").foregroundStyle(look.dim).padding(.top, 8)
             HStack(spacing: 22) {
                 Link_("Add a game…") { app.show(.add) }; Link_("Rename…") { app.show(.rename(name)) }
                 Link_("Duplicate") { var c = b; c.name = name + " copy"; c.undo = nil; if !app.s.bottles.contains(where: { $0.name == c.name }) { app.s.bottles.append(c) }; app.say("Duplicated as “\(c.name)”.") }

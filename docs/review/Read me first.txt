@@ -17,6 +17,10 @@ What it uses
   Library/Caches/Fable Review. Delete both to remove every trace.
 - It never touches the real Fable or its games.
 
+What's made up
+- Which games you own, how long you played them, and whether each one runs.
+  Don't use the answers here to decide what to buy.
+
 Try this
 Set it up as if it were your own Mac, find a game you'd like to play, and get
 it running. Then say what felt unclear, slow or annoying.

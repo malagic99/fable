@@ -3,7 +3,7 @@ import Foundation
 /// Plays the part of Wine, Steam and the network. Starts no program, writes no
 /// game and downloads nothing: every event below is a timer.
 @MainActor @Observable final class PretendEngine: PlayEngine {
-    enum NextLaunch: String, CaseIterable { case fine = "Works", crash = "The game crashes", slow = "Is slow to start" }
+    enum NextLaunch: String, CaseIterable { case fine = "Works", crash = "Crashes, and Fable knows why", mystery = "Crashes, and Fable doesn’t know why", slow = "Is slow to start" }
     enum NextInstall: String, CaseIterable { case fine = "Works", offline = "Loses the internet", full = "Runs out of space" }
     /// These hold until the person running the test changes them back.
     var nextLaunch = NextLaunch.fine
@@ -47,7 +47,7 @@ import Foundation
                 }
                 await pause([.steam: 4, .signIn: 3, .game: 2.5][step]! * slow)
                 if Task.isCancelled { return }
-                if step == .game, nextLaunch == .crash { c.yield(.crashed); return }
+                if step == .game, nextLaunch == .crash || nextLaunch == .mystery { c.yield(.crashed(clue: nextLaunch == .crash ? "It couldn’t start its graphics." : nil)); return }
                 c.yield(.finished(step))
             }
             c.yield(.open)
@@ -71,9 +71,16 @@ import Foundation
             }
         }
     }
-    func checks(for g: Game) -> [Check] {
-        [Check(title: "Fable’s engine", detail: "Works. It passed its test."), Check(title: "Steam", detail: "Signed in and running."),
-         Check(title: "The game’s files", detail: "Complete."), Check(title: "Your settings", detail: g.graphics == "Chosen by Fable" ? "Nothing unusual." : "Graphics is set by hand. Fable’s own choice may do better."),
-         g.crashed ? Check(title: "The last run", detail: "Stopped by itself while opening its window.", ok: false) : Check(title: "The last run", detail: g.lastPlayed == nil ? "Not played yet." : "Ended normally.")]
+    func diagnose(_ g: Game) -> Diagnosis {
+        var c = [Check(title: "Fable itself", detail: "Works. It passed its test."), Check(title: "Steam", detail: "Signed in and running."),
+                 Check(title: "The game’s files", detail: "Complete."), Check(title: "Your settings", detail: g.graphics == "Chosen by Fable" ? "Nothing unusual." : "Graphics is set by hand. Fable’s own choice may do better.")]
+        guard g.crashed else {
+            c.append(Check(title: "The last run", detail: g.lastPlayed == nil ? "Not played yet." : "Ended normally."))
+            return Diagnosis(checks: c, answer: "Fable found nothing wrong. If it stutters or closes, open “Change how it plays” on its page and turn on “Use less memory”.", fix: nil)
+        }
+        c.append(Check(title: "The last run", detail: g.clue ?? "It stopped, and left no message Fable recognizes.", ok: false))
+        // Trying the same thing twice isn't a suggestion.
+        guard g.clue != nil, g.graphics != "DXMT" else { return Diagnosis(checks: c, answer: "Fable doesn’t know how to fix this one. Trying again sometimes works. If it doesn’t, a report helps us find out.", fix: nil) }
+        return Diagnosis(checks: c, answer: "Fable can draw this game a different way. That may fix it, and you can undo it at any time.", fix: "DXMT")
     }
 }

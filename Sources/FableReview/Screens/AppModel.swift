@@ -4,7 +4,7 @@ enum Page: Codable, Hashable { case game, covers, upkeep, bottle(String) }
 
 enum Sheet: Identifiable, Hashable {
     case add, confirmAdd(String), steam, forgetKey, uninstall(Int), deleteBottle(String), forceStop(String)
-    case goBack(String), rename(String), exportBottle(String), newBottle, feedback, triggers, why(Int)
+    case goBack(String), rename(String), exportBottle(String), newBottle, feedback, report(Int), triggers, why(Int)
     case testEngine(String), options(Int), share(Int), removeEngine(String)
     var id: Self { self }
 }
@@ -86,6 +86,9 @@ struct Saved: Codable {
         g.owners.isEmpty ? nil : g.owners.count > 1 ? "Both accounts" : Self.accounts[g.owners[0]]
     }
 
+    /// Something was typed and nothing in the library fits it.
+    var noMatch: Bool { !query.isEmpty && listed.isEmpty }
+
     // MARK: Moving around
 
     func open(_ id: Int, from: String = "list") { s.selected = id; s.page = .game; note("Opened \(game(id)?.name ?? "a game") from the \(from)") }
@@ -137,7 +140,7 @@ struct Saved: Codable {
         guard let g = game(id) else { return }
         if launch?.game == id, launch?.live == true { say("Quit \(g.name) first."); return }
         if g.owners.isEmpty { s.games.removeAll { $0.id == id }; s.selected = nil }
-        else { change(id) { $0.installed = false; $0.lastPlayed = nil; $0.crashed = false } }
+        else { change(id) { $0.installed = false; $0.lastPlayed = nil; $0.crashed = false; $0.clue = nil; $0.played = nil } }
         note("Uninstalled \(g.name)")
         say("\(g.name) is uninstalled.")
     }
@@ -166,7 +169,7 @@ struct Saved: Codable {
                 switch e {
                 case .began: launch?.stepBegan = Date()
                 case .needsSignIn: launch?.needsSignIn = true; steamWindow = true; note("Steam asked for a sign-in")
-                case .finished: 
+                case .finished:
                     guard var l = launch else { return }
                     l.needsSignIn = false
                     l.times.append(Int(Date().timeIntervalSince(l.stepBegan).rounded()))
@@ -174,11 +177,11 @@ struct Saved: Codable {
                 case .open:
                     launch?.state = .open
                     let t = Int(Date().timeIntervalSince(launch!.began))
-                    change(id) { $0.lastPlayed = Date(); $0.crashed = false; $0.usualStart = max(1, t) }
+                    change(id) { $0.lastPlayed = Date(); $0.crashed = false; $0.clue = nil; $0.usualStart = max(1, t) }
                     note("\(g.name) opened after \(t) s")
-                case .crashed:
+                case .crashed(let clue):
                     launch?.state = .crashed
-                    change(id) { $0.crashed = true; $0.lastPlayed = $0.lastPlayed ?? Date() }
+                    change(id) { $0.crashed = true; $0.clue = clue; $0.lastPlayed = $0.lastPlayed ?? Date() }
                     note("\(g.name) stopped by itself")
                 }
             }
@@ -198,9 +201,10 @@ struct Saved: Codable {
         launch?.state = .quit(minutes: m)
         note("Quit \(game(l.game)?.name ?? "the game")")
     }
+    func answer(_ id: Int, _ a: String) { change(id) { $0.played = a }; note("Said \(game(id)?.name ?? "a game") played: \(a)") }
     /// The main button, for Return.
     func main() {
-        guard let g = selected else { return }
+        guard !noMatch, let g = selected else { return }
         if g.installed { play(g.id) } else { open(g.id, from: "search") }
     }
     func flag(_ k: String) -> Binding<Bool> {

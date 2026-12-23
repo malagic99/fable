@@ -80,7 +80,7 @@ One slice per release. Each one must leave working bottles alone.
 | **v1.3** | Integrity manifests; the first canaries (D3D12 through D3DMetal first) | **Shipped 2026-11-12 → 11-30** (v1.3.0–v1.3.14) |
 | **v1.4** | Say how sure; undo for engine and backend changes | **Pre-releases 2026-12-01 →** (v1.4.0, v1.4.1, v1.4.2); 32-bit installer check still open |
 | **v1.5** (Jan 2027) | Reliability and completion; the Rosetta / macOS 28 check | Planned — the two known data-safety bugs fixed in #173 |
-| **v1.5.x–v1.6** (Feb–Mar) | One evidence slice end to end, then the FRICL foundation | Planned |
+| **v1.5.x–v1.6** (Feb–Mar) | One evidence slice end to end, then the FRICL foundation and the first new-interface screens ([ROADMAP-2027 §3a](ROADMAP-2027.md)) | Planned |
 | **v1.6.x** (Apr) | External validation (the friend test, then 10–20 testers) | Planned |
 | **v1.7** (May) | Distribution and onboarding (signing, notarization, updates) | Planned — waits on the Developer Program decision |
 | **v1.8** (Jun) | Public beta | Planned |

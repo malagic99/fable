@@ -4,6 +4,7 @@
 
 **Purpose:** Persistent planning context for AI coding agents, implementation planning, code review and progress evaluation.
 **Repository:** https://github.com/malagic99/fable
+**Updated:** 2026-12-22, to place the new interface (§3a) in the plan.
 **Status:** Adopted plan; dates are targets, not commitments. The overview and release history live in [ROADMAP.md](ROADMAP.md).
 
 ## 1. Objective
@@ -74,12 +75,37 @@ The established architectural direction includes **FRICL — Fable Runtime Integ
 - Explain what happened, what is affected and what the user can safely do next.
 - Do not add accounts, cloud services or infrastructure without a demonstrated need.
 
+- Plain words must keep the uncertainty. Say where an answer comes from; when Fable doesn't know, say that.
+
 ### Validate before expanding
 
 - Prefer a small, tested capability over broad, partially implemented subsystems.
 - Add regression tests for discovered bugs.
 - Do not add another graphics backend merely to increase the backend count.
 - Avoid speculative optimisation without a reproducible problem.
+
+## 3a. The new interface
+
+**Added 2026-12-22.** The next interface exists as a separate try-out app, Fable Review (`Sources/FableReview`, branch `feat/new-ui`), running on a pretend engine. Its decisions are in [KEEP-CHANGE-CUT.md](review/KEEP-CHANGE-CUT.md). Its `Screens/` reach games only through the `PlayEngine` protocol, so Fable can adopt them one at a time.
+
+**Rules**
+- It carries this plan's evidence; it doesn't compete with it. A screen moves into Fable when the data behind it is real.
+- Only three screens move before the beta: the list, the game page and the launch steps. Settings and bottle pages stay as they are until June or later.
+- The old interface stays one switch away until April's testers have used the new one.
+- Nothing moves before the Rosetta check (January, decision 1) has a result.
+- After the first test round, change only what testers trip over.
+
+**What the real app still lacks for these screens** (checked in the code, 2026-12-22)
+
+| The design shows | Fable today | Needed by |
+|---|---|---|
+| Where an answer about a game comes from | `GameConfidence` has reasons for recipes, play time and engine tests; ProtonDB (Linux) is a separate finding | March |
+| "Fable doesn't know" after a crash | `GameDoctor` matches known log lines; no screen says that nothing matched | March |
+| A report with the game, what happened, settings and log lines, saved as a file | `FeedbackReport` holds only version, macOS and chip, and needs a GitHub account | April |
+| "Did it play properly?" after a session | Not asked; play time and crashes are tracked | February |
+| Owned games right after signing in to Steam | Needs the user's own Steam Web API key | May |
+| Launch steps, and knowing the game's window opened | Exit codes and play time only | March |
+| Controller navigation; Spanish and Portuguese text | Not in the new screens yet | April, for the three moved screens |
 
 ---
 
@@ -127,7 +153,9 @@ Exit criteria:
 - Remaining v1.4 work is completed or explicitly deferred with rationale.
 - The Rosetta check and the Developer Program decision are recorded.
 
-**Release intent:** v1.5 is a reliability release, not a feature-count release.
+**Alongside, outside the release:** watch five people use Fable Review, at least two of them new to Windows games on a Mac. This brings April's onboarding lessons forward, before anything is built twice.
+
+**Release intent:** v1.5 is a reliability release, not a feature-count release. No new interface ships in it.
 
 ## February–March 2027 — v1.5.x / v1.6: One evidence slice, then FRICL foundation
 
@@ -144,6 +172,8 @@ For **one real game on one Mac**, record and use:
 5. Controller: detected by Fable, and input verified in game (separately).
 6. **Renderer actually used**, read from logs.
 7. Provenance: tester, timestamp, engine and pins, Mac model and macOS, logs.
+
+8. The player's own answer to "Did it play properly?", asked once after a real session. Store it as the player's word, not as a verified result.
 
 Then: export it as a readable report, and have **Smart Bottle read it** for that game. This proves the model with real data before the schema is generalised.
 
@@ -184,6 +214,10 @@ Initial capabilities:
 4. **Test recording:** in the shared model from the February slice.
 5. **Evidence export:** shareable diagnostic reports without secrets, tokens or unrelated personal data.
 
+### The screens that show it (March)
+
+Move the list, the game page and the launch steps from Fable Review into Fable, behind a switch, reading the shared model (§3a). If March runs short, these screens slip before the evidence model does, and April starts with the game page alone.
+
 Regression detection:
 - Compare results across engine versions.
 - Identify regressions after runtime or configuration changes.
@@ -196,6 +230,7 @@ Exit criteria (end of March):
 - FRICL performs engine integrity and basic runtime checks, recorded in that model.
 - A compatibility result can be exported and understood outside Fable.
 - Failed tests do not corrupt bottles or leave unmanaged processes.
+- The game page shows where each answer comes from, and says so when Fable doesn't know.
 
 ## April 2027 — v1.6.x: External validation
 
@@ -222,6 +257,10 @@ For each game, record:
 7. Error messages and logs.
 8. Exact reproduction steps for failures.
 
+**Interface:** testers get the new list, game page and launch steps. Testing the old ones would teach us about screens that are about to go.
+
+**Before the first tester:** the problem report must hold the game, what happened, the engine and settings, and the last log lines with names and folders removed. It must be possible to save it as a file, without a GitHub account. Today's report holds none of that, so the primary criterion below can't be met without it.
+
 Do not overcomplicate the first test or pre-emptively tune every game. Learn whether someone can install, use and report problems with Fable independently. Before notarization, testers use the documented Gatekeeper workaround; note how much friction it causes.
 
 Then expand towards 10–20 external testers, including different Apple Silicon generations and levels of technical experience. Record failed tests as carefully as successful ones.
@@ -243,12 +282,13 @@ Work:
 1. Set up Developer ID signing.
 2. Implement and validate notarization.
 3. Confirm normal Gatekeeper installation behaviour.
-4. Review first-run onboarding on a clean Mac account or machine.
+4. Bring in the three-step setup from Fable Review, corrected after January's five-person test, and check it on a clean Mac account or machine.
 5. Review component download, integrity verification and recovery.
 6. Implement or complete a reliable update workflow.
 7. Document installation, troubleshooting, logs and recovery.
 8. Validate release packaging independently from the development checkout.
 9. End the Keychain password prompt after every update (stable signing identity; see the 2026-12-04 scan, item 15).
+10. **Owned games without asking a newcomer for a Steam key.** The setup says "Sign in to your account and your games appear", which needs a Web API key today. Find another way to read the list, or change the promise. *(Look into this in February; a dead end changes the setup's wording.)*
 
 Principles:
 - Do not require Homebrew or Terminal for ordinary installation and use.
@@ -271,6 +311,7 @@ Exit criteria:
 
 Release requirements:
 - Stable installation and onboarding.
+- The new list, game page and launch steps as the default. The old ones are removed only if April's testers did better with the new.
 - Reliable bottle and engine lifecycle.
 - Shared compatibility evidence model.
 - Initial FRICL functionality.
@@ -302,6 +343,7 @@ Exit criterion: a technically competent Mac user with no direct access to the de
 | Smart Bottle | Recommendations and configuration application | Game wall, users |
 | Fable Doctor | Log interpretation and actionable diagnosis | Users, support |
 | External validation | Real-world testing and feedback | Evidence and product planning |
+| **Interface** | Showing evidence and next steps in plain words | Newcomers first |
 | Distribution | Signing, notarization, updates and onboarding | All users |
 | **Platform viability** | Rosetta / macOS 28 position, ARM64 Wine options | The roadmap after June |
 
@@ -315,6 +357,7 @@ Avoid duplicated responsibilities. FRICL owns test execution and evidence produc
 | Core engine integrity checks | Automated |
 | Compatibility evidence | Structured, versioned and reproducible |
 | External testers | 10–20 |
+| Newcomers who install and start a game in Fable Review without help | 4 of 5 |
 | Tester reports actionable without contact | Most |
 | Independent clean installations | Successful |
 | Smart Bottle recommendations | Explainable and evidence-backed |
@@ -328,6 +371,7 @@ These are planning targets. Record actual results and revise targets when eviden
 # 7. Explicitly deferred work
 
 Unless new evidence changes priorities, defer:
+- Moving Settings and bottle pages to the new interface before the beta.
 - Another graphics backend.
 - Cloud gaming or remote execution.
 - Social features or user accounts.
@@ -350,6 +394,7 @@ These ideas are deferred, not permanently rejected.
 5. **Audit critical data-safety paths.** The two known bugs (shared game IDs after cloning, concurrent Fable instances) are done (#173); continue with the scenarios in January's list.
 6. **Build the February evidence slice** for one real game.
 7. **Run the external friend test** while FRICL is developed.
+8. **Watch five people use Fable Review** (January, alongside the reliability work).
 
 ---
 
