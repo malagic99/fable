@@ -38,6 +38,9 @@ final class GameInstaller: ObservableObject {
     @Published private(set) var installerKind: InstallerKind?
     /// True while the installer engine downloads before a first 32-bit install.
     @Published private(set) var isPreparingEngine = false
+    /// Set when a direct extraction found a folder with the game's name and
+    /// left it alone: that name. The new copy is beside it.
+    @Published private(set) var existingFolderKept: String?
     /// The runtime and prefix of the run in progress, for Cancel.
     private var activeCompat: (CompatibilityRuntime, URL)?
     /// Set by Stop; checked before the wizard starts, so a Stop pressed while
@@ -226,13 +229,21 @@ final class GameInstaller: ObservableObject {
         bottle: Bottle,
         bottleManager: BottleManager
     ) async throws -> URL {
-        let title = await InnoExtractor.gameTitle(of: installer)
-            ?? installer.deletingPathExtension().lastPathComponent
+        existingFolderKept = nil
+        let title = Self.installFolderName(title: await InnoExtractor.gameTitle(of: installer), installer: installer)
         let destination = bottleManager.driveCDirectory(for: bottle)
             .appending(path: "Program Files", directoryHint: .isDirectory)
             .appending(path: title, directoryHint: .isDirectory)
-        try await InnoExtractor.extract(installer, to: destination)
-        return destination
+        let installed = try await InnoExtractor.extract(installer, to: destination)
+        if installed.lastPathComponent != title { existingFolderKept = title }
+        return installed
+    }
+
+    /// The folder for an extracted game. The title comes from the installer,
+    /// so one that isn't a plain folder name (`..`, a slash) is not used.
+    nonisolated static func installFolderName(title: String?, installer: URL) -> String {
+        [title, installer.deletingPathExtension().lastPathComponent]
+            .compactMap(\.self).first(where: SteamPaths.isSafeFolderName) ?? "Game"
     }
 
     // MARK: Registering and importing games
@@ -298,25 +309,29 @@ final class GameInstaller: ObservableObject {
             source = executable.deletingLastPathComponent()
             destinationName = source.lastPathComponent
         }
-        let destination = programFiles.appending(path: destinationName, directoryHint: .isDirectory)
+        // Two games often share a folder name (Unreal's is "Win64"), and one of
+        // them may already be here with its saves: never write into or remove
+        // a folder this import didn't make (review 2026-12-22).
+        let wanted = programFiles.appending(path: destinationName, directoryHint: .isDirectory)
+        let destination: URL
 
         if mode == .linkFolder {
-            let fm = FileManager.default
-            try fm.createDirectory(at: programFiles, withIntermediateDirectories: true)
-            try? fm.removeItem(at: destination)
-            try fm.createSymbolicLink(at: destination, withDestinationURL: source)
+            destination = try Self.link(to: source, at: wanted)
         } else {
+            let staging = programFiles.appending(
+                path: ".importing-\(UUID().uuidString)", directoryHint: .isDirectory)
+            defer { try? FileManager.default.removeItem(at: staging) }
             copyProgress = 0
             defer { copyProgress = nil }
             do {
-                try await DirectoryCopier.copy(source, to: destination) { [weak self] fraction in
+                try await DirectoryCopier.copy(source, to: staging) { [weak self] fraction in
                     Task { @MainActor in self?.copyProgress = fraction }
                 }
+                destination = DirectoryCopier.freeLocation(for: wanted)
+                try FileManager.default.moveItem(at: staging, to: destination)
             } catch is CancellationError {
-                try? FileManager.default.removeItem(at: destination)
                 throw CancellationError()
             } catch {
-                try? FileManager.default.removeItem(at: destination)
                 throw GameInstallError.copyFailed(error.localizedDescription)
             }
         }
@@ -328,6 +343,21 @@ final class GameInstaller: ObservableObject {
             bottle: bottle,
             bottleManager: bottleManager
         )
+    }
+
+    /// Links `wanted` to `source` and returns where the link is. A link that
+    /// already points there is kept. Anything else keeps its place, even a
+    /// link whose target is missing (its drive may be unplugged), and the new
+    /// link gets the next free name.
+    nonisolated static func link(to source: URL, at wanted: URL) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: wanted.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let target = try? fm.destinationOfSymbolicLink(atPath: wanted.path),
+           URL(filePath: target, relativeTo: wanted.deletingLastPathComponent()).standardizedFileURL.path
+            == source.standardizedFileURL.path { return wanted }
+        let destination = DirectoryCopier.freeLocation(for: wanted)
+        try fm.createSymbolicLink(at: destination, withDestinationURL: source)
+        return destination
     }
 
     nonisolated static func timestamp() -> String {

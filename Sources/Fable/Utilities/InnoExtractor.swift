@@ -61,8 +61,10 @@ enum InnoExtractor {
     }
 
     /// Extracts the installer into `destination`. GOG payloads put game
-    /// files under app/; that subfolder's contents become `destination`.
-    static func extract(_ installer: URL, to destination: URL) async throws {
+    /// files under app/; that subfolder's contents become `destination`, or
+    /// the next free name when a folder is already there (it can hold saves
+    /// and mods). Returns where the game is.
+    static func extract(_ installer: URL, to destination: URL) async throws -> URL {
         guard let tool = find() else { throw InnoExtractError.toolMissing }
         let fm = FileManager.default
 
@@ -106,12 +108,13 @@ enum InnoExtractor {
             }
         }
 
-        try? fm.removeItem(at: destination)
         try fm.createDirectory(
             at: destination.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try fm.moveItem(at: payload, to: destination)
+        let installed = DirectoryCopier.freeLocation(for: destination)
+        try fm.moveItem(at: payload, to: installed)
+        return installed
     }
 
     /// True when the installer packs its real payload with a custom
