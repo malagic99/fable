@@ -136,4 +136,52 @@ import Testing
         try fm.removeItem(at: RestorePoints.folder(in: manager.directory(for: bottle)).appending(path: "prefix"))
         #expect(manager.restorePoint(for: bottle.id) == nil)
     }
+
+    @Test
+    func aSwitchThatCannotBeReversedNamesItsReason() {
+        #expect(RestorePoints.reasonToSave(from: .sikarugir, to: .sikarugir11, installsDXVK: false)
+                == .backendSwitch(from: .sikarugir, to: .sikarugir11))
+        #expect(RestorePoints.reasonToSave(from: .sikarugir11, to: .dxvk, installsDXVK: true) == .dxvkInstall)
+        #expect(RestorePoints.reasonToSave(from: .sikarugir11, to: .sikarugir, installsDXVK: false) == nil)
+        #expect(RestorePoints.reasonToSave(from: .sikarugir11, to: .dxmt, installsDXVK: false) == nil)
+    }
+
+    /// The step every backend control goes through. The compatibility
+    /// banner's Use button skipped it, so its switch couldn't be undone.
+    @Test
+    func switchingToANewerWineSavesTheBottleFirst() async throws {
+        let (manager, dir) = try makeManager()
+        let components = fm.temporaryDirectory.appending(path: "RestorePoints-c-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: dir); try? fm.removeItem(at: components) }
+        let bottle = try manager.createBottle(name: "B")
+        try write("wine 10", to: manager.prefixDirectory(for: bottle).appending(path: "system.reg"))
+        try manager.setGraphics(backend: .sikarugir, for: bottle.id)
+
+        let catalog = AppState().versionCatalog
+        let comps = ComponentManager(componentsDirectory: components, downloadsDirectory: components)
+        let wine = WineManager(componentManager: comps, catalog: catalog)
+        let sikarugir11 = Sikarugir11Manager(componentManager: comps, catalog: catalog)
+        let launcher = GameLauncher()
+        launcher.configure(.init(
+            bottleManager: manager, componentManager: comps, wineManager: wine,
+            gptkManager: GPTKManager(componentManager: comps, catalog: catalog),
+            crossOverManager: CrossOverManager(),
+            sikarugirManager: SikarugirManager(componentManager: comps, catalog: catalog),
+            sikarugir11Manager: sikarugir11,
+            dxmtManager: DXMTManager(
+                componentManager: comps, catalog: catalog, sikarugir11: sikarugir11, wineManager: wine),
+            triggerController: DualSenseTriggerController(), activityMonitor: ActivityMonitor(),
+            toastCenter: ToastCenter()))
+
+        let current = try #require(manager.bottle(with: bottle.id))
+        try await launcher.saveRestorePointIfNeeded(
+            in: current, from: .sikarugir, to: .gptk, installsDXVK: false)
+        #expect(manager.restorePoint(for: bottle.id) == nil)
+
+        try await launcher.saveRestorePointIfNeeded(
+            in: current, from: .sikarugir, to: .sikarugir11, installsDXVK: false)
+        let point = try #require(manager.restorePoint(for: bottle.id))
+        #expect(point.reason == .backendSwitch(from: .sikarugir, to: .sikarugir11))
+        #expect(point.bottle.graphicsBackend == .sikarugir)
+    }
 }

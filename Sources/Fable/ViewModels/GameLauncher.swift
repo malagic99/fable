@@ -1415,6 +1415,20 @@ final class GameLauncher: ObservableObject {
         try? await deps.wineManager.forceKillPrefix(deps.bottleManager.prefixDirectory(for: bottle))
     }
 
+    /// Saves a restore point when switching from `old` to `new` can't be
+    /// reversed: a newer Wine, or DXVK going into the prefix. Every control
+    /// that switches a backend calls this first. Throws, before anything has
+    /// changed, while a game or Steam runs in the bottle.
+    func saveRestorePointIfNeeded(
+        in bottle: Bottle, from old: GraphicsBackend, to new: GraphicsBackend, installsDXVK: Bool
+    ) async throws {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        guard let reason = RestorePoints.reasonToSave(from: old, to: new, installsDXVK: installsDXVK) else { return }
+        try await stopWine(in: bottle)
+        let saved = try deps.bottleManager.takeRestorePoint(bottle.id, reason: reason)
+        deps.toastCenter.success(L10n.string(saved ? "restore.saved" : "restore.kept", bottle.name))
+    }
+
     /// The wineserver of every installed version of each Fable-managed engine.
     private func installedWineservers() -> [URL] {
         guard let deps else { return [] }
