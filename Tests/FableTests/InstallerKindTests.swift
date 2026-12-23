@@ -95,6 +95,32 @@ import Testing
         #expect(InstallerKind.msiExitMeaning(0) == nil)
     }
 
+    /// macOS hands over only the low 8 bits: 3010 arrives as 194 (measured
+    /// with Wine 11.10, 2026-12-22), so a finished install read as failed.
+    @Test
+    func packageCodesSurviveTheEightBitStatus() {
+        for code: Int32 in [1602, 1603, 1618, 1619, 1620, 1633, 1641, 3010] {
+            #expect(InstallerKind.msiPackage.windowsExitCode(fromStatus: code & 0xFF) == code)
+            #expect(InstallerKind.msiExitMeaning(code) != nil)
+        }
+        #expect(InstallerKind.msiPackage.windowsExitCode(fromStatus: 194) == 3010)
+        // What Wine's msiexec answers for a file that isn't a package.
+        #expect(InstallerKind.msiPackage.windowsExitCode(fromStatus: 91) == 1627)
+        #expect(InstallerKind.msiPackage.windowsExitCode(fromStatus: 87) == 87)
+        #expect(InstallerKind.msiPackage.windowsExitCode(fromStatus: 0) == 0)
+        #expect(InstallerKind.msiPackage.windowsExitCode(fromStatus: 15) == 15)
+        #expect(InstallerKind.executable.windowsExitCode(fromStatus: 194) == 194)
+    }
+
+    @Test
+    func aPackageThatWantsARestartIsInstalled() {
+        #expect(InstallerKind.msiPackage.succeeded(exitCode: 3010))
+        #expect(InstallerKind.msiPackage.succeeded(exitCode: 1641))
+        #expect(InstallerKind.msiPackage.succeeded(exitCode: 0))
+        #expect(!InstallerKind.msiPackage.succeeded(exitCode: 1603))
+        #expect(!InstallerKind.executable.succeeded(exitCode: 194))
+    }
+
     @Test
     func detectionReadsRealFiles() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "msi-\(UUID().uuidString)")

@@ -168,7 +168,7 @@ final class GameInstaller: ObservableObject {
         if let compat {
             await Self.releasePrefix(from: compat, prefix: prefix)
         }
-        return exitCode
+        return kind.windowsExitCode(fromStatus: exitCode)
     }
 
     /// The warning for a failed installer-engine check, naming the rung.
