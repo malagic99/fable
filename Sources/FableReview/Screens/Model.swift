@@ -92,6 +92,8 @@ enum SetupEvent { case began(Int), progress(Double), finished(Int), failed(Int, 
 /// Everything the screens need from whatever runs the games. The review app
 /// passes a pretend one; Fable passes its real managers.
 @MainActor protocol PlayEngine: AnyObject {
+    /// Well-known games and whether they run, for someone with no library yet.
+    var known: [Game] { get }
     func install(_ game: Game) -> AsyncStream<InstallEvent>
     func launch(_ game: Game, signedIn: @escaping @MainActor () -> Bool) -> AsyncStream<LaunchEvent>
     func setUp(steps: Int, download: Int) -> AsyncStream<SetupEvent>

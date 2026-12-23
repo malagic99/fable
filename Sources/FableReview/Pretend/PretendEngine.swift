@@ -12,6 +12,8 @@ import Foundation
     /// 1 feels like the real thing; 5 skips ahead.
     var speed = 1.0
 
+    var known: [Game] { SampleLibrary.all }
+
     func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds / speed)) }
 
     private func stream<E: Sendable>(_ body: @escaping @MainActor (AsyncStream<E>.Continuation) async -> Void) -> AsyncStream<E> {

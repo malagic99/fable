@@ -17,7 +17,7 @@ import SwiftUI
 }
 @MainActor final class Delegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ n: Notification) { NSWindow.allowsAutomaticWindowTabbing = false }
-    func applicationDidFinishLaunching(_ n: Notification) { NSApp.setActivationPolicy(.regular); ReviewKit.shared.listenForKeys(); if let i = CommandLine.arguments.firstIndex(of: "--check") { Task { await SelfCheck.run(shots: CommandLine.arguments.dropFirst(i + 1).first) } } else { NSApp.activate() } }
+    func applicationDidFinishLaunching(_ n: Notification) { ReviewKit.shared.listenForKeys(); let checking = CommandLine.arguments.contains("--check"); NSApp.setActivationPolicy(checking ? .accessory : .regular); if let i = CommandLine.arguments.firstIndex(of: "--check") { Task { await SelfCheck.run(shots: CommandLine.arguments.dropFirst(i + 1).first) } } else { NSApp.activate() } }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { !CommandLine.arguments.contains("--check") }
 }
 @MainActor @Observable final class ReviewKit {
@@ -66,6 +66,8 @@ import SwiftUI
     }
     /// False when the event was used here.
     private func handle(_ e: NSEvent) -> Bool {
+        // The check posts its own keys, stamped 0. Real ones aren't meant for it.
+        if CommandLine.arguments.contains("--check"), e.type == .keyDown, e.timestamp != 0 { return false }
         guard let w = e.window, w.identifier?.rawValue.hasPrefix("main") == true, w.attachedSheet == nil, app.s.setUp else { return true }
         if e.type == .leftMouseDown {
             if e.clickCount == 2, Date().timeIntervalSince(app.coverClick) < 0.6, let g = app.selected, g.installed { app.coverClick = .distantPast; app.note("Double-clicked a cover"); app.play(g.id); return false }

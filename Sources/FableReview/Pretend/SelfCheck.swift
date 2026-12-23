@@ -8,6 +8,9 @@ import Vision
     static func expect(_ ok: Bool, _ what: String) { print(ok ? "ok   " : "FAIL ", what); if !ok { failed += 1 } }
     static func until(_ s: Double = 6, _ ok: () -> Bool) async -> Bool { for _ in 0..<Int(s * 50) { if ok() { return true }; try? await Task.sleep(for: .milliseconds(20)) }; return ok() }
     static func run(shots: String?) async {
+        // No window is on screen, so macOS may put the app to sleep mid-check.
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Checking the screens")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
         // Far off any screen, and never in front.
         let hide = { for w in NSApp.windows where w.frame.origin.x > -8000 { w.setFrameOrigin(.init(x: -9000, y: -9000)) } }
         hide()
@@ -22,8 +25,9 @@ import Vision
         expect(n == 6, "setup finishes its six steps")
         e.nextSetup = .offline; var why = ""; for await x in e.setUp(steps: 6, download: 3) { if case .failed(_, let w) = x { why = w } }
         expect(why.contains("internet"), "setup reports a lost connection"); e.nextSetup = .fine
-        app.s.setUp = true; app.s.bottles = [Bottle(name: "Steam Ready")]
+        app.s.selected = 1091500; app.s.setUp = true; app.s.bottles = [Bottle(name: "Steam Ready")]
         kit.session.start(); kit.signIn()
+        expect(app.selected?.name == "Cyberpunk 2077", "the game picked before setup is the first one shown after it")
         expect(app.games.count == SampleLibrary.all.count && Set(app.games.map(\.id)).count == app.games.count, "signing in brings \(app.games.count) games, none twice")
         app.query = "p2"; expect(app.listed.first?.name == "Portal 2", "“p2” finds Portal 2")
         app.query = "wtcher"; expect(app.listed.isEmpty, "nonsense finds nothing")
@@ -60,6 +64,7 @@ import Vision
         for x in [12.0, 100, 188] { expect(await menuOpens(at: x), "a dropdown opens when clicked \(Int(x)) points in") }
         await newcomer(to: shots.map { URL(filePath: $0) })
         if let shots { await draw(to: URL(filePath: shots)) }
+        expect(!NSApp.isActive, "the check never takes the keyboard from the person at the Mac")
         print(failed == 0 ? "ALL PASSED" : "\(failed) FAILED"); exit(failed == 0 ? 0 : 1)
     }
     /// Clicks a dropdown for real, off-screen, and closes its menu at once.
@@ -136,7 +141,12 @@ import Vision
         func shot(_ name: String, _ w: CGFloat, _ h: CGFloat, wait: Double = 0.5, _ v: some View) async { _ = await picture(name, w, h, wait: wait, to: dir, v) }
         let root = RootView(footnote: "Review copy")
         kit.engine.speed = 1; app.launch = nil; app.toast = nil; app.steamWindow = false
-        app.s = Saved(); await shot("1-setup", 1240, 820, root)
+        app.s = Saved(); await shot("1-setup", 1240, 820, wait: 1, root)
+        for (n, w, h, l) in [("small", 900.0, 600.0, Look.deep), ("wide", 1728, 1080, .deep), ("light", 1240, 820, .light)] { app.s.look = l; await shot("1-setup-\(n)", w, h, wait: 1, root) }
+        app.s.look = .deep; app.s.selected = 1245620; await shot("1-setup-picked", 1240, 820, root); await shot("1-setup-picked-small", 900, 600, root)
+        func at(_ step: Int, _ w: CGFloat, _ h: CGFloat, typed: String = "") async { await shot("1-setup-step\(step)-\(Int(w))\(typed)", w, h, wait: 2.5, FirstSetup(footnote: "Review copy", step: step, query: typed).font(.system(size: 15)).foregroundStyle(Look.deep.ink).background(Look.deep.page).environment(\.look, .deep).environment(\.colorScheme, .dark)) }
+        for i in [1, 2] { await at(i, 1240, 820); await at(i, 900, 600) }
+        for t in ["doom", "apex", "zelda"] { await at(0, 1240, 820, typed: t) }
         app.s = SampleLibrary.lived(); await shot("2-game-dark", 1240, 820, root)
         app.s.look = .midnight; app.open(1245620); await shot("3-install-page", 1240, 820, root)
         app.s.look = .deep; app.play(1091500); await shot("4-launch-deep", 1240, 820, wait: 2.5, root); app.cancelLaunch(); app.launch = nil
