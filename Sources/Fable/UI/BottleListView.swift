@@ -7,6 +7,8 @@ struct BottleListView: View {
     @EnvironmentObject private var toastCenter: ToastCenter
     @State private var isShowingCreateSheet = false
     @State private var isShowingSteamSheet = false
+    /// An older backup Fable can't confirm, waiting for the user's answer.
+    @State private var unconfirmedArchive: URL?
     @State private var isImporting = false
 
     private static let steamTemplate = BottleTemplateCatalog.all
@@ -71,6 +73,16 @@ struct BottleListView: View {
                 title: "New Steam Bottle"
             )
         }
+        .confirmationDialog(
+            L10n.string("archive.unconfirmed.title"),
+            isPresented: Binding(get: { unconfirmedArchive != nil }, set: { if !$0 { unconfirmedArchive = nil } }),
+            presenting: unconfirmedArchive
+        ) { archive in
+            Button(L10n.string("archive.unconfirmed.import")) { importArchive(archive, acceptingUnconfirmed: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(L10n.string("archive.unconfirmed") + " " + L10n.string("archive.unconfirmed.safe"))
+        }
         .navigationDestination(for: Bottle.ID.self) { id in
             BottleDetailView(bottleID: id)
         }
@@ -81,14 +93,21 @@ struct BottleListView: View {
         guard !isImporting,
               let archive = FilePicker.chooseFile(extension: BottleArchive.pathExtension)
         else { return }
+        importArchive(archive)
+    }
+
+    private func importArchive(_ archive: URL, acceptingUnconfirmed: Bool = false) {
+        guard !isImporting else { return }
         isImporting = true
         toastCenter.success(L10n.string("toast.bottle.importing", archive.lastPathComponent))
         Task {
             defer { isImporting = false }
             do {
-                let unpacked = try await BottleArchive.unpack(archive)
+                let unpacked = try await BottleArchive.unpack(archive, acceptingUnconfirmed: acceptingUnconfirmed)
                 let imported = try bottleManager.importBottle(unpacked)
                 toastCenter.success(L10n.string("toast.bottle.imported", imported.name))
+            } catch ArchiveError.unconfirmed {
+                unconfirmedArchive = archive
             } catch {
                 toastCenter.error(error.localizedDescription)
             }

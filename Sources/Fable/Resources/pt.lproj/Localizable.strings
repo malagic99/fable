@@ -484,6 +484,12 @@
 "Memory"                      = "Memória";
 "memdiet.footer"              = "Limita o pool de streaming de texturas do jogo a %@ MB para não crescer até travar — a memória unificada é compartilhada com a GPU. Ajustado aos seus %@ GB. Reversível; edita o Engine.ini do jogo.";
 "memdiet.error.not_unreal"    = "Não foi encontrada a configuração do Unreal Engine deste jogo — a Dieta de memória só se aplica a jogos Unreal que já rodaram pelo menos uma vez.";
+"memdiet.error.unreadable" = "O Fable não consegue ler o Engine.ini deste jogo, então não alterou o arquivo.";
+"install.kept_existing" = "“%1$@” já estava nesta garrafa e não foi alterado. A nova cópia está em “%2$@”.";
+"archive.unconfirmed.title" = "Importar este backup mesmo assim?";
+"archive.unconfirmed.import" = "Importar mesmo assim";
+"archive.unconfirmed" = "O Fable não consegue confirmar que este backup está intacto. Ele foi criado por uma versão anterior do Fable, cuja verificação pode falhar em backups bons que contêm arquivos parcialmente vazios.";
+"archive.unconfirmed.safe" = "Ele vira uma garrafa nova; suas outras garrafas não são alteradas.";
 "nudge.memory_pressure"       = "A memória está no limite — o jogo compartilha um único pool com a GPU. Feche outros apps ou baixe a qualidade das texturas antes que trave. Ative a Dieta de memória no jogo para limitá-la no próximo início.";
 
 /* Experimental: GPTK 4 D3DMetal paired with Sikarugir's Wine */

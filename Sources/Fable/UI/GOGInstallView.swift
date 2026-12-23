@@ -88,12 +88,14 @@ struct GOGInstallView: View {
                 message: redistInstaller.currentInstall
             )
 
-        case .done:
+        case .done(let directory):
             SheetStatusView(
                 systemImage: "checkmark.circle.fill",
                 tint: .green,
                 title: "Extracted",
-                message: "Pick the game's .exe to add it to this bottle."
+                message: (gameInstaller.existingFolderKept.map {
+                    L10n.string("install.kept_existing", $0, directory.lastPathComponent) + " "
+                } ?? "") + "Pick the game's .exe to add it to this bottle."
             )
             if let registrationError {
                 Text(registrationError)
