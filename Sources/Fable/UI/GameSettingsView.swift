@@ -21,6 +21,8 @@ struct GameSettingsView: View {
     @State private var backendOverride: GraphicsBackend? = nil
     @State private var triggerOverride: TriggerProfile? = nil
     @State private var controllerMode: ControllerMode = .automatic
+    @State private var controllerStatus: ControllerStatus?
+    @State private var padChanges = 0
     @State private var performance = PerformanceOptions()
     @State private var notes = ""
     @State private var isShowingTriggers = false
@@ -257,6 +259,22 @@ struct GameSettingsView: View {
             )
         }
         .task(id: game.id) { await loadRecommendation() }
+        .onReceive(HIDControllerScanner.changes) { padChanges += 1 }
+        // Follows what is picked here, saved or not.
+        .task(id: "\(controllerMode) \(effectiveBackend) \(padChanges)") {
+            var staged = game
+            staged.controllerMode = controllerMode
+            staged.graphicsBackend = backendOverride
+            while !Task.isCancelled {
+                let status = await gameLauncher.controllerStatus(for: staged, in: bottle)
+                // A slower, older answer must not replace a newer one.
+                if Task.isCancelled { return }
+                controllerStatus = status
+                // "Quit everything" must go away once that is done.
+                guard status?.waitsForBottle == true else { return }
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
         .sheet(isPresented: $isShowingTriggers) {
             TriggerProfileSheet(title: "DualSense Triggers — \(game.name)",
                                 profile: triggerOverride ?? bottle.triggerProfile) { profile in
@@ -275,31 +293,9 @@ struct GameSettingsView: View {
 
     /// What the picker's choice means for this game, and when it applies.
     private var controllerFooter: String {
-        var unsaved = game
-        unsaved.controllerMode = controllerMode
-        let decision = ControllerRouting.decision(
-            for: unsaved, in: bottle, driveC: bottleManager.driveCDirectory(for: bottle))
-        var text = Self.controllerFooterText(decision)
-        if decision.needsNewerEngine, decision.reason != .sonyPadLibraryOldEngine {
-            text += " " + L10n.string("game.controller.footer.engine_note", GraphicsBackend.sikarugir11.shortName)
-        }
-        return text + " " + L10n.string("game.controller.footer.applies")
-    }
-
-    nonisolated static func controllerFooterText(_ decision: ControllerRouting.Decision) -> String {
-        let route = L10n.string(decision.route == .xinput
-                                ? "game.controller.route.xbox" : "game.controller.route.playstation")
-        switch decision.reason {
-        case .gameSetting:
-            return L10n.string(decision.route == .xinput
-                               ? "game.controller.footer.xbox" : "game.controller.footer.playstation")
-        case .recipe: return L10n.string("game.controller.footer.recipe", route)
-        case .sonyPadLibrary: return L10n.string("game.controller.footer.sony_library")
-        case .sonyPadLibraryOldEngine:
-            return L10n.string("game.controller.footer.sony_old_engine", GraphicsBackend.sikarugir11.shortName)
-        case .xinputOnly: return L10n.string("game.controller.footer.xinput_only")
-        case .bottleDefault: return L10n.string("game.controller.footer.bottle", route)
-        }
+        let applies = L10n.string("game.controller.footer.applies")
+        guard let status = controllerStatus else { return applies }
+        return [status.line, status.why, status.problem ?? applies].joined(separator: " ")
     }
 
     /// A picker line with what applies on this Mac: the engine test result

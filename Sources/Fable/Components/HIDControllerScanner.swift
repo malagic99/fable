@@ -1,4 +1,6 @@
 import Foundation
+import Combine
+import GameController
 import IOKit.hid
 
 /// Finds game controllers that macOS's GameController framework doesn't report.
@@ -52,15 +54,32 @@ enum HIDControllerScanner {
     /// DualShock 4.
     static let sonyVendorID = 0x054C
 
-    /// The first PlayStation pad among `devices` that is connected over
-    /// Bluetooth. Wine rewrites such a pad's input into a cut-down report
-    /// until a game writes to it, so a game that reads the pad itself
-    /// (Sony's library) can get nothing usable. USB has no such step.
+    /// The first PlayStation pad among `devices` on Bluetooth.
     static func playStationPadOnBluetooth(in devices: [Device]) -> Device? {
+        playStationPad(in: devices, on: "Bluetooth")
+    }
+
+    /// How a PlayStation pad is connected; a cable wins when there are two.
+    /// Some games read these pads themselves over a cable only (see
+    /// ``ControllerRouting/SonyStart``).
+    static func playStationPadLink(in devices: [Device]) -> ControllerRouting.PadLink {
+        if playStationPad(in: devices, on: "USB") != nil { return .cable }
+        return playStationPadOnBluetooth(in: devices) != nil ? .bluetooth : .none
+    }
+
+    private static func playStationPad(in devices: [Device], on transport: String) -> Device? {
         devices.first {
             $0.vendorID == sonyVendorID && $0.presentsAsGamepad
-                && $0.transport?.caseInsensitiveCompare("Bluetooth") == .orderedSame
+                && $0.transport?.caseInsensitiveCompare(transport) == .orderedSame
         }
+    }
+
+    /// Sends whenever a controller connects or leaves.
+    static var changes: AnyPublisher<Void, Never> {
+        let center = NotificationCenter.default
+        return center.publisher(for: .GCControllerDidConnect)
+            .merge(with: center.publisher(for: .GCControllerDidDisconnect))
+            .map { _ in }.receive(on: RunLoop.main).eraseToAnyPublisher()
     }
 
     /// Every HID device that is, or plausibly is, a game controller.

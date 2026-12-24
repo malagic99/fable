@@ -43,6 +43,17 @@ final class DualSenseHIDWriter {
         }
     }
 
+    /// The run loop keeps the manager and its callbacks alive, and they hold a
+    /// plain pointer to this object: without this, the next DualSense that
+    /// connects after it is gone crashes Fable.
+    deinit {
+        guard let manager else { return }
+        IOHIDManagerRegisterDeviceMatchingCallback(manager, nil, nil)
+        IOHIDManagerRegisterDeviceRemovalCallback(manager, nil, nil)
+        IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
+        IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+    }
+
     private func attach(_ device: IOHIDDevice) {
         self.device = device
         let transport = IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String ?? ""

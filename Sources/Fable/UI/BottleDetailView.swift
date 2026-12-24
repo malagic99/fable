@@ -50,14 +50,14 @@ struct BottleDetailView: View {
                     commitStuckSteam(bottle, announce: false)
                     // Self-heal: keep the prefix's Retina mode matching the
                     // bottle's saved setting (off-by-default fixes corner-render).
-                    if bottle.status == .ready && !isAnyGameRunning(in: bottle) {
+                    if bottle.status == .ready && !isAnyGameRunning(in: bottle)
+                        && !bottleManager.exportingBottles.contains(bottle.id) {
                         Task {
                             await wineManager.reconcileRetinaMode(
                                 bottle.retinaMode, at: bottleManager.prefixDirectory(for: bottle)
                             )
-                            await wineManager.reconcilePlayStationPadsAsXInput(
-                                bottle.playStationPadsAsXInput, at: bottleManager.prefixDirectory(for: bottle)
-                            )
+                            // After Retina, which can start Wine.
+                            await gameLauncher.restorePlayStationPads(in: bottle)
                         }
                     }
                 }
@@ -174,7 +174,8 @@ struct BottleDetailView: View {
                     get: { bottle.playStationPadsAsXInput },
                     set: { setPlayStationPadsAsXInput($0, bottle: bottle) }
                 ))
-                .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle))
+                .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle)
+                          || bottleManager.exportingBottles.contains(bottle.id))
                 .help("The default for games Fable can't classify. Fable picks per game when it can tell, and each game's settings can override it.")
             } header: {
                 Text("Controllers")
@@ -919,21 +920,14 @@ struct BottleDetailView: View {
     }
 
     private func setPlayStationPadsAsXInput(_ enabled: Bool, bottle: Bottle) {
-        // Same shape as Retina: persist, write the registry, revert on failure.
-        do {
-            try bottleManager.setPlayStationPadsAsXInput(enabled, for: bottle.id)
-        } catch {
-            errorMessage = error.localizedDescription
-            return
-        }
         Task {
             do {
-                try await wineManager.setPlayStationPadsAsXInput(
-                    enabled, at: bottleManager.prefixDirectory(for: bottle)
-                )
-                errorMessage = nil
+                switch try await gameLauncher.setPlayStationPadsAsXInput(enabled, for: bottle) {
+                case .applied: errorMessage = nil
+                case .whenBottleStops: toastCenter.advise(L10n.string("controller.switch_later", bottle.name))
+                case .notSaved: errorMessage = L10n.string("controller.problem.not_saved")
+                }
             } catch {
-                try? bottleManager.setPlayStationPadsAsXInput(!enabled, for: bottle.id)
                 errorMessage = error.localizedDescription
             }
         }

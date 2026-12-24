@@ -26,6 +26,14 @@ a full quality check of Fable.
   settings and play time, and puts them back if you install the game again. A
   game whose files are only missing, for example during an update, stays.
 - **Adaptive triggers apply right away** to a game started inside Steam.
+- **Controllers work with more games, from any store.** Fable looks at the
+  game's own files to choose PlayStation or Xbox mode, and uses Xbox mode over
+  Bluetooth where the engine needs it. The game's settings say which mode it
+  gets, why, and what to do if something is wrong. Checked by playing 007 First
+  Light over Bluetooth and Jackbox; other games may still need the mode set by
+  hand.
+- **DOS and 16-bit Windows games are refused with a reason.** They can't run
+  here, and used to be added and then hang without a window.
 - **An engine test that couldn't start is no longer a failed engine,** and
   cancelling a start isn't one either.
 - **Easy Anti-Cheat and PunkBuster are warnings now.** Single-player often
