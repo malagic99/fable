@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+**Stop and Undo do only what they say, and your files are safer.** Fixes from
+a full quality check of Fable.
+
+- **Fable sees games that a launcher started.** Before, Play could end such a
+  game, or start a second engine in the same bottle.
+- **Stop closes only that game.** Steam, stores and other games stay open. If
+  Fable can't tell which program is the game, it says so and usually closes
+  nothing.
+- **Undo either works or changes nothing.** If it fails halfway, the bottle
+  goes back to how it was. Fable asks before it deletes the state that your
+  last Undo kept.
+- **A bottle can't change while it's in use.** It can't be deleted or changed
+  while something is being installed into it, copied into it or exported. If
+  you quit during a copy or an export, Fable asks first.
+- **Adding games copies everything.** Empty folders and linked files come
+  along, and games copied from a disc can save their settings.
+- **Installers that hand over to a second window are waited for.** Finish Now
+  is there for one that never ends.
+- **Steam games that share a folder are told apart,** such as Half-Life and
+  Counter-Strike. Games in another Steam library say so.
+- **Adaptive triggers apply right away** to a game started inside Steam.
+- **An engine test that couldn't start is no longer a failed engine,** and
+  cancelling a start isn't one either.
+- **Easy Anti-Cheat and PunkBuster are warnings now.** Single-player often
+  works with them; online play doesn't.
+- **Exports for friends leave out more sign-ins:** Epic, GOG, EA, Ubisoft,
+  Battle.net and Rockstar, besides Steam. Other launchers may still be in
+  there.
+- **Restarting Fable for a new language works.**
+
+Not tested: real games. Starting and stopping was checked with small Windows
+programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT.
+
 ## v1.4.5 — 2026-12-23
 
 **Setting up Fable on a new Mac works again.** Files Fable downloads for its
