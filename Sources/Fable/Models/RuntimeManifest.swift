@@ -118,6 +118,10 @@ enum RuntimeIntegrity {
             case .typeRegular:
                 let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
                 entries[relative] = .init(sha256: try sha256(ofFileAt: path), size: size)
+            case .typeDirectory where FileAccess.of(URL(filePath: path)) == .blocked:
+                // The walk skips such a folder silently, and its files would
+                // count as missing.
+                throw CocoaError(.fileReadNoPermission, userInfo: [NSFilePathErrorKey: path])
             default:
                 continue    // directories carry nothing of their own
             }
@@ -256,7 +260,7 @@ enum RuntimeIntegrity {
         var report = Report(
             manifestID: manifest.id, origin: manifest.origin, recordedAt: manifest.createdAt,
             checkedFiles: manifest.entries.count)
-        for (path, recorded) in manifest.entries {
+        for (path, recorded) in manifest.entries where !isFinderFile(path) {
             guard let found = disk[path] else { report.missing.append(path); continue }
             if recorded.link != nil, found.link != nil {
                 if recorded.link != found.link { report.relinked.append(path) }
@@ -264,9 +268,15 @@ enum RuntimeIntegrity {
                 report.modified.append(path)
             }
         }
-        report.added = disk.keys.filter { manifest.entries[$0] == nil }
+        report.added = disk.keys.filter { manifest.entries[$0] == nil && !isFinderFile($0) }
         report.missing.sort(); report.modified.sort(); report.relinked.sort(); report.added.sort()
         return report
+    }
+
+    /// Finder leaves these in any folder it shows. They say nothing about the
+    /// engine.
+    private static func isFinderFile(_ path: String) -> Bool {
+        (path as NSString).lastPathComponent == ".DS_Store"
     }
 }
 

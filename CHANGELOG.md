@@ -31,6 +31,11 @@ a full quality check of Fable.
   Battle.net and Rockstar, besides Steam. Other launchers may still be in
   there.
 - **Restarting Fable for a new language works.**
+- **Checking an engine ignores Finder's own files.** Opening its folder in
+  Finder made Fable say that the engine had changed.
+- **Fable answers from a terminal,** for scripts and coding agents: bottles,
+  games, engines, test results and the Doctor, as JSON. It only reads. See
+  [docs/CLI.md](docs/CLI.md).
 
 Not tested: real games. Starting and stopping was checked with small Windows
 programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT.

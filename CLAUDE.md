@@ -15,6 +15,7 @@ Fable is a native Swift macOS app that runs Windows games on Apple Silicon throu
 ## Build, test, package
 
 - `swift build` and `swift test`. CI runs both and is required on `main`.
+- To look at real bottles, games, engines or logs, use Fable's read-only commands ([docs/CLI.md](docs/CLI.md)) instead of opening its files: `swift run Fable --cli games list`.
 - Release-affecting changes: `scripts/make-app.sh` then `scripts/check-app.sh Fable.app`.
 - Releases only through `scripts/release.sh prepare|publish <version>` (`FABLE_PRERELEASE=1` for a pre-release). New user-facing capability = minor bump, everything else = patch; not every merge needs a release.
 - Report exactly which commands ran and their results. Never invent a result; if something can't be run here, say so.

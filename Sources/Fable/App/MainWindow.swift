@@ -1,6 +1,6 @@
 import SwiftUI
 
-@main
+/// The app. Started by ``FableMain``, unless Fable was run as a command.
 struct FableApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var appState: AppState

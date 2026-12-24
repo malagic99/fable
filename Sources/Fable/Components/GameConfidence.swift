@@ -94,7 +94,10 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
     @MainActor
     static func assessment(
         _ game: Game, in bottle: Bottle, recipes: UserRecipeStore, quirks: QuirkService,
-        stats: GameStatsStore.Stats? = nil
+        stats: GameStatsStore.Stats? = nil,
+        engineTest: @MainActor (GraphicsBackend, String) -> CanaryResult? = {
+            CanaryStore.latestCached(backend: $0, engineKey: $1)
+        }
     ) -> Assessment {
         let backend = game.graphicsBackend ?? bottle.graphicsBackend
         let recipe = recipes.recipe(forExecutablePath: game.executablePath)
@@ -104,7 +107,7 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
             recipe: recipe, backend: backend,
             findings: quirks.findings(forGameNamed: game.name), stats: stats,
             engineKey: engineKey,
-            engineTest: engineKey.flatMap { CanaryStore.latestCached(backend: backend, engineKey: $0) })
+            engineTest: engineKey.flatMap { engineTest(backend, $0) })
     }
 
     /// Pure, so the rules are tested without a bottle. A blocker always wins

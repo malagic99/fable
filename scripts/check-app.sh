@@ -30,10 +30,14 @@ for lang in $LANGUAGES; do
     [[ "$localizations" == *"\"$lang\""* ]] || fail "CFBundleLocalizations ($localizations) does not list $lang"
 done
 
+# Starts without a window, and proves the program runs at all.
+answer=$("$APP/Contents/MacOS/Fable" --cli version 2>/dev/null || true)
+[[ "$answer" == *'"command" : "version"'* ]] || fail "“Fable --cli version” gives no answer"
+
 codesign --verify --strict "$APP" || fail "code signature does not verify"
 
 if (( failures > 0 )); then
     echo "$APP: $failures problem(s)" >&2
     exit 1
 fi
-echo "$APP: executable, resource bundle, ${(j:, :)LANGUAGES} localizations and signature OK"
+echo "$APP: executable, resource bundle, ${(j:, :)LANGUAGES} localizations, command mode and signature OK"

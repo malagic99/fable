@@ -32,6 +32,16 @@ final class GameStatsStore: ObservableObject {
             guard let engineKey, let secondsByEngine else { return totalSeconds }
             return secondsByEngine[engineKey] ?? 0
         }
+
+        /// See ``GameStatsStore/crossBackendCrash(_:)``.
+        var crossBackendCrash: (signature: String, backends: [String])? {
+            guard let signatures = crashSignatures else { return nil }
+            let bySignature = Dictionary(grouping: signatures.keys, by: { signatures[$0]! })
+            guard let (signature, backends) = bySignature.first(where: { $0.value.count >= 2 }) else {
+                return nil
+            }
+            return (signature, backends.sorted())
+        }
     }
 
     @Published private(set) var stats: [UUID: Stats] = [:]
@@ -125,12 +135,7 @@ final class GameStatsStore: ObservableObject {
     /// The signature seen on two or more DIFFERENT backends, if any —
     /// the tell that the crash is the game's own doing.
     func crossBackendCrash(_ id: UUID) -> (signature: String, backends: [String])? {
-        guard let signatures = stats[id]?.crashSignatures else { return nil }
-        let bySignature = Dictionary(grouping: signatures.keys, by: { signatures[$0]! })
-        guard let (signature, backends) = bySignature.first(where: { $0.value.count >= 2 }) else {
-            return nil
-        }
-        return (signature, backends.sorted())
+        stats[id]?.crossBackendCrash
     }
 
     // MARK: Notes

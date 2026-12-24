@@ -90,7 +90,7 @@ final class BottleManager: ObservableObject {
         return copies
     }
 
-    private static let metadataFilename = "bottle.json"
+    private static let metadataFilename = BottleFolder.metadataFilename
 
     init(bottlesDirectory: URL = AppPaths.bottles) {
         self.bottlesDirectory = bottlesDirectory
@@ -116,33 +116,11 @@ final class BottleManager: ObservableObject {
     // MARK: Loading
 
     func loadBottles() {
-        let fm = FileManager.default
-        let contents = (try? fm.contentsOfDirectory(
-            at: bottlesDirectory,
-            includingPropertiesForKeys: nil,
-            options: .skipsHiddenFiles
-        )) ?? []
-
-        bottles = contents
-            .compactMap { dir -> Bottle? in
-                let metadata = dir.appending(path: Self.metadataFilename)
-                guard let data = try? Data(contentsOf: metadata) else { return nil }
-                guard let bottle = try? JSONDecoder().decode(Bottle.self, from: data) else {
-                    NSLog("Fable: skipping %@: its bottle.json can't be read", dir.lastPathComponent)
-                    return nil
-                }
-                // Every path is built from the id, so a bottle must live in
-                // the folder its id names. A Finder copy ("<id> copy") would
-                // otherwise show as a second bottle whose Delete removes the
-                // original folder (scan 2026-12-04, Medium 8).
-                guard dir.lastPathComponent == bottle.id.uuidString else {
-                    NSLog("Fable: skipping %@: it holds bottle %@, which belongs in its own folder",
-                          dir.lastPathComponent, bottle.id.uuidString)
-                    return nil
-                }
-                return bottle
-            }
-            .sorted { $0.createdAt < $1.createdAt }
+        let found = BottleFolder.read(bottlesDirectory)
+        for skipped in found.unreadable {
+            NSLog("Fable: skipping %@: %@", skipped.folder, skipped.reason.text)
+        }
+        bottles = found.bottles
 
         // Cloned bottles used to keep their games' ids, and playtime, notes,
         // the running state and one-tile identity are all keyed by game id,
