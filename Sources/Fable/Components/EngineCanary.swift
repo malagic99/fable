@@ -64,6 +64,9 @@ struct CanaryResult: Codable, Equatable, Sendable {
     /// The first rung that did not pass.
     var firstProblem: CanaryRung? { rungs.first { $0.status != .passed } }
     var hasFailure: Bool { rungs.contains { $0.status == .failed } }
+    /// The test program never got to run for a reason that may be the Mac's
+    /// (no Rosetta, a full disk, too busy), so the engine isn't judged.
+    var neverStarted: Bool { rungs.first?.status == .inconclusive }
     /// Every rung passed, and the run reached a frame shown in a window.
     /// Results from before the window rung existed don't count.
     var provesRuntime: Bool { allPassed && rungs.contains { $0.id == .present } }
@@ -159,6 +162,14 @@ enum EngineCanary {
             }
         }()
 
+        /// The program never ran, and nothing shows that the engine is why. A
+        /// hang after `pe` is how a broken renderer looks, so that one counts.
+        let neverStarted: Bool = switch exit {
+        case .couldNotStart: true
+        case .timedOut: facts["pe"] == nil && crash == nil
+        case .exited: false
+        }
+
         var result: [CanaryRung] = []
         var stopped = false
 
@@ -174,7 +185,7 @@ enum EngineCanary {
                     // Not written: the run ended here, unless it ran to the end
                     // and simply never reported this (a program/runner mismatch).
                     result.append(CanaryRung(
-                        id: id, status: finished ? .inconclusive : .failed,
+                        id: id, status: finished || neverStarted ? .inconclusive : .failed,
                         detail: finished ? "no result reported" : stopReason))
                     stopped = !finished
                     return
@@ -337,7 +348,10 @@ enum CanaryStore {
         return results
     }
 
+    /// Keeps `result`, unless its test never got going: that says nothing
+    /// about the engine, and must not replace a result that does.
     static func save(_ result: CanaryResult, to file: URL = fileURL) {
+        guard !result.neverStarted else { return }
         var all = load(from: file)
         all[key(backend: result.backend, engineKey: result.engineKey)] = result
         let encoder = JSONEncoder()

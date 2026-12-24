@@ -6,6 +6,7 @@ enum BottleError: LocalizedError, Equatable {
     case notFound
     case seedFailed(String)
     case busyExporting
+    case busyInstalling(String)
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +20,8 @@ enum BottleError: LocalizedError, Equatable {
             "Couldn't clone the Steam install: \(detail)"
         case .busyExporting:
             L10n.string("bottle.error.exporting")
+        case .busyInstalling(let name):
+            L10n.string("bottle.error.installing", name)
         }
     }
 }
@@ -30,11 +33,40 @@ enum BottleError: LocalizedError, Equatable {
 final class BottleManager: ObservableObject {
     @Published private(set) var bottles: [Bottle] = []
     /// Bottles being exported. Their prefix is read twice (checksum, then
-    /// tar), so nothing may launch, undo or delete in them meanwhile.
+    /// tar), so nothing may launch, install, undo or delete in them meanwhile.
     @Published private(set) var exportingBottles: Set<Bottle.ID> = []
+    /// The graphics choice each bottle is being set up for.
+    @Published private(set) var graphicsRequests: [Bottle.ID: GraphicsRequest] = [:]
+    /// Those still running, oldest first; the last one counts.
+    private var graphicsQueue: [Bottle.ID: [GraphicsRequest]] = [:]
 
     func setExporting(_ exporting: Bool, _ id: Bottle.ID) {
         if exporting { exportingBottles.insert(id) } else { exportingBottles.remove(id) }
+    }
+
+    /// Bottles something is being installed into: a Windows component, a
+    /// game's setup program. Often nothing of it runs in Wine for minutes,
+    /// while it downloads, so the process table can't tell.
+    @Published private(set) var installingBottles: Set<Bottle.ID> = []
+
+    func setInstalling(_ installing: Bool, _ id: Bottle.ID) {
+        if installing { installingBottles.insert(id) } else { installingBottles.remove(id) }
+    }
+
+    /// Bottles a game is being copied or unpacked into, with how many. Games
+    /// there can be played meanwhile, but the bottle can't go or change.
+    @Published private(set) var fillingBottles: [Bottle.ID: Int] = [:]
+
+    func whileFilling<T>(_ id: Bottle.ID, _ work: @MainActor () async throws -> T) async throws -> T {
+        fillingBottles[id, default: 0] += 1
+        defer { fillingBottles[id] = fillingBottles[id].flatMap { $0 > 1 ? $0 - 1 : nil } }
+        return try await work()
+    }
+
+    /// For what reads or replaces the whole bottle.
+    func refuseWhileChanging(_ bottle: Bottle) throws {
+        guard !exportingBottles.contains(bottle.id) else { throw BottleError.busyExporting }
+        guard !installingBottles.contains(bottle.id), fillingBottles[bottle.id] == nil else { throw BottleError.busyInstalling(bottle.name) }
     }
 
     /// Prefix of a folder a deleted bottle is renamed to before it's removed.
@@ -135,6 +167,14 @@ final class BottleManager: ObservableObject {
         for dir in contentsIncludingHidden(of: bottlesDirectory) where dir.lastPathComponent.hasPrefix(Self.trashPrefix) {
             Self.removeInBackground(dir)
         }
+        // And what an unfinished copy, extraction or export left in a bottle.
+        // A day old, so it can't belong to work that is still going on.
+        let directories = bottles.map(directory(for:))
+        Task.detached(priority: .utility) {
+            for directory in directories {
+                RestorePoints.removeLeftovers(bottleDirectory: directory, olderThan: .now.addingTimeInterval(-86_400))
+            }
+        }
 
         // A bottle still marked "provisioning" at load time was orphaned
         // by an app quit mid-setup — surface it as repairable.
@@ -188,7 +228,7 @@ final class BottleManager: ObservableObject {
         guard let index = bottles.firstIndex(where: { $0.id == id }) else {
             throw BottleError.notFound
         }
-        guard !exportingBottles.contains(id) else { throw BottleError.busyExporting }
+        try refuseWhileChanging(bottles[index])
         let trash = bottlesDirectory.appending(
             path: Self.trashPrefix + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.moveItem(at: directory(for: bottles[index]), to: trash)
@@ -212,6 +252,7 @@ final class BottleManager: ObservableObject {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw BottleError.emptyName }
         guard let source = bottle(with: id) else { throw BottleError.notFound }
+        try refuseWhileChanging(source)
         guard !bottles.contains(where: {
             $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
         }) else {
@@ -225,7 +266,8 @@ final class BottleManager: ObservableObject {
         clone.games = Self.withFreshGameIDs(source.games)
         clone.name = trimmed
         clone.createdAt = .now
-        clone.status = .ready
+        // A copy of a half-made bottle is half-made too, and needs Repair.
+        clone.status = source.status == .ready ? .ready : .broken
 
         let fm = FileManager.default
         try fm.createDirectory(
@@ -435,7 +477,7 @@ final class BottleManager: ObservableObject {
         guard let index = bottles.firstIndex(where: { $0.id == id }) else { return [] }
         let known = bottles[index].steamSyncedAppIDs ?? []
         let fresh = SteamLibrarySync.newGames(discovered, bottle: bottles[index], known: known)
-        let seen = known.union(discovered.map(\.appID))
+        let seen = known.union(SteamLibrarySync.seen(discovered, fresh: fresh, bottle: bottles[index]))
         if !fresh.isEmpty || seen != known {
             for game in fresh {
                 var added = Game(name: game.name, executablePath: game.executablePath, arguments: game.arguments)
@@ -458,7 +500,7 @@ final class BottleManager: ObservableObject {
     /// Runs the filesystem work off the main actor. Returns the names committed.
     /// Caller must ensure Steam isn't running for this bottle.
     func commitStuckSteamInstalls(in bottle: Bottle) async -> [String] {
-        guard let root = steamRoot(for: bottle) else { return [] }
+        guard !exportingBottles.contains(bottle.id), let root = steamRoot(for: bottle) else { return [] }
         return await Task.detached(priority: .utility) {
             SteamInstallCommitter.commitStuckInstalls(steamRoot: root)
         }.value
@@ -535,18 +577,22 @@ final class BottleManager: ObservableObject {
     /// Imports installed Heroic games into a bottle by symlinking each game's
     /// install directory under `drive_c/Heroic/<folder>` (no copy — even a
     /// multi-GB game is instant) and registering its exe. Idempotent: skips a
-    /// game whose exe path is already registered. Returns the titles imported.
+    /// game whose exe path is already registered. A game Heroic has moved gets
+    /// its link corrected. Returns the titles imported or corrected. One that
+    /// fails doesn't stop the rest: the error at the end names those.
     @discardableResult
     func importHeroicGames(_ games: [HeroicGame], into id: Bottle.ID) throws -> [String] {
         guard let index = bottles.firstIndex(where: { $0.id == id }) else {
             throw BottleError.notFound
         }
+        guard !exportingBottles.contains(id) else { throw BottleError.busyExporting }
         let fm = FileManager.default
         let heroicDir = driveCDirectory(for: bottles[index])
             .appending(path: "Heroic", directoryHint: .isDirectory)
         try fm.createDirectory(at: heroicDir, withIntermediateDirectories: true)
 
         var imported: [String] = []
+        var failed: [String] = []
         for game in games {
             let folder = game.folderName ?? game.installPath.lastPathComponent
             // Both names come from Heroic's own JSON. A folder that isn't one
@@ -556,18 +602,65 @@ final class BottleManager: ObservableObject {
             guard !folder.isEmpty, folder != ".", folder != "..", !folder.contains("/"),
                   !game.executable.hasPrefix("/"), !exeComponents.contains("..")
             else { continue }
-            let link = heroicDir.appending(path: folder, directoryHint: .isDirectory)
-            // Symlink the install dir in (leave an existing link/dir as-is).
-            if !fm.fileExists(atPath: link.path) {
-                try fm.createSymbolicLink(at: link, withDestinationURL: game.installPath)
+            do {
+                let link = try Self.linkHeroicGame(
+                    game, folder: folder, in: heroicDir, registered: bottles[index].games)
+                let exePath = "Heroic/\(link.name)/\(game.executable)"
+                if !bottles[index].games.contains(where: { $0.executablePath == exePath }) {
+                    var updated = bottles[index]
+                    updated.games.append(Game(name: game.title, executablePath: exePath))
+                    try save(updated)
+                    bottles[index] = updated
+                    imported.append(game.title)
+                } else if link.corrected {
+                    imported.append(game.title)
+                }
+            } catch {
+                NSLog("Fable: couldn't import %@ from Heroic: %@", game.title, "\(error)")
+                failed.append(game.title)
             }
-            let exePath = "Heroic/\(folder)/\(game.executable)"
-            guard !bottles[index].games.contains(where: { $0.executablePath == exePath }) else { continue }
-            bottles[index].games.append(Game(name: game.title, executablePath: exePath))
-            imported.append(game.title)
         }
-        if !imported.isEmpty { try save(bottles[index]) }
+        guard failed.isEmpty else { throw HeroicImportError.someFailed(failed, imported: imported.count) }
         return imported
+    }
+
+    /// The name of the link in `heroicDir` that leads to `game`, made if there
+    /// is none, and whether an outdated one was corrected.
+    ///
+    /// A link that leads nowhere may belong to a game from another store on an
+    /// unplugged drive, so it is only pointed elsewhere when this same game
+    /// uses it and is really in the new place. Anything else keeps its name,
+    /// and the new link gets the next free one.
+    private static func linkHeroicGame(
+        _ game: HeroicGame, folder: String, in heroicDir: URL, registered: [Game]
+    ) throws -> (name: String, corrected: Bool) {
+        let fm = FileManager.default
+        let install = game.installPath.standardizedFileURL.path
+        let others = try fm.contentsOfDirectory(atPath: heroicDir.path).filter { $0 != folder }.sorted()
+        let links = ([folder] + others).compactMap { name -> (name: String, target: String)? in
+            (try? fm.destinationOfSymbolicLink(atPath: heroicDir.appending(path: name).path)).map {
+                (name, URL(filePath: $0, relativeTo: heroicDir).standardizedFileURL.path)
+            }
+        }
+        if let link = links.first(where: { $0.target == install }) { return (link.name, false) }
+        // A real folder that has the game in it is used as it is.
+        if !links.contains(where: { $0.name == folder }),
+           fm.fileExists(atPath: heroicDir.appending(path: "\(folder)/\(game.executable)").path) {
+            return (folder, false)
+        }
+        if fm.fileExists(atPath: install), let outdated = links.first(where: { link in
+            !fm.fileExists(atPath: link.target) && registered.contains {
+                $0.name == game.title && $0.executablePath == "Heroic/\(link.name)/\(game.executable)"
+            }
+        }) {
+            let link = heroicDir.appending(path: outdated.name).path
+            try fm.removeItem(atPath: link)
+            try fm.createSymbolicLink(atPath: link, withDestinationPath: install)
+            return (outdated.name, true)
+        }
+        let link = DirectoryCopier.freeLocation(for: heroicDir.appending(path: folder))
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: install)
+        return (link.lastPathComponent, false)
     }
 
     func updateGame(_ game: Game, in id: Bottle.ID) throws {
@@ -588,10 +681,35 @@ final class BottleManager: ObservableObject {
         try save(bottles[index])
     }
 
+    /// A graphics choice being set up, which can take a long download.
+    struct GraphicsRequest: Equatable {
+        let id = UUID()
+        let backend: GraphicsBackend
+    }
+
+    /// Starts a graphics choice; it replaces one still being set up.
+    func requestGraphics(_ backend: GraphicsBackend, for id: Bottle.ID) -> GraphicsRequest {
+        let request = GraphicsRequest(backend: backend)
+        graphicsQueue[id, default: []].append(request)
+        graphicsRequests[id] = request
+        return request
+    }
+
+    func isLatest(_ request: GraphicsRequest, for id: Bottle.ID) -> Bool { graphicsRequests[id] == request }
+
+    func endGraphicsRequest(_ request: GraphicsRequest, for id: Bottle.ID) {
+        // One that was refused gives way to the one it replaced, if that is
+        // still being set up.
+        graphicsQueue[id]?.removeAll { $0 == request }
+        graphicsRequests[id] = graphicsQueue[id]?.last
+    }
+
     func setGraphics(backend: GraphicsBackend, config: DXMTConfig? = nil, for id: Bottle.ID) throws {
         guard let index = bottles.firstIndex(where: { $0.id == id }) else {
             throw BottleError.notFound
         }
+        graphicsQueue[id] = nil
+        graphicsRequests[id] = nil   // settled: one still downloading no longer counts
         bottles[index].graphicsBackend = backend
         if let config {
             bottles[index].dxmtConfig = config
@@ -750,10 +868,11 @@ final class BottleManager: ObservableObject {
     /// restore point first: Wine upgrades a prefix one way the first time a
     /// newer build runs it, so the restore point is the only way back. Clears
     /// the pins; the next launch stamps whatever it runs on. Callers stop the
-    /// bottle's Wine first (``GameLauncher/stopWine(in:)``).
-    func moveToNewestEngines(_ id: Bottle.ID) throws {
+    /// bottle's Wine first (``GameLauncher/stopWine(in:)``). `replacingUndo`
+    /// as in ``takeRestorePoint(_:reason:replacingUndo:at:)``.
+    func moveToNewestEngines(_ id: Bottle.ID, replacingUndo: Bool = false) throws {
         guard let source = bottle(with: id) else { throw BottleError.notFound }
-        try takeRestorePoint(id, reason: .engineMove)
+        try takeRestorePoint(id, reason: .engineMove, replacingUndo: replacingUndo)
         var runtime = source.runtime ?? BottleRuntime()
         runtime.pins = [:]
         try setRuntime(runtime, for: id)
@@ -772,16 +891,33 @@ final class BottleManager: ObservableObject {
     /// Wine; replacing it with, say, a point before a DXVK install silently
     /// lost it (scan 2026-12-04, Medium 9). Returns false when the earlier
     /// point was kept. Callers stop the bottle's Wine first.
+    ///
+    /// The state an undo put aside was promised to the user ("this can be
+    /// undone too"), so it is replaced only with `replacingUndo`: without it
+    /// this throws ``RestorePointError/wouldLoseUndoneState(date:games:)``.
     @discardableResult
-    func takeRestorePoint(_ id: Bottle.ID, reason: RestorePoint.Reason, at date: Date = .now) throws -> Bool {
+    func takeRestorePoint(
+        _ id: Bottle.ID, reason: RestorePoint.Reason, replacingUndo: Bool = false, at date: Date = .now
+    ) throws -> Bool {
         guard let bottle = bottle(with: id) else { throw BottleError.notFound }
-        if let existing = RestorePoints.load(bottleDirectory: directory(for: bottle)), existing.reason.isOneWay {
-            return false
+        if let existing = RestorePoints.load(bottleDirectory: directory(for: bottle)) {
+            if existing.reason.isOneWay { return false }
+            if !replacingUndo, let loss = undoneStateLoss(for: id) { throw loss }
         }
         try RestorePoints.save(
             RestorePoint(date: date, reason: reason, bottle: bottle),
             prefix: prefixDirectory(for: bottle), bottleDirectory: directory(for: bottle))
         return true
+    }
+
+    /// What a new restore point would delete for good, when the bottle's
+    /// current one holds the state its last undo put aside: when that was, and
+    /// the games that are only there. nil when there is nothing to ask about.
+    func undoneStateLoss(for id: Bottle.ID) -> RestorePointError? {
+        guard let bottle = bottle(with: id), let point = restorePoint(for: id), point.reason == .undo else { return nil }
+        let kept = RestorePoint(date: point.date, reason: .undo, bottle: bottle)
+        return .wouldLoseUndoneState(
+            date: point.date, games: RestorePoints.gamesLost(current: point.bottle, restoring: kept).map(\.name))
     }
 
     /// Puts the bottle back as its restore point has it — prefix and
@@ -792,16 +928,18 @@ final class BottleManager: ObservableObject {
     func undoToRestorePoint(_ id: Bottle.ID, at date: Date = .now) throws -> RestorePoint {
         guard let index = bottles.firstIndex(where: { $0.id == id }) else { throw BottleError.notFound }
         let current = bottles[index]
-        let restored = try RestorePoints.swap(
+        try refuseWhileChanging(current)
+        return try RestorePoints.swap(
             prefix: prefixDirectory(for: current), bottleDirectory: directory(for: current),
-            current: RestorePoint(date: date, reason: .undo, bottle: current))
-        var bottle = restored.bottle
-        bottle.id = current.id
-        bottle.name = current.name
-        bottle.status = .ready
-        bottles[index] = bottle
-        try save(bottle)
-        return restored
+            current: RestorePoint(date: date, reason: .undo, bottle: current)
+        ) { restored in
+            var bottle = restored.bottle
+            bottle.id = current.id
+            bottle.name = current.name
+            bottle.status = .ready
+            try save(bottle)
+            bottles[index] = bottle
+        }
     }
 
     func deleteRestorePoint(_ id: Bottle.ID) throws {

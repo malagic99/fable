@@ -114,11 +114,15 @@ enum ProcessRunner {
         return LaunchedProcess(process: process, exitCodes: exitCodes)
     }
 
+    /// Runs a process to its end. With `stopsWhenCancelled`, cancelling the
+    /// task ends the process and throws `CancellationError` once it is gone;
+    /// without it, the process always runs to its end.
     static func run(
         _ executable: URL,
         arguments: [String] = [],
         environment: [String: String]? = nil,
-        currentDirectory: URL? = nil
+        currentDirectory: URL? = nil,
+        stopsWhenCancelled: Bool = false
     ) async throws -> ProcessResult {
         let process = Process()
         process.executableURL = executable
@@ -160,14 +164,20 @@ enum ProcessRunner {
         async let stdoutData = read(stdoutPipe)
         async let stderrData = read(stderrPipe)
 
-        var exitCode: Int32 = -1
-        for await code in exitCodes { exitCode = code }
+        let child = LaunchedProcess(process: process, exitCodes: exitCodes)
+        let exitCode = await withTaskCancellationHandler {
+            await child.waitForExit()
+        } onCancel: {
+            if stopsWhenCancelled { child.terminate() }
+        }
 
-        return await ProcessResult(
+        let result = await ProcessResult(
             exitCode: exitCode,
             standardOutput: String(decoding: stdoutData, as: UTF8.self),
             standardError: String(decoding: stderrData, as: UTF8.self)
         )
+        if stopsWhenCancelled { try Task.checkCancellation() }
+        return result
     }
 
     /// Reads a pipe to EOF without holding one of Swift's shared threads.

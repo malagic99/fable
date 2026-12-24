@@ -25,6 +25,7 @@ struct GameSettingsView: View {
     @State private var notes = ""
     @State private var isShowingTriggers = false
     @State private var errorMessage: String?
+    @State private var undoLoss: UndoLossQuestion?
     @State private var dietStatus = MemoryDietLocator.Status(iniURL: nil, appliedPoolMB: nil)
     /// Fable's pick for this game, from the same scan the compatibility
     /// banner runs; nil until the scan is done, or when there's none.
@@ -240,6 +241,7 @@ struct GameSettingsView: View {
             }
         }
         .frame(width: 460, height: 520)
+        .confirmingUndoLoss($undoLoss)
         .onAppear {
             name = game.name
             arguments = game.arguments
@@ -376,15 +378,20 @@ struct GameSettingsView: View {
     /// to a newer Wine for good. Never under a running game: then the
     /// restore point is skipped and the bottle is upgraded at its next launch
     /// as before.
-    private func save() {
+    private func save(replacingUndo: Bool = false) {
         let before = game.graphicsBackend ?? bottle.graphicsBackend
         let after = backendOverride ?? bottle.graphicsBackend
         let busy = bottle.games.contains { gameLauncher.isRunning($0.id) }
         guard RestorePoints.isOneWay(from: before, to: after), !busy else { return apply() }
         Task {
             do {
+                if !replacingUndo, let loss = bottleManager.undoneStateLoss(for: bottle.id) { throw loss }
                 try await gameLauncher.stopWine(in: bottle)
-                try bottleManager.takeRestorePoint(bottle.id, reason: .backendSwitch(from: before, to: after))
+                try bottleManager.takeRestorePoint(
+                    bottle.id, reason: .backendSwitch(from: before, to: after), replacingUndo: replacingUndo)
+            } catch let loss as RestorePointError where loss != .none {
+                undoLoss = UndoLossQuestion(loss) { save(replacingUndo: true) }
+                return
             } catch {
                 errorMessage = error.localizedDescription
                 return

@@ -48,12 +48,13 @@ enum FilePicker {
     }
 
     /// A folder, with the confirm button named for the action.
-    static func chooseFolder(prompt: String) -> URL? {
+    static func chooseFolder(prompt: String, startingAt directory: URL? = nil) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.prompt = prompt
+        if let directory { panel.directoryURL = directory }
         return panel.runModal() == .OK ? panel.url : nil
     }
 

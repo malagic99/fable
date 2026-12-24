@@ -4,6 +4,7 @@ enum GameLaunchError: LocalizedError {
     case executableMissing(String)
     case executableOutsideBottle(String)
     case runtimeConflict(String)
+    case programInTheWay(String, bottle: String)
     case rosettaMissing
     case notConfigured
     case steamBridgeNeedsSikarugir
@@ -32,6 +33,8 @@ enum GameLaunchError: LocalizedError {
             L10n.string("rosetta.missing_at_launch")
         case .runtimeConflict(let bottle):
             "Another game in “\(bottle)” is running on a different Wine runtime. Stop it first — one bottle can't run two Wine versions at once."
+        case .programInTheWay(let program, let bottle):
+            L10n.string("launch.program_in_the_way", program, bottle)
         case .notConfigured:
             "Fable's launcher isn't ready yet — try again in a moment."
         case .steamBridgeNeedsSikarugir:
@@ -122,7 +125,7 @@ final class GameLauncher: ObservableObject {
     private var runningRuntime: [Game.ID: String] = [:]
     private var runningBottle: [Game.ID: Bottle.ID] = [:]
     /// The effective backend each run launched with (for crash correlation).
-    private var runningBackend: [Game.ID: GraphicsBackend] = [:]
+    private(set) var runningBackend: [Game.ID: GraphicsBackend] = [:]
     /// One watcher per bottle: a new launch replaces the last one's.
     private var steamPromptWatch: [Bottle.ID: Task<Void, Never>] = [:]
     /// Launches under way (`launchSmart`), which can take a minute or more.
@@ -765,6 +768,7 @@ final class GameLauncher: ObservableObject {
             throw GameLaunchError.notConfigured
         }
 
+        try refuseWhileInstalling(bottle)
         // Pressing Play again while this launch is still working on it.
         guard beginLaunch(game, in: bottle) else { return }
         defer { endLaunch(game) }
@@ -1019,6 +1023,8 @@ final class GameLauncher: ObservableObject {
                 try await EnginePins.$current.withValue(bottle.enginePins) {
                     try await deps.dxmtManager.ensureInstalled()
                 }
+            } catch is CancellationError {
+                throw CancellationError()   // the player's own Cancel, not a failure
             } catch {
                 deps.toastCenter.error(L10n.string("launch.engine_failed", backend.shortName, error.localizedDescription))
                 throw error
@@ -1039,6 +1045,8 @@ final class GameLauncher: ObservableObject {
         deps.toastCenter.success(L10n.string("launch.engine_downloading", backend.shortName, game.name))
         do {
             try await install()
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             // Some callers (the Game Wall's double-click) drop the error.
             deps.toastCenter.error(L10n.string("launch.engine_failed", backend.shortName, error.localizedDescription))
@@ -1064,6 +1072,8 @@ final class GameLauncher: ObservableObject {
             deps.toastCenter.success(L10n.string("toast.sikarugir11.downloading_for", game.name))
             do {
                 try await deps.sikarugir11Manager.ensureInstalled()
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 // Some callers (the Game Wall's double-click) drop the error.
                 deps.toastCenter.error(L10n.string("toast.sikarugir11.failed", error.localizedDescription))
@@ -1085,16 +1095,30 @@ final class GameLauncher: ObservableObject {
     /// default — the global-per-bottle baseline); clears when nothing runs.
     func refreshTriggers() {
         guard let deps else { return }
-        for bottle in deps.bottleManager.bottles {
-            for game in bottle.games
-            where isRunning(game.id) || deps.activityMonitor.isRunning(game, in: bottle) {
-                deps.triggerController.apply(
-                    game.effectiveTriggerProfile(bottleDefault: bottle.triggerProfile)
-                )
-                return
-            }
+        guard let playing = Self.triggerTarget(
+            in: deps.bottleManager.bottles,
+            launched: { isRunning($0.id) },
+            detected: { deps.activityMonitor.isRunning($0, in: $1) }
+        ) else { return deps.triggerController.reset() }
+        deps.triggerController.apply(
+            playing.game.effectiveTriggerProfile(bottleDefault: playing.bottle.triggerProfile)
+        )
+    }
+
+    /// The running game whose trigger profile counts: one Fable started, else
+    /// one it only sees running. Steam runs beside its games and usually comes
+    /// first in the list, so it counts only while no game runs.
+    static func triggerTarget(
+        in bottles: [Bottle], launched: (Game) -> Bool, detected: (Game, Bottle) -> Bool
+    ) -> (game: Game, bottle: Bottle)? {
+        let running = bottles.flatMap { bottle in
+            bottle.games.filter { launched($0) || detected($0, bottle) }.map { (game: $0, bottle: bottle) }
         }
-        deps.triggerController.reset()
+        let games = running.filter {
+            ($0.game.executablePath.replacingOccurrences(of: "\\", with: "/") as NSString)
+                .lastPathComponent.lowercased() != "steam.exe"
+        }
+        return games.first { launched($0.game) } ?? games.first ?? running.first
     }
 
     // MARK: Controller routing
@@ -1264,6 +1288,22 @@ final class GameLauncher: ObservableObject {
         guard var steam = Self.steamClient(in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle)) else {
             throw GameLaunchError.noSteamClient(bottle.name)
         }
+        let on = engine(ofRunning: steam, in: bottle)
+        if on == .sikarugir, steamReallyRuns(steam, in: bottle) {
+            // Open already, maybe behind other windows or closed to its tray.
+            try launch(Game(name: steam.name, executablePath: steam.executablePath, arguments: "steam://open/main",
+                            environment: steam.environment, graphicsBackend: .sikarugir), in: bottle)
+            return
+        }
+        // The hidden Steam that Fable starts for a game stays when the game
+        // ends, and would keep its window from ever opening.
+        if let on, Self.shouldCloseSteam(
+            steam: steam.id, runningHere: gamesOnTheBooks(of: bottle).union([steam.id]), steamRuntime: runtimeFamily(of: on),
+            gameRuntime: runtimeFamily(of: .sikarugir), commands: ProcessActivity.runningCommands()) {
+            try await close(steam, on: on, in: bottle)
+        }
+        // One that was just quit stays on the books until its Wine is gone.
+        for _ in 0..<40 where running[steam.id].map({ !$0.isRunning }) == true { try await Task.sleep(for: .seconds(1)) }
         guard isBottleIdle(bottle) else { throw GameLaunchError.runtimeConflict(bottle.name) }
         // No Wine 11 server may hold the prefix while its registry is edited.
         try await prepareExclusivePrefix(for: bottle, runtime: .sikarugir)
@@ -1295,20 +1335,56 @@ final class GameLauncher: ObservableObject {
     /// finishes cloud sync and saves its state, then waits for the bottle to
     /// be free. Steam that won't go is never killed: the launch is refused.
     private func closeSteamWindowIfInTheWay(of game: Game, in bottle: Bottle) async throws {
-        guard let deps, var steam = Self.steamClient(in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle)), steam.id != game.id,
-              runningBackend[steam.id] == .sikarugir, bottle.graphicsBackend != .sikarugir
+        guard let deps, let steam = Self.steamClient(in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle)), steam.id != game.id,
+              engine(ofRunning: steam, in: bottle) == .sikarugir, bottle.graphicsBackend != .sikarugir
         else { return }
         guard Self.shouldCloseSteam(
             steam: steam.id,
-            runningHere: Set(runningBottle.filter { $0.value == bottle.id }.keys),
-            steamRuntime: runningRuntime[steam.id],
+            runningHere: gamesOnTheBooks(of: bottle).union([steam.id]),
+            steamRuntime: runtimeFamily(of: .sikarugir),
             gameRuntime: runtimeFamily(of: game.graphicsBackend ?? bottle.graphicsBackend),
             commands: ProcessActivity.runningCommands()
         ) else { return }
 
         let progress = deps.toastCenter.startProgress(L10n.string("toast.steam.closing_window", game.name))
         defer { deps.toastCenter.endProgress(progress) }
-        steam.graphicsBackend = .sikarugir
+        try await close(steam, on: .sikarugir, in: bottle)
+    }
+
+    /// What the bottle's Steam runs on, if it runs and nothing else does.
+    /// Steam outlives Fable, so after a restart this is read off the program
+    /// itself.
+    func engine(ofRunning steam: Game, in bottle: Bottle) -> GraphicsBackend? {
+        guard let deps else { return nil }
+        let here = WineProgram.running().filter { $0.isIn(bottle.id) && !$0.isHelper }
+        guard here.allSatisfy({ $0.name == "steam.exe" }) else { return nil }
+        if isRunning(steam.id), let on = runningBackend[steam.id] { return on }
+        guard let program = here.first else { return nil }
+        return EnginePins.$current.withValue(bottle.enginePins) {
+            [steam.graphicsBackend, bottle.graphicsBackend, .sikarugir].compactMap { $0 }.first {
+                (ManagerRuntimeResolver(deps: deps).wineserverBinary(for: $0) ?? (try? deps.wineManager.wineserverBinary()))
+                    .map(program.runs(onEngineOf:)) == true
+            }
+        }
+    }
+
+    /// `engine(ofRunning:in:)` still answers for a Steam that was just quit.
+    func steamReallyRuns(_ steam: Game, in bottle: Bottle) -> Bool {
+        running[steam.id]?.isRunning == true || WineProgram.running().contains { $0.isIn(bottle.id) && $0.name == "steam.exe" }
+    }
+
+    private func gamesOnTheBooks(of bottle: Bottle) -> Set<Game.ID> {
+        // One that has ended stays in the table until the bottle is quiet. It
+        // counts while anything but Steam runs: that can be what it started.
+        let started = WineProgram.running().contains { $0.isIn(bottle.id) && !$0.isHelper && $0.name != "steam.exe" }
+        return Set(runningBottle.filter { $0.value == bottle.id && (started || running[$0.key]?.isRunning == true) }.keys)
+    }
+
+    /// Asks the Steam that runs on `backend` to exit and waits for the bottle
+    /// to be free.
+    private func close(_ steam: Game, on backend: GraphicsBackend, in bottle: Bottle) async throws {
+        var steam = steam
+        steam.graphicsBackend = backend
         steam.arguments = "-shutdown"
         let plan = try makeLaunchPlan(steam, in: bottle)
         let request = try ProcessRunner.start(
@@ -1355,10 +1431,40 @@ final class GameLauncher: ObservableObject {
     /// process carrying the bottle's identity (Steam above all).
     func isBottleIdle(_ bottle: Bottle) -> Bool {
         !bottle.games.contains { isRunning($0.id) }
+            && deps?.bottleManager.installingBottles.contains(bottle.id) != true
             && !PrefixRuntimeGate.hasProcesses(commands: ProcessActivity.runningCommands(), bottleID: bottle.id)
     }
 
+    /// Runs an installer (which uses the default Wine) with the bottle to
+    /// itself. No game starts there meanwhile: one on another Wine would
+    /// first stop the installer's.
+    func whileInstalling<T>(in bottle: Bottle, _ work: @MainActor () async throws -> T) async throws -> T {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        try refuseWhileInstalling(bottle)
+        try refuseWhileExporting(bottle)
+        // A launch can be waiting for its engine's download, with nothing running yet.
+        guard !isLaunching(in: bottle.id) else { throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name) }
+        deps.bottleManager.setInstalling(true, bottle.id)
+        defer { deps.bottleManager.setInstalling(false, bottle.id) }
+        try await freePrefix(of: bottle, for: .off)
+        return try await work()
+    }
+
+    /// An export reads the bottle twice, so nothing may change it meanwhile.
+    func refuseWhileExporting(_ bottle: Bottle) throws {
+        if deps?.bottleManager.exportingBottles.contains(bottle.id) == true { throw BottleError.busyExporting }
+    }
+
+    private func refuseWhileInstalling(_ bottle: Bottle) throws {
+        if deps?.bottleManager.installingBottles.contains(bottle.id) == true { throw BottleError.busyInstalling(bottle.name) }
+    }
+
     func prepareExclusivePrefix(for bottle: Bottle, runtime: GraphicsBackend) async throws {
+        try refuseWhileInstalling(bottle)
+        try await freePrefix(of: bottle, for: runtime)
+    }
+
+    private func freePrefix(of bottle: Bottle, for runtime: GraphicsBackend) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
 
         let fableLaunched = bottle.games.contains { isRunning($0.id) }
@@ -1418,14 +1524,19 @@ final class GameLauncher: ObservableObject {
     /// Saves a restore point when switching from `old` to `new` can't be
     /// reversed: a newer Wine, or DXVK going into the prefix. Every control
     /// that switches a backend calls this first. Throws, before anything has
-    /// changed, while a game or Steam runs in the bottle.
+    /// changed, while a game or Steam runs in the bottle, and also
+    /// ``RestorePointError/wouldLoseUndoneState(date:games:)``: ask the user,
+    /// then repeat with `replacingUndo`.
     func saveRestorePointIfNeeded(
-        in bottle: Bottle, from old: GraphicsBackend, to new: GraphicsBackend, installsDXVK: Bool
+        in bottle: Bottle, from old: GraphicsBackend, to new: GraphicsBackend, installsDXVK: Bool,
+        replacingUndo: Bool = false
     ) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
         guard let reason = RestorePoints.reasonToSave(from: old, to: new, installsDXVK: installsDXVK) else { return }
+        // Before stopping Wine: the answer may be no.
+        if !replacingUndo, let loss = deps.bottleManager.undoneStateLoss(for: bottle.id) { throw loss }
         try await stopWine(in: bottle)
-        let saved = try deps.bottleManager.takeRestorePoint(bottle.id, reason: reason)
+        let saved = try deps.bottleManager.takeRestorePoint(bottle.id, reason: reason, replacingUndo: replacingUndo)
         deps.toastCenter.success(L10n.string(saved ? "restore.saved" : "restore.kept", bottle.name))
     }
 
@@ -1469,17 +1580,57 @@ final class GameLauncher: ObservableObject {
         }
     }
 
-    /// Stop what Fable launched; for a game that's only *detected* (started
-    /// externally or lingering after close), kill the bottle's wine tree.
+    /// Stops a game, whether Fable started it or only detected it (started
+    /// from Steam's own window, or lingering after close).
     func stopSmart(_ game: Game, in bottle: Bottle) {
         if isRunning(game.id) {
             stop(game.id)
-        } else if let deps {
-            Task {
-                try? await deps.wineManager.forceKillPrefix(
-                    deps.bottleManager.prefixDirectory(for: bottle)
-                )
+        } else {
+            endPrograms(of: game, in: bottle)
+        }
+    }
+
+    /// Ends the game's own programs: the one Fable started and whatever that
+    /// started from the game's folder, which ending the first would leave
+    /// running. Steam and other games in the bottle stay open. Only when none
+    /// of the game's programs is left and nothing else runs there is the
+    /// whole bottle stopped, for a helper that hangs.
+    ///
+    /// `startedByEnded`: Fable started a program for this game that has ended
+    /// since. What else runs is then most likely what it started, from a
+    /// folder of its own; a store or another game there makes that a guess,
+    /// and Fable says so instead of closing it.
+    private func endPrograms(of game: Game, in bottle: Bottle, startedByEnded: Bool = false) {
+        guard let deps else { return }
+        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+        let driveC = deps.bottleManager.driveCDirectory(for: bottle)
+        let places = WineProgram.places(ofGameAt: game.executablePath, driveC: driveC)
+        // Also those off the books: started before Fable was, or by a launcher.
+        let otherPlaces = (deps.bottleManager.bottle(with: bottle.id) ?? bottle).games
+            .filter { $0.id != game.id }.flatMap { WineProgram.places(ofGameAt: $0.executablePath, driveC: driveC) }
+        let others = runningBottle.contains { $0.value == bottle.id && $0.key != game.id }
+        Task {
+            let found = await Task.detached(priority: .userInitiated) {
+                let here = WineProgram.running().filter { $0.isIn(bottle.id) && !$0.isHelper }
+                let mine = here.filter { $0.belongs(toAnyOf: places) }
+                for program in mine { kill(program.pid, SIGTERM) }
+                let stores = here.filter { LibraryTitles.launcherExecutables.contains($0.name) }
+                return (mine: mine, store: !stores.isEmpty, known: here.contains { !$0.belongs(toAnyOf: places) && $0.belongs(toAnyOf: otherPlaces) },
+                        others: here.contains { !$0.belongs(toAnyOf: places) && !stores.contains($0) })
+            }.value
+            guard !found.mine.isEmpty else {
+                if !others, !found.store, !found.others || (startedByEnded && !found.known) { try? await deps.wineManager.forceKillPrefix(prefix) }
+                else if startedByEnded, found.others { deps.toastCenter.error(L10n.string("stop.others_running", game.name, bottle.name)) }
+                return
             }
+            // One that ignores being asked.
+            try? await Task.sleep(for: .seconds(5))
+            await Task.detached(priority: .userInitiated) {
+                let left = Set(found.mine.map(\.pid))
+                for program in WineProgram.running() where left.contains(program.pid) && program.isIn(bottle.id) && program.belongs(toAnyOf: places) {
+                    kill(program.pid, SIGKILL)
+                }
+            }.value
         }
     }
 
@@ -1494,6 +1645,7 @@ final class GameLauncher: ObservableObject {
         guard !deps.bottleManager.exportingBottles.contains(bottle.id) else {
             throw BottleError.busyExporting
         }
+        try refuseWhileInstalling(bottle)
 
         // Self-heal the standard drive mappings (esp. Z: → /) before launch, so
         // an exe anywhere outside C: resolves. Cheap + idempotent.
@@ -1508,6 +1660,15 @@ final class GameLauncher: ObservableObject {
         }
         if conflicting {
             throw GameLaunchError.runtimeConflict(bottle.name)
+        }
+
+        // Also what Fable didn't start itself: Steam from before a restart, a
+        // launcher's game. Starting beside it would only fail with an error
+        // that names neither.
+        if let other = WineProgram.running().first(where: {
+            $0.isIn(bottle.id) && !$0.isHelper && !$0.runs(onEngineOf: plan.wine)
+        }) {
+            throw GameLaunchError.programInTheWay(other.name, bottle: bottle.name)
         }
 
         // Without Rosetta the engine can't start at all, and the system's
@@ -1603,16 +1764,13 @@ final class GameLauncher: ObservableObject {
     func stop(_ gameID: Game.ID) {
         guard let process = running[gameID] else { return }
         stopped.insert(gameID)
-        if process.isRunning {
-            process.terminate()
-        } else if let deps, let bottleID = runningBottle[gameID],
-                  let bottle = deps.bottleManager.bottle(with: bottleID) {
-            // The launched exe already exited (a launcher that started the
-            // real game); terminating it does nothing. Stop what still runs
-            // in the bottle instead.
-            let prefix = deps.bottleManager.prefixDirectory(for: bottle)
-            Task { try? await deps.wineManager.forceKillPrefix(prefix) }
-        }
+        let hadEnded = !process.isRunning
+        if !hadEnded { process.terminate() }
+        // What it started goes on without it: an Unreal game's real program,
+        // or the game of a launcher that has exited already.
+        guard let deps, let bottleID = runningBottle[gameID], let bottle = deps.bottleManager.bottle(with: bottleID),
+              let game = bottle.games.first(where: { $0.id == gameID }) else { return }
+        endPrograms(of: game, in: bottle, startedByEnded: hadEnded)
     }
 
     /// How long a finished game's runtime may take to release its bottle

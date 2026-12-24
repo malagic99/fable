@@ -5,6 +5,9 @@ enum GameInstallError: LocalizedError {
     case outsideBottle(String)
     case copyFailed(String)
     case sixteenBitInstaller(String)
+    case missingExecutable(String)
+    /// The folder chosen to bring in doesn't hold the game's .exe.
+    case notInFolder(exe: String, folder: String)
 
     var errorDescription: String? {
         switch self {
@@ -14,8 +17,12 @@ enum GameInstallError: LocalizedError {
             "\(name) isn't inside this bottle's C: drive."
         case .copyFailed(let detail):
             "Couldn't copy the game into the bottle: \(detail)"
+        case .missingExecutable(let name):
+            L10n.string("install.error.missing_exe", name)
         case .sixteenBitInstaller(let name):
             "\(name) is a 16-bit Windows program (Windows 3.x era), which can't run on Apple Silicon — it would hang without ever showing a window. Look on the disc for a 32-bit installer instead (often SETUP32.EXE, or a setup.exe in a subfolder)."
+        case .notInFolder(let exe, let folder):
+            L10n.string("install.not_in_folder", exe, folder)
         }
     }
 }
@@ -46,6 +53,9 @@ final class GameInstaller: ObservableObject {
     /// Set when the installer engine failed its 32-bit check: what went
     /// wrong, shown beside the running installer. The install still runs.
     @Published private(set) var engineCheckWarning: String?
+    /// The program still at work after the installer's own process ended, once
+    /// Fable has waited a while for it.
+    @Published private(set) var stillRunning: String?
     /// The runtime and prefix of the run in progress, for Cancel.
     private var activeCompat: (CompatibilityRuntime, URL)?
     /// Set by Stop; checked before the wizard starts, so a Stop pressed while
@@ -87,6 +97,7 @@ final class GameInstaller: ObservableObject {
         wineManager: WineManager,
         installerEngine: InstallerEngineManager? = nil
     ) async throws -> Int32 {
+        try Self.refuseDuringExport(of: bottle, bottleManager)
         let prefix = bottleManager.prefixDirectory(for: bottle)
         var environment = WineEnv.withDiagnosticDebug(wineManager.environment(forPrefix: prefix))
 
@@ -166,7 +177,10 @@ final class GameInstaller: ObservableObject {
         // our main Wine touches it again (version-mismatched wineservers
         // can't share a prefix).
         if let compat {
-            await Self.releasePrefix(from: compat, prefix: prefix)
+            await Self.releasePrefix(from: compat, prefix: prefix, waitingFor: { [weak self] program in
+                self?.stillRunning = program
+            })
+            stillRunning = nil
         }
         return kind.windowsExitCode(fromStatus: exitCode)
     }
@@ -179,16 +193,20 @@ final class GameInstaller: ObservableObject {
     }
 
     /// How long a runtime's leftover processes get to finish after the
-    /// installer exits. Setup programs often hand off to a second process and
-    /// exit early, so some wait is right — but InstallShield's helpers
-    /// (IDriver.exe, IKernel.exe) can linger forever, and an unbounded wait
-    /// held the bottle hostage.
+    /// installer exits. InstallShield's helpers (IDriver.exe, IKernel.exe) can
+    /// linger forever, and an unbounded wait held the bottle hostage.
     nonisolated static let serverDrainTimeout: Duration = .seconds(90)
 
-    /// Waits for the runtime's wineserver to go idle, then stops whatever is
-    /// still there once the timeout passes.
+    /// Waits for the runtime's wineserver to go idle. Once the timeout passes,
+    /// stops what is left there, but only leftovers: many setup programs hand
+    /// off to the real wizard and exit, and ending that would leave the game
+    /// half installed. While such a program runs, `waitingFor` is told its
+    /// name and the wait goes on (Finish Now in the sheet ends it).
     nonisolated static func releasePrefix(
-        from compat: CompatibilityRuntime, prefix: URL, timeout: Duration = serverDrainTimeout
+        from compat: CompatibilityRuntime, prefix: URL, timeout: Duration = serverDrainTimeout,
+        recheck: Duration = .seconds(5),
+        programsAtWork: @escaping @Sendable (URL) -> [String] = { WineProcesses.atWork(in: $0) },
+        waitingFor: @escaping @MainActor (String?) -> Void = { _ in }
     ) async {
         var environment = compat.environment
         environment["WINEPREFIX"] = prefix.path
@@ -200,6 +218,16 @@ final class GameInstaller: ObservableObject {
             }
             group.addTask {
                 try? await Task.sleep(for: timeout)
+                // Twice in a row, so the moment between one program ending
+                // and the next starting isn't taken for the end.
+                var quietChecks = 0
+                while !Task.isCancelled {
+                    let program = programsAtWork(prefix).first
+                    await waitingFor(program)
+                    quietChecks = program == nil ? quietChecks + 1 : 0
+                    if quietChecks == 2 { break }
+                    try? await Task.sleep(for: recheck)
+                }
                 return false
             }
             let first = await group.next() ?? false
@@ -255,17 +283,24 @@ final class GameInstaller: ObservableObject {
 
     /// Unpacks a GOG offline installer straight into C:\Program Files,
     /// bypassing Wine entirely. Returns the installed game directory.
+    /// `shellOnly` accepts that the installer's data stays packed.
     func extractInnoInstaller(
         _ installer: URL,
         bottle: Bottle,
-        bottleManager: BottleManager
+        bottleManager: BottleManager,
+        shellOnly: Bool = false
     ) async throws -> URL {
+        try Self.refuseDuringExport(of: bottle, bottleManager)
         existingFolderKept = nil
         let title = Self.installFolderName(title: await InnoExtractor.gameTitle(of: installer), installer: installer)
         let destination = bottleManager.driveCDirectory(for: bottle)
             .appending(path: "Program Files", directoryHint: .isDirectory)
             .appending(path: title, directoryHint: .isDirectory)
-        let installed = try await InnoExtractor.extract(installer, to: destination)
+        let installed = try await bottleManager.whileFilling(bottle.id) {
+            try await FileWork.shared.run(.addingGame) {
+                try await InnoExtractor.extract(installer, to: destination, shellOnly: shellOnly)
+            }
+        }
         if installed.lastPathComponent != title { existingFolderKept = title }
         return installed
     }
@@ -279,13 +314,23 @@ final class GameInstaller: ObservableObject {
 
     // MARK: Registering and importing games
 
+    /// An export reads the bottle twice, and a file that appears in between
+    /// makes the backup fail its check when it is needed.
+    private static func refuseDuringExport(of bottle: Bottle, _ bottleManager: BottleManager) throws {
+        guard !bottleManager.exportingBottles.contains(bottle.id) else { throw BottleError.busyExporting }
+    }
+
     /// Path of `executable` relative to the bottle's C: drive, or nil if
     /// it lives outside the bottle.
     nonisolated static func pathInDriveC(of executable: URL, driveC: URL) -> String? {
-        let exePath = executable.standardizedFileURL.path
-        let drivePath = driveC.standardizedFileURL.path + "/"
-        guard exePath.hasPrefix(drivePath) else { return nil }
-        return String(exePath.dropFirst(drivePath.count))
+        path(of: executable, below: driveC)
+    }
+
+    nonisolated static func path(of file: URL, below folder: URL) -> String? {
+        let filePath = file.standardizedFileURL.path
+        let folderPath = folder.standardizedFileURL.path + "/"
+        guard filePath.hasPrefix(folderPath) else { return nil }
+        return String(filePath.dropFirst(folderPath.count))
     }
 
     /// Registers an executable that is already inside the bottle.
@@ -305,6 +350,9 @@ final class GameInstaller: ObservableObject {
         ) else {
             throw GameInstallError.outsideBottle(executable.lastPathComponent)
         }
+        guard FileManager.default.fileExists(atPath: executable.path) else {
+            throw GameInstallError.missingExecutable(executable.lastPathComponent)
+        }
 
         let game = Game(
             name: name ?? executable.deletingPathExtension().lastPathComponent,
@@ -314,11 +362,51 @@ final class GameInstaller: ObservableObject {
         return game
     }
 
+    /// The folder that holds all of a game, given its .exe: up past the
+    /// folders programs sit in (`Binaries/Win64`, `bin/x64`), where copying
+    /// only the .exe's own folder would leave the game's data behind.
+    nonisolated static func gameFolder(
+        of executable: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        let programFolders: Set = [
+            "binaries", "bin", "bin32", "bin64", "win32", "win64", "wingdk", "x64", "x86", "x86_64",
+        ]
+        var folder = executable.deletingLastPathComponent().standardizedFileURL
+        while programFolders.contains(folder.lastPathComponent.lowercased()) {
+            let parent = folder.deletingLastPathComponent()
+            guard !isSharedFolder(parent, home: home) else { return folder }
+            folder = parent
+        }
+        // Unreal keeps the project (`Game/Binaries`) beside its Engine folder.
+        let parent = folder.deletingLastPathComponent()
+        if folder.path != executable.deletingLastPathComponent().standardizedFileURL.path,
+           !isSharedFolder(parent, home: home),
+           ["Binaries", "Content", "Config", "Extras", "Plugins"].contains(where: {
+               FileManager.default.fileExists(atPath: parent.appending(path: "Engine/\($0)").path)
+           }) {
+            return parent
+        }
+        return folder
+    }
+
+    /// A folder that holds all sorts of things rather than one game.
+    nonisolated static func isSharedFolder(
+        _ folder: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Bool {
+        let path = folder.standardizedFileURL.path
+        let home = home.standardizedFileURL.path
+        return ["/", "/Applications", "/Users", "/Users/Shared", "/Volumes", home].contains(path)
+            || ["Downloads", "Desktop", "Documents"].contains { path == "\(home)/\($0)" }
+            || folder.standardizedFileURL.deletingLastPathComponent().path == "/Volumes"
+    }
+
     /// Copies an external executable (or its whole folder) into
-    /// C:\Program Files\<name>\ with progress, then registers it.
+    /// C:\Program Files\<name>\ with progress, then registers it. `folder`
+    /// is what to copy or link when that isn't the .exe's own folder.
     @discardableResult
     func importGame(
         executable: URL,
+        folder: URL? = nil,
         mode: ImportMode,
         bottle: Bottle,
         bottleManager: BottleManager
@@ -326,18 +414,30 @@ final class GameInstaller: ObservableObject {
         guard executable.pathExtension.lowercased() == "exe" else {
             throw GameInstallError.notAnExecutable(executable.lastPathComponent)
         }
+        try Self.refuseDuringExport(of: bottle, bottleManager)
+        // Before copying the folder around it.
+        guard FileManager.default.fileExists(atPath: executable.path) else {
+            throw GameInstallError.missingExecutable(executable.lastPathComponent)
+        }
 
         let driveC = bottleManager.driveCDirectory(for: bottle)
         let programFiles = driveC.appending(path: "Program Files", directoryHint: .isDirectory)
 
         let source: URL
         let destinationName: String
+        // Where the .exe ends up below the destination.
+        var relativeExe = executable.lastPathComponent
         switch mode {
         case .executableOnly:
             source = executable
             destinationName = executable.deletingPathExtension().lastPathComponent
         case .wholeFolder, .linkFolder:
-            source = executable.deletingLastPathComponent()
+            source = folder ?? executable.deletingLastPathComponent()
+            guard let relative = Self.path(of: executable, below: source) else {
+                throw GameInstallError.notInFolder(
+                    exe: executable.lastPathComponent, folder: source.lastPathComponent)
+            }
+            relativeExe = relative
             destinationName = source.lastPathComponent
         }
         // Two games often share a folder name (Unreal's is "Win64"), and one of
@@ -354,12 +454,18 @@ final class GameInstaller: ObservableObject {
             defer { try? FileManager.default.removeItem(at: staging) }
             copyProgress = 0
             defer { copyProgress = nil }
+            let report: @Sendable (Double) -> Void = { [weak self] fraction in
+                Task { @MainActor in self?.copyProgress = fraction }
+            }
             do {
-                try await DirectoryCopier.copy(source, to: staging) { [weak self] fraction in
-                    Task { @MainActor in self?.copyProgress = fraction }
+                destination = try await bottleManager.whileFilling(bottle.id) {
+                    try await FileWork.shared.run(.addingGame) {
+                        try await DirectoryCopier.copy(source, to: staging, progress: report)
+                    }
+                    let free = DirectoryCopier.freeLocation(for: wanted)
+                    try FileManager.default.moveItem(at: staging, to: free)
+                    return free
                 }
-                destination = DirectoryCopier.freeLocation(for: wanted)
-                try FileManager.default.moveItem(at: staging, to: destination)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -367,7 +473,7 @@ final class GameInstaller: ObservableObject {
             }
         }
 
-        let installedExe = destination.appending(path: executable.lastPathComponent)
+        let installedExe = destination.appending(path: relativeExe)
         return try registerGame(
             executable: installedExe,
             name: executable.deletingPathExtension().lastPathComponent,

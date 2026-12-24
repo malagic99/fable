@@ -7,6 +7,8 @@ enum GPTKError: LocalizedError {
     case redistNotFound
     /// A library in the dmg isn't signed by Apple.
     case notSignedByApple(String)
+    /// Something still runs on the engine about to be changed.
+    case inUse
 
     var errorDescription: String? {
         switch self {
@@ -20,6 +22,8 @@ enum GPTKError: LocalizedError {
             "That disk image doesn't contain the evaluation environment's redist/lib payload. Mount Apple's Game Porting Toolkit dmg and use the nested “Evaluation environment for Windows games” image."
         case .notSignedByApple(let name):
             "\(name) in that disk image isn't signed by Apple, so Fable won't install it. Download the Game Porting Toolkit again from Apple's developer site."
+        case .inUse:
+            L10n.string("gptk.in_use")
         }
     }
 }
@@ -125,6 +129,10 @@ final class GPTKManager: ObservableObject {
     /// from Apple's evaluation-environment dmg, per the dmg's README:
     /// redist/lib/* over wine/lib/*.
     func overlayEvaluationLibraries(fromDMG dmg: URL, versionLabel: String) async throws {
+        guard let root = componentManager.installedDirectory(for: Self.componentID) else {
+            throw ComponentError.notInstalled(Self.componentID)
+        }
+        try await Self.requireIdle(root)
         let mountPoint = try await mount(dmg)
         defer { Task { try? await Self.detach(mountPoint) } }
 
@@ -160,19 +168,52 @@ final class GPTKManager: ObservableObject {
         try await Self.requireAppleSignatures(in: redistLib)
 
         let lib = try libDirectory()
-        try Self.merge(redistLib, into: lib)
+        // Again, right before the change: checking the signatures takes a while.
+        try await Self.requireIdle(root)
+        try await Self.install(librariesIn: redistLib, into: lib, engineRoot: root, versionLabel: versionLabel)
+    }
 
-        if let root = componentManager.installedDirectory(for: Self.componentID) {
-            try? Data(versionLabel.utf8).write(
-                to: root.appending(path: ".d3dmetal-version"))
-            // Strip com.apple.quarantine recursively. Without this, Wine
-            // (running under Rosetta) hits dlopen errors at d3d12 DllMain
-            // and the game aborts with STATUS_DLL_INIT_FAILED (c0000142).
-            // The dmg payload comes from Apple but inherits quarantine
-            // from the user's browser download; the merge() doesn't drop
-            // xattrs, so we explicitly clear them post-copy.
-            try? await Self.stripQuarantine(at: root)
-        }
+    /// The import itself: the libraries, then what goes with them.
+    nonisolated static func install(
+        librariesIn source: URL, into lib: URL, engineRoot root: URL, versionLabel: String
+    ) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            try replaceLibraries(in: lib, withThoseIn: source)
+        }.value
+
+        try? Data(versionLabel.utf8).write(
+            to: root.appending(path: ".d3dmetal-version"))
+        // Strip com.apple.quarantine recursively. Without this, Wine
+        // (running under Rosetta) hits dlopen errors at d3d12 DllMain
+        // and the game aborts with STATUS_DLL_INIT_FAILED (c0000142).
+        // The dmg payload comes from Apple but inherits quarantine
+        // from the user's browser download; the merge() doesn't drop
+        // xattrs, so we explicitly clear them post-copy.
+        try? await stripQuarantine(at: root)
+        // Fable changed the engine on purpose: the record follows, or Check
+        // Engine Files would report the import as damage.
+        await Task.detached(priority: .utility) {
+            RuntimeIntegrity.rerecord(root: root, noting: ["d3dMetalOverlay": versionLabel])
+        }.value
+    }
+
+    /// Throws while anything runs on the engine in `root`.
+    nonisolated static func requireIdle(_ root: URL) async throws {
+        let inUse = await Task.detached { WineProcesses.isAnythingRunning(from: root) }.value
+        if inUse { throw GPTKError.inUse }
+    }
+
+    /// Merges `source` over the engine's `lib`, all or nothing: into a copy
+    /// beside it (an APFS clone, which takes no space), swapped in once every
+    /// file is there. An import that fails leaves the working engine alone.
+    nonisolated static func replaceLibraries(in lib: URL, withThoseIn source: URL) throws {
+        let fm = FileManager.default
+        let copy = lib.deletingLastPathComponent().appending(path: "lib.importing", directoryHint: .isDirectory)
+        try? fm.removeItem(at: copy)   // left by an import that was interrupted
+        defer { try? fm.removeItem(at: copy) }
+        try fm.copyItem(at: lib, to: copy)
+        try merge(source, into: copy)
+        _ = try fm.replaceItemAt(lib, withItemAt: copy)
     }
 
     /// Every `.framework` and `.dylib` under `directory` must pass

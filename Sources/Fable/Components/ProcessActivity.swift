@@ -7,8 +7,14 @@ import Foundation
 /// stale).
 enum ProcessActivity {
 
-    /// Lowercased command lines of every running process (`ps -axww -o command=`).
+    /// Lowercased command lines of every running process (`ps -axww -o command=`),
+    /// and one line more for each Windows program that says which bottle it is
+    /// in (``WineProgram/command``): its own command line often doesn't.
     static func runningCommands() -> [String] {
+        processTable() + WineProgram.running().filter { !$0.isHelper }.map(\.command)
+    }
+
+    private static func processTable() -> [String] {
         let process = Process()
         process.executableURL = URL(filePath: "/bin/ps")
         process.arguments = ["-axww", "-o", "command="]
@@ -49,6 +55,16 @@ enum ProcessActivity {
             (command.contains(token) && command.contains(exe))
                 || winVariants.contains { command.contains($0) }
         }
+    }
+
+    /// True when the game registered at `executablePath` runs in `bottle`. By
+    /// its whole path, not its file name: two games in one bottle are often
+    /// both called `Game.exe`, and quitting one must not close the other.
+    static func isRunning(commands: [String], bottle: UUID, executablePath: String) -> Bool {
+        guard !executablePath.isEmpty else { return false }
+        let token = bottle.uuidString.lowercased(), windows = WineProgram.windowsPath(ofGameAt: executablePath)
+        let unix = "/drive_c/" + executablePath.replacingOccurrences(of: "\\", with: "/").lowercased()
+        return commands.contains { $0.contains(token) && ($0.contains(unix) || $0.contains(windows)) }
     }
 
     /// The game's Windows-style path (`c:\…\game.exe`) derived from its unix

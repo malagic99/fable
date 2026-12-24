@@ -44,6 +44,23 @@ import Testing
         #expect(finding?.suggestion.isEmpty == false)
     }
 
+    /// Crysis and F.E.A.R. have a campaign; PunkBuster only guards online play.
+    @Test
+    func anOldGameWithOnlyPunkBusterIsNotBlocked() throws {
+        let db = AntiCheatDatabase(entries: [
+            .init(name: "Old Shooter", status: "Broken", anticheats: ["Punkbuster"]),
+            .init(name: "Two Kinds", status: "Broken", anticheats: ["PunkBuster", "BattlEye"]),
+            .init(name: "Turned Off", status: "Denied", anticheats: ["PunkBuster"]),
+            .init(name: "No Names", status: "Broken", anticheats: []),
+        ])
+        #expect(db.finding(forGameNamed: "Old Shooter")?.severity == .caveat)
+        for name in ["Two Kinds", "Turned Off", "No Names"] {
+            #expect(db.finding(forGameNamed: name)?.severity == .knownBlocker)
+        }
+        let bundled = try #require(AntiCheatDatabase.bundledSnapshot.flatMap(AntiCheatDatabase.load(from:)))
+        #expect(bundled.finding(forGameNamed: "Crysis")?.severity == .caveat)
+    }
+
     @Test
     func unknownStatusYieldsNoFinding() {
         #expect(db().finding(forGameNamed: "Mystery Title") == nil)

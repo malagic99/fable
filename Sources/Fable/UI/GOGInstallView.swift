@@ -29,6 +29,7 @@ struct GOGInstallView: View {
     @State private var phase: Phase = .choice
     @State private var registrationError: String?
     @State private var isRepack = false
+    @State private var extraction: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -126,7 +127,7 @@ struct GOGInstallView: View {
                 if isRepack {
                     // Extraction can't unpack repacks — running is the
                     // only viable path.
-                    Button("Extract Shell Only") { startExtraction() }
+                    Button("Extract Shell Only") { startExtraction(shellOnly: true) }
                     Button("Run Installer") {
                         dismiss()
                         onRunInWine(installer)
@@ -143,7 +144,13 @@ struct GOGInstallView: View {
                         .keyboardShortcut(.defaultAction)
                 }
             }
-        case .extracting, .installingRedists:
+        case .extracting:
+            HStack {
+                Button("Cancel", role: .cancel) { extraction?.cancel() }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+            }
+        case .installingRedists:
             HStack { Spacer() }
         case .redists(let gameDir, let redists):
             HStack {
@@ -167,9 +174,13 @@ struct GOGInstallView: View {
             }
         case .failed:
             HStack {
-                Spacer()
                 Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Run Installer in Wine") {
+                    dismiss()
+                    onRunInWine(installer)
+                }
             }
         }
     }
@@ -186,19 +197,22 @@ struct GOGInstallView: View {
         return message
     }
 
-    private func startExtraction() {
+    private func startExtraction(shellOnly: Bool = false) {
         phase = .extracting
-        Task {
+        extraction = Task {
             do {
                 let directory = try await gameInstaller.extractInnoInstaller(
                     installer,
                     bottle: bottle,
-                    bottleManager: bottleManager
+                    bottleManager: bottleManager,
+                    shellOnly: shellOnly
                 )
                 let redists = InnoExtractor.bundledRedists(in: directory)
                 phase = redists.isEmpty
                     ? .done(directory)
                     : .redists(gameDir: directory, redists: redists)
+            } catch is CancellationError {
+                dismiss()
             } catch {
                 phase = .failed(error.localizedDescription)
             }
@@ -210,13 +224,14 @@ struct GOGInstallView: View {
         Task {
             do {
                 // Redists run the DEFAULT wine — one runtime per prefix.
-                try await gameLauncher.prepareExclusivePrefix(for: bottle, runtime: .off)
-                try await redistInstaller.install(
-                    redists,
-                    bottle: bottle,
-                    bottleManager: bottleManager,
-                    wineManager: wineManager
-                )
+                try await gameLauncher.whileInstalling(in: bottle) {
+                    try await redistInstaller.install(
+                        redists,
+                        bottle: bottle,
+                        bottleManager: bottleManager,
+                        wineManager: wineManager
+                    )
+                }
                 phase = .done(gameDir)
             } catch {
                 // The game is extracted and playable; dependencies can

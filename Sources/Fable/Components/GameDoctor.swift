@@ -98,7 +98,7 @@ enum GameDoctor {
              severity: .caveat,
              title: "D3DMetal framework not found",
              detail: "The renderer's dispatch library couldn't load Apple's D3DMetal.framework — no Metal surface, so the game window stays black or the game exits.",
-             suggestion: "Re-run the D3DMetal step in Settings → About → onboarding, or update the Sikarugir component. Fable sets the framework path automatically on the Sikarugir backend."),
+             suggestion: "Rerun the setup wizard from Settings → Advanced, or update the Sikarugir component. Fable sets the framework path automatically on the Sikarugir backend."),
         Rule(id: "abi-mismatch",
              needles: ["c0000142"],
              severity: .caveat,
@@ -259,7 +259,7 @@ enum GameDoctor {
     static func crashSignature(exitCode: Int32, logTail: String) -> String? {
         let haystack = withoutFableLines(logTail).lowercased()
         let breakpointTells = ["int3", "0x80000003", "exception_breakpoint", "illegal instruction"]
-        if breakpointTells.contains(where: { haystack.contains($0) }) {
+        if breakpointTells.contains(where: { contains(haystack, $0) }) {
             return "int3"
         }
         return nil
@@ -294,14 +294,21 @@ enum GameDoctor {
         return names
     }
 
+    /// `int3` only as a word of its own: .NET errors are full of `Int32`.
+    private static func contains(_ haystack: String, _ needle: String) -> Bool {
+        needle == "int3"
+            ? haystack.range(of: #"\bint3\b"#, options: .regularExpression) != nil
+            : haystack.contains(needle)
+    }
+
     /// Diagnoses raw log text. Empty result = no known problems matched.
     static func diagnose(log rawLog: String) -> [CompatibilityFinding] {
         let log = withoutFableLines(rawLog)
         let haystack = log.lowercased()
         return rules
             .filter { rule in
-                rule.needles.contains { haystack.contains($0) }
-                    && !rule.vetoes.contains { haystack.contains($0) }
+                rule.needles.contains { contains(haystack, $0) }
+                    && !rule.vetoes.contains { contains(haystack, $0) }
             }
             .map { rule in
                 var detail = rule.detail

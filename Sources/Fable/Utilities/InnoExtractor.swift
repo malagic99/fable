@@ -3,6 +3,8 @@ import Foundation
 enum InnoExtractError: LocalizedError {
     case toolMissing
     case extractionFailed(String)
+    /// The game's data is in .bin files innoextract can't unpack.
+    case dataNotExtracted
 
     var errorDescription: String? {
         switch self {
@@ -10,6 +12,8 @@ enum InnoExtractError: LocalizedError {
             "innoextract isn't installed. Install it with Homebrew: brew install innoextract"
         case .extractionFailed(let detail):
             "Couldn't extract the installer: \(detail)"
+        case .dataNotExtracted:
+            L10n.string("install.data_not_extracted")
         }
     }
 }
@@ -63,9 +67,13 @@ enum InnoExtractor {
     /// Extracts the installer into `destination`. GOG payloads put game
     /// files under app/; that subfolder's contents become `destination`, or
     /// the next free name when a folder is already there (it can hold saves
-    /// and mods). Returns where the game is.
-    static func extract(_ installer: URL, to destination: URL) async throws -> URL {
-        guard let tool = find() else { throw InnoExtractError.toolMissing }
+    /// and mods). Returns where the game is. Fails when the .bin files beside
+    /// the installer were left out, unless only its shell was asked for.
+    /// Cancelling stops innoextract and removes what it had unpacked.
+    static func extract(
+        _ installer: URL, to destination: URL, shellOnly: Bool = false, tool: URL? = find()
+    ) async throws -> URL {
+        guard let tool else { throw InnoExtractError.toolMissing }
         let fm = FileManager.default
 
         let staging = destination.deletingLastPathComponent()
@@ -75,12 +83,20 @@ enum InnoExtractor {
 
         let result = try await ProcessRunner.run(
             tool,
-            arguments: ["--extract", "--silent", "--output-dir", staging.path, installer.path]
+            arguments: ["--extract", "--silent", "--output-dir", staging.path, installer.path],
+            stopsWhenCancelled: true
         )
         guard result.succeeded else {
             throw InnoExtractError.extractionFailed(
                 result.standardError.isEmpty ? "innoextract exited with \(result.exitCode)" : result.standardError
             )
+        }
+
+        // Some older GOG games keep their data in RAR archives named like the
+        // installer's own parts. innoextract skips those with a warning and
+        // still exits with 0.
+        if !shellOnly, result.standardError.contains("is not part of the installer") {
+            throw InnoExtractError.dataNotExtracted
         }
 
         // GOG layout: game files in app/, redistributables (OpenAL,

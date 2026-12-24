@@ -112,12 +112,28 @@ enum BottleArchive {
             // Both regenerate on first launch. The `*` stands for the donor's
             // Wine user name (their Mac user name).
             "\(prefixEntryName)/drive_c/users/*/AppData/Local/Steam",
+        ] + launcherSignIns + [
             // Logs written by Windows programs — installers, launchers,
             // games — are full of the owner's paths and user name, and a
             // donor needs none of them (external review 2026-11-23).
             "*.log",
         ]
     }
+
+    /// Where other game launchers usually keep their sign-in and web cookies.
+    /// They make these folders again. The list can't cover every launcher,
+    /// so the export only promises that the Steam login stays home.
+    private static let launcherSignIns: [String] = {
+        let user = "\(prefixEntryName)/drive_c/users/*/AppData"
+        let local = [
+            "EpicGamesLauncher", "Epic Games", "GOG.com", "Electronic Arts", "EADesktop", "Origin",
+            "Ubisoft Game Launcher", "Battle.net", "Blizzard Entertainment", "Rockstar Games",
+        ]
+        let roaming = ["Battle.net", "Origin", "EA Desktop"]
+        let shared = ["GOG.com", "Epic", "EA Desktop", "Origin", "Battle.net"]
+        return local.map { "\(user)/Local/\($0)" } + roaming.map { "\(user)/Roaming/\($0)" }
+            + shared.map { "\(prefixEntryName)/drive_c/ProgramData/\($0)" }
+    }()
 
     /// The bottle metadata that matches `donorExclusions(for:)`: only the
     /// Steam client stays on the wall — every game's files are left out, so
@@ -154,6 +170,18 @@ enum BottleArchive {
         excluding: [String] = [],
         sanitizeRegistry: Bool = false,
         ownerUserName: String = NSUserName()
+    ) async throws -> URL {
+        try await FileWork.shared.run(.export) {
+            try await packNow(
+                bottle, bottleManager: bottleManager, catalog: catalog, to: destination,
+                excluding: excluding, sanitizeRegistry: sanitizeRegistry, ownerUserName: ownerUserName)
+        }
+    }
+
+    @MainActor
+    private static func packNow(
+        _ bottle: Bottle, bottleManager: BottleManager, catalog: VersionCatalog, to destination: URL,
+        excluding: [String], sanitizeRegistry: Bool, ownerUserName: String
     ) async throws -> URL {
         let fm = FileManager.default
         let source = bottleManager.directory(for: bottle)
@@ -306,7 +334,8 @@ enum BottleArchive {
                 bottleEntryName,
                 "-C", prefixParent.path,
                 prefixEntryName,
-            ]
+            ],
+            stopsWhenCancelled: true
         )
         guard result.succeeded else {
             throw ArchiveError.tarFailed(result.standardError)

@@ -12,7 +12,7 @@ struct SteamLibrarySyncTests {
 
     /// Writes a current-layout `appinfo.vdf` (string-table keys) holding the
     /// given apps, the way Steam does.
-    private func appCache(_ apps: [(id: Int, tree: VDFValue)], magic: UInt32 = 0x0756_4429) -> Data {
+    static func appCache(_ apps: [(id: Int, tree: VDFValue)], magic: UInt32 = 0x0756_4429) -> Data {
         var strings: [String] = []
         func index(_ key: String) -> UInt32 {
             if let found = strings.firstIndex(of: key) { return UInt32(found) }
@@ -57,6 +57,14 @@ struct SteamLibrarySyncTests {
         return Data(file)
     }
 
+    /// An app that says which folder it's installed in, as Steam's do.
+    static func app(name: String, folder: String, launch: String) -> VDFValue {
+        .object([
+            ("common", .object([("name", .string(name)), ("type", .string("Game"))])),
+            ("config", .object([("installdir", .string(folder)), ("launch", .object([("0", .object([("executable", .string(launch))]))]))])),
+        ])
+    }
+
     private func app(name: String, type: String = "Game", launch: [(exe: String, config: [(String, String)], type: String?, args: String?)]) -> VDFValue {
         .object([
             ("common", .object([("name", .string(name)), ("type", .string(type))])),
@@ -79,7 +87,7 @@ struct SteamLibrarySyncTests {
         let wingman = app(name: "Project Wingman", launch: [("ProjectWingman.exe", [("oslist", "windows")], "default", "-nohmd")])
         let other = app(name: "Other", launch: [("Other.exe", [], nil, nil)])
         for magic in [UInt32(0x0756_4429), 0x0756_4428] {
-            let data = appCache([(895870, wingman), (42, other)], magic: magic)
+            let data = Self.appCache([(895870, wingman), (42, other)], magic: magic)
             let found = try #require(SteamAppInfoCache.entries(for: [895870], in: data))
             #expect(found.count == 1)
             #expect(found[895870]?["common"]?.string("name") == "Project Wingman")
@@ -89,7 +97,7 @@ struct SteamLibrarySyncTests {
 
     @Test
     func damagedOrUnknownFilesNeverCrashAndNeverInventData() {
-        let good = appCache([(7, app(name: "X", launch: [("x.exe", [], nil, nil)]))])
+        let good = Self.appCache([(7, app(name: "X", launch: [("x.exe", [], nil, nil)]))])
         // Every truncation of a valid file: nil or a smaller answer, no trap.
         for length in stride(from: 0, to: good.count, by: 3) {
             let result = SteamAppInfoCache.entries(for: [7], in: good.prefix(length))
@@ -190,7 +198,7 @@ struct SteamLibrarySyncTests {
         try install(502500, "ACE COMBAT 7", dir: "ACE COMBAT 7", flags: 4, files: [])   // stale manifest, no files
         try install(5503090, "Pure Skill Demo", dir: "Pure Skill Demo", flags: 4, files: ["PureSkill.exe"])
 
-        let cache = appCache([
+        let cache = Self.appCache([
             (895870, app(name: "Project Wingman", launch: [
                 ("ProjectWingman.exe", [("oslist", "windows")], "default", "-nohmd"),
                 ("ProjectWingman.exe", [("oslist", "windows")], "vr", "-vr"),

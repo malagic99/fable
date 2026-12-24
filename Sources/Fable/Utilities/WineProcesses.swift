@@ -1,0 +1,98 @@
+import Foundation
+
+/// What runs in a Wine prefix right now, read from macOS itself.
+///
+/// A Windows program's command line (`C:\…\setup.exe`) doesn't say which
+/// prefix it is in, but every Wine process inherits `WINEPREFIX`, and macOS
+/// hands out the environment of the user's own processes.
+enum WineProcesses {
+    struct Program: Equatable, Sendable {
+        /// The Windows program's file name, lowercased ("setup.exe").
+        let name: String
+        /// Its `WINEPREFIX`, or nil when the environment doesn't say.
+        let prefix: String?
+    }
+
+    /// Programs that don't count as an installer still at work: what Wine
+    /// itself runs in every prefix, and InstallShield's helpers, which can
+    /// stay behind for good after their setup has finished.
+    static let infrastructure: Set<String> = [
+        "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe",
+        "explorer.exe", "conhost.exe", "winemenubuilder.exe", "tabtip.exe", "wineboot.exe",
+        // Steam's own service stays for days after Steam has gone.
+        "steamservice.exe", "steamservicetmp.exe",
+    ]
+    private static func isLeftover(_ name: String) -> Bool {
+        infrastructure.contains(name) || WineProgram.installHelpers.contains(name) || WineProgram.helpers.contains { name.contains($0) }
+    }
+
+    /// The programs still at work in `prefix`. One whose prefix can't be read
+    /// is included: better to wait for a stranger than to end an install.
+    static func atWork(in prefix: URL) -> [String] {
+        atWork(in: prefix, among: all())
+    }
+
+    static func atWork(in prefix: URL, among programs: [Program]) -> [String] {
+        programs
+            .filter { $0.prefix == nil || $0.prefix == prefix.path }
+            .map(\.name)
+            .filter { !isLeftover($0) }
+    }
+
+    /// True while a Windows program runs anywhere on this Mac.
+    static func isAnyProgramRunning() -> Bool {
+        all().contains { !isLeftover($0.name) }
+    }
+
+    /// True while any process runs from a file below `directory`.
+    static func isAnythingRunning(from directory: URL) -> Bool {
+        let root = directory.resolvingSymlinksInPath().path + "/"
+        return processIDs().contains { pid in
+            var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+            let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+            guard length > 0 else { return false }
+            let path = String(decoding: buffer.prefix(Int(length)).map(UInt8.init(bitPattern:)), as: UTF8.self)
+            return URL(filePath: path).resolvingSymlinksInPath().path.hasPrefix(root)
+        }
+    }
+
+    static func all() -> [Program] {
+        processIDs().compactMap { arguments(of: $0).flatMap(program(fromArguments:)) }
+    }
+
+    /// Reads one process from its strings: the executable, the arguments and
+    /// the environment, in that order. Wine rewrites its arguments in place,
+    /// so they are searched rather than counted. nil for anything but a
+    /// Windows program, the wineserver included.
+    static func program(fromArguments strings: [String]) -> Program? {
+        guard let executable = strings.first,
+              (executable as NSString).lastPathComponent != "wineserver" else { return nil }
+        let prefix = strings.first { $0.hasPrefix("WINEPREFIX=") }.map { String($0.dropFirst("WINEPREFIX=".count)) }
+        // An environment value can name an .exe too; those come as KEY=value.
+        let environmentStart = strings.firstIndex {
+            $0.range(of: "^[A-Za-z_][A-Za-z0-9_]*=", options: .regularExpression) != nil
+        } ?? strings.endIndex
+        let name = strings[..<environmentStart].lazy
+            .map { ($0.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? "").lowercased() }
+            .first { $0.hasSuffix(".exe") }
+        return name.map { Program(name: $0, prefix: prefix) }
+    }
+
+    private static func processIDs() -> [pid_t] {
+        // Room for processes started between the two calls.
+        var pids = [pid_t](repeating: 0, count: Int(max(0, proc_listallpids(nil, 0))) + 256)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        return Array(pids.prefix(Int(max(0, count))))
+    }
+
+    /// nil for another user's process, or one that has just ended.
+    static func arguments(of pid: pid_t) -> [String]? {
+        var name = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&name, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&name, 3, &buffer, &size, nil, 0) == 0, size > 4 else { return nil }
+        // The first four bytes are the argument count.
+        return buffer[4..<size].split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+    }
+}

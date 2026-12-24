@@ -39,7 +39,9 @@ struct FableApp: App {
     init() {
         // One Fable per data folder: a second copy would overwrite the first
         // one's bottles and settings. It hands over to the running one.
-        if !AppInstanceLock.acquire() {
+        // One started by the first as it quits waits for it to be gone.
+        let wait: TimeInterval = CommandLine.arguments.contains(AppInstanceLock.afterQuit) ? 10 : 0
+        if !AppInstanceLock.acquire(waitingAtMost: wait) {
             NSLog("Fable: another copy is already running on this data; bringing it to the front")
             AppInstanceLock.activateOtherInstance()
             exit(0)
@@ -248,11 +250,15 @@ struct FableApp: App {
                     activityMonitor.start()
                     // Keep wine launch logs from eating the disk (a single
                     // spammy channel can balloon one log to tens of GB).
-                    Task.detached(priority: .utility) { LogPruner.prune() }
+                    Task.detached(priority: .utility) {
+                        LogPruner.prune()
+                        InstallLeftovers.remove()
+                    }
                 }
                 // When detection notices a game start/stop (e.g. launched from
                 // inside Steam), re-match the DualSense trigger profile to it.
-                .onReceive(activityMonitor.$commands) { _ in
+                // `$commands` sends before the new list is stored, and both read it.
+                .onReceive(activityMonitor.$commands.receive(on: DispatchQueue.main)) { _ in
                     gameLauncher.refreshTriggers()
                     gameLauncher.refreshControllerAdvice()
                 }
@@ -288,7 +294,7 @@ struct FableApp: App {
                 // keep the history the old ids had.
                 .onReceive(bottleManager.$gameIDCopies) { copies in
                     guard !copies.isEmpty else { return }
-                    gameStatsStore.inheritHistory(bottleManager.takeGameIDCopies())
+                    gameStatsStore.inheritAnnouncedHistory(from: bottleManager)
                 }
                 .environmentObject(gameStatsStore)
                 .environmentObject(steamOwnedStore)

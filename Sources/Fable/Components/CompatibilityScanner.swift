@@ -161,14 +161,27 @@ enum CompatibilityScanner {
                     path.contains("battleye/") {
                 hits.append(("BattlEye", path))
             }
-            // Vanguard: vgc.exe is the user-mode service.
-            else if leaf == "vgc.exe" || leaf.contains("vanguard") {
+            // Vanguard: vgc.exe is the user-mode service. Exact names only:
+            // plenty of games have a "vanguard" of their own.
+            else if ["vgc.exe", "vgk.sys", "vgtray.exe"].contains(leaf) || path.contains("riot vanguard/") {
                 hits.append(("Riot Vanguard", path))
             }
         }
         return Array(Set(hits.map(\.label))).sorted().map { label in
-            CompatibilityFinding(
-                id: "anticheat-\(label.lowercased().replacingOccurrences(of: " ", with: "-"))",
+            let id = "anticheat-\(label.lowercased().replacingOccurrences(of: " ", with: "-"))"
+            // As the Doctor says (`anticheat-eac`): it usually falls back to
+            // an offline mode, and only online play is refused.
+            if label == "Easy Anti-Cheat" {
+                return CompatibilityFinding(
+                    id: id,
+                    severity: .caveat,
+                    title: L10n.string("anticheat.eac.title"),
+                    detail: L10n.string("anticheat.eac.detail"),
+                    suggestion: L10n.string("anticheat.eac.suggestion")
+                )
+            }
+            return CompatibilityFinding(
+                id: id,
                 severity: .knownBlocker,
                 title: "\(label) anti-cheat detected",
                 detail: "\(label) requires kernel-level access on Windows. There is no working Wine implementation; the game will fail at startup or get banned for tampering.",

@@ -152,16 +152,80 @@ enum SteamLibrarySync {
     /// The discovered games Fable should add to `bottle` now.
     ///
     /// Left out: a game already added once (`known`) — so removing a game
-    /// from the wall keeps it removed — and a game whose install folder
-    /// already holds something on the wall, which the user put there by hand
-    /// and may have pointed at a different .exe on purpose.
+    /// from the wall keeps it removed — and a game that is on the wall
+    /// already, which the user may have put there by hand and pointed at a
+    /// different .exe on purpose.
     static func newGames(_ discovered: [SteamLibraryGame], bottle: Bottle, known: Set<Int>) -> [SteamLibraryGame] {
-        let takenFolders = Set(bottle.games.compactMap {
-            SteamAppManifest.installDir(fromExecutablePath: $0.executablePath)?.lowercased()
-        })
-        return discovered.filter { game in
-            !known.contains(game.appID) && !takenFolders.contains(game.installDir.lowercased())
+        discovered.filter { game in
+            !known.contains(game.appID) && !isListed(game, among: discovered, bottle: bottle, known: known)
         }
+    }
+
+    /// Whether an entry of `bottle` already stands for `game`. The folder alone
+    /// doesn't say so: Half-Life and Counter-Strike share one. An entry with
+    /// Steam's number is that game only. One without (added by hand, or before
+    /// Fable noted the number) is taken for any game in its folder, unless
+    /// Fable already knows another game there that it can be.
+    static func isListed(_ game: SteamLibraryGame, among discovered: [SteamLibraryGame], bottle: Bottle, known: Set<Int>) -> Bool {
+        let folder = game.installDir.lowercased()
+        return bottle.games.contains { entry in
+            guard SteamAppManifest.installDir(fromExecutablePath: entry.executablePath)?.lowercased() == folder else { return false }
+            if let id = entry.storeAppID { return id == game.appID }
+            let here = discovered.filter { $0.installDir.lowercased() == folder }
+            if let id = identity(of: entry, among: here) { return id == game.appID }
+            return !here.contains { $0.appID != game.appID && known.contains($0.appID) }
+        }
+    }
+
+    /// Which of the games in its folder an entry without a number clearly is:
+    /// the only one with its name, or else the only one Steam starts with its
+    /// program.
+    static func identity(of entry: Game, among here: [SteamLibraryGame]) -> Int? {
+        func path(_ text: String) -> String { text.replacingOccurrences(of: "\\", with: "/").lowercased() }
+        let named = here.filter { $0.name.caseInsensitiveCompare(entry.name) == .orderedSame }
+        if named.count == 1 { return named[0].appID }
+        let started = here.filter { path($0.executablePath) == path(entry.executablePath) }
+        return started.count == 1 ? started[0].appID : nil
+    }
+
+    /// The discovered games to remember as seen, once `fresh` was added. All,
+    /// except those in a shared folder that were left out only because an
+    /// entry without a number might be them: they can still join later.
+    static func seen(_ discovered: [SteamLibraryGame], fresh: [SteamLibraryGame], bottle: Bottle) -> Set<Int> {
+        Set(discovered.filter { game in
+            let folder = game.installDir.lowercased(), here = discovered.filter { $0.installDir.lowercased() == folder }
+            return here.count == 1 || fresh.contains(game) || bottle.games.contains { entry in
+                if let id = entry.storeAppID { return id == game.appID }
+                return SteamAppManifest.installDir(fromExecutablePath: entry.executablePath)?.lowercased() == folder
+                    && identity(of: entry, among: here) == game.appID
+            }
+        }.map(\.appID))
+    }
+
+    // MARK: Steam's other libraries
+
+    /// The apps Steam has finished installing in a library outside its own
+    /// folder, usually on another drive. Fable can't start those: the program
+    /// isn't on the bottle's C: drive.
+    static func installedInOtherLibraries(steamRoot: URL, driveC: URL) -> Set<Int> {
+        guard let text = SteamAppManifest.readText(at: librariesFile(steamRoot: steamRoot)),
+              case .object(let libraries)? = SteamKeyValues.parse(text)?.value
+        else { return [] }
+        // Library 0 is Steam's own folder.
+        return libraries.filter { $0.key != "0" }.reduce(into: []) { apps, library in
+            guard let path = library.value.string("path"), let folder = hostFolder(ofWindowsPath: path, driveC: driveC) else { return }
+            apps.formUnion(SteamOwnedGames.installedAppIDs(steamRoot: folder))
+        }
+    }
+
+    static func librariesFile(steamRoot: URL) -> URL { steamRoot.appending(path: "steamapps/libraryfolders.vdf") }
+
+    /// `D:\Games` as a folder on this Mac, through the bottle's drive letters.
+    static func hostFolder(ofWindowsPath path: String, driveC: URL) -> URL? {
+        let parts = path.replacingOccurrences(of: "\\", with: "/").split(separator: "/").map(String.init)
+        guard let drive = parts.first, drive.count == 2, drive.hasSuffix(":"), !parts.contains("..") else { return nil }
+        let link = driveC.deletingLastPathComponent().appending(path: "dosdevices/\(drive.lowercased())")
+        return parts.dropFirst().reduce(link.resolvingSymlinksInPath()) { $0.appending(path: $1) }
     }
 
     /// ``discover(steamRoot:driveC:)``, but only when the library changed

@@ -172,6 +172,12 @@ import Testing
         // Ordinary failures don't correlate — they're config, not protector.
         #expect(GameDoctor.crashSignature(exitCode: 1, logTail: "err:module:import_dll Library FOO.dll") == nil)
         #expect(GameDoctor.crashSignature(exitCode: 3, logTail: "") == nil)
+        // A .NET type, not a breakpoint.
+        for line in ["System.OverflowException: Value was too large for an Int32", "UInt32", "int32_t"] {
+            #expect(GameDoctor.crashSignature(exitCode: 1, logTail: line) == nil)
+            #expect(!ids(GameDoctor.diagnose(log: line)).contains("doctor-avx-int3"))
+        }
+        #expect(ids(GameDoctor.diagnose(log: "wine: int3 in 64-bit code")).contains("doctor-avx-int3"))
     }
 
     @Test

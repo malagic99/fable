@@ -107,14 +107,10 @@ final class DXMTManager: ObservableObject {
         // One install at a time: the bottle picker, Play and the engine test
         // can all ask at once, and two installs wrote the same download and
         // removed each other's folders (scan 2026-12-04, Medium 12).
-        if let installTask { return try await installTask.value }
-        let task = Task { try await self.install() }
-        installTask = task
-        defer { installTask = nil }
-        try await task.value
+        try await installing.run { try await self.install() }
     }
 
-    private var installTask: Task<Void, Error>?
+    private let installing = SharedTask()
 
     /// True while a game runs on DXMT. Set by GameLauncher; old DXMT
     /// versions hold that game's engine copy and DLLs, so they're only

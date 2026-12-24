@@ -79,24 +79,46 @@ enum RestorePoints {
     /// Puts the restore point's prefix back as the bottle's prefix, and keeps
     /// the prefix it replaces as the new restore point (with `current`'s
     /// settings), so the undo can be undone. Renames only — nothing is
-    /// copied — and a failure halfway puts the original prefix back.
+    /// copied — and the new settings are written before the first one, so a
+    /// full disk stops this before anything has moved. `applySettings` saves
+    /// the restored settings as the last step. If any step fails, all of them
+    /// are reversed: a prefix never ends up with the other one's settings.
     /// Returns the point that was restored.
     @discardableResult
-    static func swap(prefix: URL, bottleDirectory: URL, current: RestorePoint) throws -> RestorePoint {
+    static func swap(
+        prefix: URL, bottleDirectory: URL, current: RestorePoint,
+        applySettings: (RestorePoint) throws -> Void = { _ in }
+    ) throws -> RestorePoint {
         let fm = FileManager.default
         guard let restored = load(bottleDirectory: bottleDirectory) else { throw RestorePointError.none }
         let folder = folder(in: bottleDirectory)
         let saved = folder.appending(path: "prefix", directoryHint: .isDirectory)
+        let metadata = folder.appending(path: metadataName)
+        // Holds the two settings files, never a prefix: leftovers with this
+        // name are deleted (see `removeLeftovers`).
+        let scratch = bottleDirectory.appending(path: ".restore-point-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: scratch) }
+        try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+        let newMetadata = scratch.appending(path: metadataName)
+        try encoder().encode(current).write(to: newMetadata)
+
         let aside = bottleDirectory.appending(path: ".prefix-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try fm.moveItem(at: prefix, to: aside)
+        var moves: [(from: URL, to: URL)] = []
+        func move(_ from: URL, to: URL) throws {
+            try fm.moveItem(at: from, to: to)
+            moves.append((from, to))
+        }
         do {
-            try fm.moveItem(at: saved, to: prefix)
+            try move(prefix, to: aside)
+            try move(saved, to: prefix)
+            try move(aside, to: saved)
+            try move(metadata, to: scratch.appending(path: "old.json"))
+            try move(newMetadata, to: metadata)
+            try applySettings(restored)
         } catch {
-            try? fm.moveItem(at: aside, to: prefix)
+            for step in moves.reversed() { try? fm.moveItem(at: step.to, to: step.from) }
             throw error
         }
-        try fm.moveItem(at: aside, to: saved)
-        try encoder().encode(current).write(to: folder.appending(path: metadataName), options: .atomic)
         return restored
     }
 
@@ -140,6 +162,34 @@ enum RestorePoints {
         return current.games.filter { !kept.contains($0.id) }
     }
 
+    // MARK: Leftovers
+
+    /// Removes the working folders that a quit or crash left in a bottle:
+    /// half-copied games in Program Files, half-made restore points and the
+    /// copies donor exports are made from. They are hidden, so nothing else
+    /// shows the space they take. Only ones older than `cutoff`, and never a
+    /// `.prefix-…` folder: that can be the bottle's only Windows folder.
+    static func removeLeftovers(bottleDirectory: URL, olderThan cutoff: Date) {
+        let fm = FileManager.default
+        let places = [
+            (bottleDirectory, [".restore-point-", ".donor-export-"]),
+            (bottleDirectory.appending(path: "prefix/drive_c/Program Files", directoryHint: .isDirectory),
+             [".importing-", ".extracting-"]),
+        ]
+        for (folder, prefixes) in places {
+            for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] {
+                guard let prefix = prefixes.first(where: name.hasPrefix),
+                      UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
+                      let attributes = try? fm.attributesOfItem(atPath: folder.appending(path: name).path),
+                      let created = attributes[.creationDate] as? Date,
+                      let modified = attributes[.modificationDate] as? Date,
+                      max(created, modified) < cutoff
+                else { continue }
+                try? fm.removeItem(at: folder.appending(path: name))
+            }
+        }
+    }
+
     private static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -154,8 +204,19 @@ enum RestorePoints {
     }
 }
 
-enum RestorePointError: LocalizedError {
+enum RestorePointError: LocalizedError, Equatable {
     case none
+    /// The restore point holds what the last Undo put aside, and replacing it
+    /// would delete that for good. Ask, then repeat with `replacingUndo`.
+    case wouldLoseUndoneState(date: Date, games: [String])
 
-    var errorDescription: String? { L10n.string("restore.error.none") }
+    var errorDescription: String? {
+        switch self {
+        case .none:
+            L10n.string("restore.error.none")
+        case .wouldLoseUndoneState(let date, let games):
+            L10n.string("restore.replace.message", date.formatted(date: .abbreviated, time: .shortened))
+                + (games.isEmpty ? "" : "\n\n" + L10n.string("restore.replace.lost", games.joined(separator: ", ")))
+        }
+    }
 }

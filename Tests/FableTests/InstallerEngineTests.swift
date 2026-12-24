@@ -102,7 +102,7 @@ import Testing
         }
         let runtime = CompatibilityRuntime(name: "stub", wineBinary: bin.appending(path: "wine"))
         let start = ContinuousClock.now
-        await GameInstaller.releasePrefix(from: runtime, prefix: temp, timeout: .seconds(1))
+        await GameInstaller.releasePrefix(from: runtime, prefix: temp, timeout: .seconds(1), recheck: .milliseconds(100))
         let elapsed = ContinuousClock.now - start
         // Without the fix this returns only when the 30 s stand-in gives up.
         #expect(elapsed < .seconds(10), "returned after \(elapsed)")

@@ -27,6 +27,19 @@ struct HeroicGame: Identifiable, Hashable, Sendable {
     }
 }
 
+enum HeroicImportError: LocalizedError, Equatable {
+    /// The titles that couldn't be added, and how many of the rest were.
+    case someFailed([String], imported: Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .someFailed(let titles, let imported):
+            L10n.string("heroic.import_failed", titles.joined(separator: ", "))
+                + (imported > 0 ? " " + L10n.string("heroic.import_failed.rest") : "")
+        }
+    }
+}
+
 /// Reads the Heroic Games Launcher's library caches and returns the installed
 /// Windows games, so Fable can import them into a bottle. Heroic stores one
 /// JSON cache per store under `store_cache/`; each lists every game with an
