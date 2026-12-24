@@ -47,9 +47,8 @@ enum PrefixRuntimeGate {
     }
 
     /// The busy verdict used with the gate: any process whose command line
-    /// carries the bottle's identity. (Steam-launched children don't carry
-    /// it — but their Steam does, and Fable-launched games are checked by
-    /// the caller against its own running table.)
+    /// carries the bottle's identity. ``ProcessActivity/runningCommands()``
+    /// adds it to programs that were started by another Windows program.
     static func hasProcesses(commands: [String], bottleID: UUID) -> Bool {
         let token = bottleID.uuidString.lowercased()
         return commands.contains { $0.lowercased().contains(token) }

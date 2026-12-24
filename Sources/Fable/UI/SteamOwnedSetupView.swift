@@ -276,6 +276,19 @@ extension BottleManager {
         bottles.compactMap { steamRoot(for: $0) } + [SteamAppManifest.nativeSteamRoot()].compactMap { $0 }
     }
 
+    /// The games a bottle's Steam has installed in another of its libraries,
+    /// where Fable can't start them. Reads local files off the main actor.
+    func steamGamesInOtherLibraries() async -> Set<Int> {
+        let steams = bottles.compactMap { bottle in
+            steamRoot(for: bottle).map { (root: $0, driveC: driveCDirectory(for: bottle)) }
+        }
+        return await Task.detached(priority: .utility) {
+            steams.reduce(into: Set<Int>()) {
+                $0.formUnion(SteamLibrarySync.installedInOtherLibraries(steamRoot: $1.root, driveC: $1.driveC))
+            }
+        }.value
+    }
+
     /// The ready bottles with Steam installed, those that have signed in
     /// `steamID` first.
     func steamBottles(preferring steamID: String) -> [Bottle] {

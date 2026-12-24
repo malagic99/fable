@@ -65,13 +65,14 @@ struct DependenciesSection: View {
             do {
                 // Dependency installs run the DEFAULT wine — one runtime
                 // per prefix at a time.
-                try await gameLauncher.prepareExclusivePrefix(for: bottle, runtime: .off)
-                try await installer.install(
-                    dependency,
-                    bottle: bottle,
-                    bottleManager: bottleManager,
-                    wineManager: wineManager
-                )
+                try await gameLauncher.whileInstalling(in: bottle) {
+                    try await installer.install(
+                        dependency,
+                        bottle: bottle,
+                        bottleManager: bottleManager,
+                        wineManager: wineManager
+                    )
+                }
                 toastCenter.success(L10n.string("toast.dependency.installed", dependency.name))
             } catch {
                 toastCenter.error(L10n.string("toast.dependency.failed", dependency.name, error.localizedDescription))

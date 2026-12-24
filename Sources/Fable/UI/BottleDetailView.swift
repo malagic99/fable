@@ -12,6 +12,7 @@ struct BottleDetailView: View {
     @EnvironmentObject private var sikarugirManager: SikarugirManager
     @EnvironmentObject private var sikarugir11Manager: Sikarugir11Manager
     @EnvironmentObject private var gameLauncher: GameLauncher
+    @EnvironmentObject private var activityMonitor: ActivityMonitor
     @EnvironmentObject private var diskUsageStore: BottleDiskUsageStore
     @EnvironmentObject private var toastCenter: ToastCenter
     @EnvironmentObject private var settingsManager: SettingsManager
@@ -28,6 +29,7 @@ struct BottleDetailView: View {
     @State private var isShowingDeleteConfirmation = false
     @State private var errorMessage: String?
     @State private var isConfirmingSteamWindow = false
+    @State private var undoLoss: UndoLossQuestion?
     @State private var installerExe: PickedExecutable?
     @State private var importExe: PickedExecutable?
     @State private var gogInstallerExe: PickedExecutable?
@@ -142,11 +144,11 @@ struct BottleDetailView: View {
                     Spacer()
                     Button("Run Installer…") { pickInstaller(for: bottle) }
                         .controlSize(.small)
-                        .disabled(bottle.status != .ready)
+                        .disabled(bottle.status != .ready || bottleManager.exportingBottles.contains(bottle.id))
                         .help("Run a Windows setup.exe inside this bottle")
                     Button("Add Game…") { pickGame(for: bottle) }
                         .controlSize(.small)
-                        .disabled(bottle.status != .ready)
+                        .disabled(bottle.status != .ready || bottleManager.exportingBottles.contains(bottle.id))
                         .help("Add a game's .exe to this bottle")
                 }
             }
@@ -182,7 +184,9 @@ struct BottleDetailView: View {
 
             Section {
                 Picker("Backend", selection: Binding(
-                    get: { bottle.graphicsBackend },
+                    // The choice being set up shows at once, so picking the
+                    // old one again calls it off.
+                    get: { bottleManager.graphicsRequests[bottle.id]?.backend ?? bottle.graphicsBackend },
                     set: { setGraphicsBackend($0, bottle: bottle) }
                 )) {
                     let groups = BackendChoices.groups(
@@ -295,15 +299,16 @@ struct BottleDetailView: View {
                 Section {
                     if GameLauncher.steamWindowIsBlack(on: bottle.graphicsBackend) {
                         Button("Open Steam Window") { isConfirmingSteamWindow = true }
-                            .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle))
-                            .help(isAnyGameRunning(in: bottle)
-                                  ? "Stop Steam and any game in this bottle first"
+                            .disabled(bottle.status != .ready || isAnythingButSteamRunning(in: bottle))
+                            .help(isAnythingButSteamRunning(in: bottle)
+                                  ? "Stop any game in this bottle first"
                                   : "Run this bottle's Steam on the Wine 10 engine, where its window draws")
                     }
                     Button("Finish Stuck Steam Downloads") {
                         commitStuckSteam(bottle, announce: true)
                     }
-                    .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle))
+                    .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle)
+                              || bottleManager.exportingBottles.contains(bottle.id))
                     .help(isAnyGameRunning(in: bottle)
                           ? "Stop Steam first"
                           : "Move already-downloaded files into place and mark them installed")
@@ -364,7 +369,7 @@ struct BottleDetailView: View {
                             .help("Edit this bottle's Windows registry (regedit)")
                     }
                 }
-                .disabled(bottle.status != .ready)
+                .disabled(bottle.status != .ready || bottleManager.exportingBottles.contains(bottle.id))
             }
 
             }  // end advanced sections
@@ -461,8 +466,9 @@ struct BottleDetailView: View {
         } message: {
             Text(L10n.string("steam_window.confirm"))
         }
+        .confirmingUndoLoss($undoLoss)
         .confirmationDialog("Export Bottle", isPresented: $isShowingExportChoice) {
-            Button("Donor for a Friend (no games, no login)") {
+            Button("Donor for a Friend (no games, no Steam login)") {
                 exportBottle(
                     BottleArchive.donorBottle(bottle),
                     excluding: BottleArchive.donorExclusions(for: bottle),
@@ -562,15 +568,27 @@ struct BottleDetailView: View {
         }
     }
 
-    /// Finishes Steam installs stuck on the WoW64 commit step. Skips while a
-    /// game is running (we'd race Steam's files). `announce` shows a toast even
-    /// when there was nothing to do (manual button vs. silent auto-heal).
+    /// Whether nothing runs or starts in `bottle`, by the process table too: a
+    /// Steam that Fable opened for an install, or that was already running when
+    /// Fable started, is no running game of the bottle's.
+    static func isIdle(_ bottle: Bottle, launcher: GameLauncher) async -> Bool {
+        let busy = await Task.detached {
+            PrefixRuntimeGate.hasProcesses(commands: ProcessActivity.runningCommands(), bottleID: bottle.id)
+        }.value
+        return !busy && !launcher.isLaunching(in: bottle.id)
+            && !bottle.games.contains { launcher.isRunning($0.id) }
+    }
+
+    /// Finishes Steam installs stuck on the WoW64 commit step. Skips while
+    /// anything runs in the bottle (we'd race Steam's files). `announce` shows a
+    /// toast even when there was nothing to do (manual button vs. silent
+    /// auto-heal).
     private func commitStuckSteam(_ bottle: Bottle, announce: Bool) {
-        guard !isAnyGameRunning(in: bottle) else {
-            if announce { toastCenter.error(L10n.string("toast.steam.stop_before_finish")) }
-            return
-        }
         Task {
+            guard await Self.isIdle(bottle, launcher: gameLauncher) else {
+                if announce { toastCenter.error(L10n.string("toast.steam.stop_before_finish")) }
+                return
+            }
             let committed = await bottleManager.commitStuckSteamInstalls(in: bottle)
             if !committed.isEmpty {
                 toastCenter.success(L10n.string("toast.steam.finished_installing", committed.joined(separator: ", ")))
@@ -600,6 +618,17 @@ struct BottleDetailView: View {
 
     private func isAnyGameRunning(in bottle: Bottle) -> Bool {
         bottle.games.contains { gameLauncher.isRunning($0.id) }
+            // Also what Fable didn't start: Steam from before a restart.
+            || PrefixRuntimeGate.hasProcesses(commands: activityMonitor.commands, bottleID: bottle.id)
+    }
+
+    /// Steam alone is no reason to keep its window shut: opening it closes
+    /// the hidden one first.
+    private func isAnythingButSteamRunning(in bottle: Bottle) -> Bool {
+        func isSteam(_ path: String) -> Bool { path.lowercased().replacingOccurrences(of: "\\", with: "/").contains("/steam.exe") }
+        return gameLauncher.isLaunching(in: bottle.id)
+            || bottle.games.contains { gameLauncher.isRunning($0.id) && !isSteam("/" + $0.executablePath) }
+            || PrefixRuntimeGate.hasProcesses(commands: activityMonitor.commands.filter { !isSteam($0) }, bottleID: bottle.id)
     }
 
     private func bottleHasSteamClient(_ bottle: Bottle) -> Bool {
@@ -628,6 +657,10 @@ struct BottleDetailView: View {
             return
         }
 
+        do { try bottleManager.refuseWhileChanging(bottle) } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
         bottleManager.setExporting(true, bottle.id)
         exportProgress = nil
         let partial = BottleArchive.partialURL(for: destination)
@@ -718,6 +751,7 @@ struct BottleDetailView: View {
             do {
                 // winecfg/regedit run the DEFAULT wine — drain a game
                 // runtime's wineserver first or fail with 'version mismatch'.
+                try gameLauncher.refuseWhileExporting(bottle)
                 try await gameLauncher.prepareExclusivePrefix(for: bottle, runtime: .off)
                 try wineManager.openTool(tool, inPrefix: bottleManager.prefixDirectory(for: bottle))
                 errorMessage = nil
@@ -759,8 +793,14 @@ struct BottleDetailView: View {
         }
     }
 
-    private func setGraphicsBackend(_ backend: GraphicsBackend, bottle: Bottle) {
+    private func setGraphicsBackend(_ backend: GraphicsBackend, bottle: Bottle, replacingUndo: Bool = false) {
+        do { try gameLauncher.refuseWhileExporting(bottle) } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        let request = bottleManager.requestGraphics(backend, for: bottle.id)
         Task {
+            defer { bottleManager.endGraphicsRequest(request, for: bottle.id) }
             do {
                 // Backend setup (DXMT enable, DXVK winetricks) runs the
                 // DEFAULT wine — one runtime per prefix at a time.
@@ -770,7 +810,8 @@ struct BottleDetailView: View {
                 let installsDXVK = backend == .dxvk
                     && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager)
                 try await gameLauncher.saveRestorePointIfNeeded(
-                    in: bottle, from: bottle.graphicsBackend, to: backend, installsDXVK: installsDXVK)
+                    in: bottle, from: bottle.graphicsBackend, to: backend, installsDXVK: installsDXVK,
+                    replacingUndo: replacingUndo)
                 switch backend {
                 case .dxmt:
                     try await dxmtManager.ensureInstalled()
@@ -787,9 +828,11 @@ struct BottleDetailView: View {
                     // no manual "winetricks dxvk" step.
                     if winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager) {
                         toastCenter.success(L10n.string("toast.dxvk.installing"))
-                        try await winetricksManager.installDXVKIfNeeded(
-                            in: bottle, bottleManager: bottleManager, wineManager: wineManager
-                        )
+                        try await gameLauncher.whileInstalling(in: bottle) {
+                            try await winetricksManager.installDXVKIfNeeded(
+                                in: bottle, bottleManager: bottleManager, wineManager: wineManager
+                            )
+                        }
                         toastCenter.success(L10n.string("toast.dxvk.installed"))
                     }
                 case .crossover:
@@ -811,6 +854,8 @@ struct BottleDetailView: View {
                     // Launches route around any installed DLLs.
                     break
                 }
+                // Another choice made during the download wins.
+                guard bottleManager.isLatest(request, for: bottle.id) else { return }
                 try bottleManager.setGraphics(backend: backend, for: bottle.id)
                 if backend == .sikarugir11 {
                     // Its D3DMetal choices live in the prefix registry; write
@@ -825,7 +870,10 @@ struct BottleDetailView: View {
                     toastCenter.success(L10n.string("toast.performance.recommended"))
                 }
                 errorMessage = nil
+            } catch let loss as RestorePointError where loss != .none {
+                undoLoss = UndoLossQuestion(loss) { setGraphicsBackend(backend, bottle: bottle, replacingUndo: true) }
             } catch {
+                guard bottleManager.isLatest(request, for: bottle.id) else { return }
                 errorMessage = error.localizedDescription
             }
         }

@@ -44,6 +44,12 @@ struct GameInstallerView: View {
                         title: "Getting the Installer Engine",
                         message: "“\(installerExe.lastPathComponent)” is a 32-bit installer. Fable is downloading the Wine it runs those on (about 270 MB, one time). The installer starts when it's ready."
                     )
+                } else if let program = installer.stillRunning {
+                    SheetStatusView(
+                        systemImage: nil,
+                        title: L10n.string("installer.still_running.title"),
+                        message: L10n.string("installer.still_running", program)
+                    )
                 } else {
                     SheetStatusView(
                         systemImage: nil,
@@ -99,8 +105,12 @@ struct GameInstallerView: View {
             HStack {
                 switch phase {
                 case .running:
-                    Button("Stop Installer", role: .destructive) {
-                        installer.cancelInstaller()
+                    if installer.stillRunning != nil {
+                        Button(L10n.string("installer.finish_now")) { installer.cancelInstaller() }
+                    } else {
+                        Button("Stop Installer", role: .destructive) {
+                            installer.cancelInstaller()
+                        }
                     }
                     Spacer()
                 case .finished(let exitCode):
@@ -163,15 +173,16 @@ struct GameInstallerView: View {
         do {
             // Installers run the DEFAULT wine — drain any game runtime's
             // wineserver first or fail with 'version mismatch'.
-            try await gameLauncher.prepareExclusivePrefix(for: bottle, runtime: .off)
             let started = Date()
-            let exitCode = try await installer.runInstaller(
-                installerExe,
-                bottle: bottle,
-                bottleManager: bottleManager,
-                wineManager: wineManager,
-                installerEngine: installerEngine
-            )
+            let exitCode = try await gameLauncher.whileInstalling(in: bottle) {
+                try await installer.runInstaller(
+                    installerExe,
+                    bottle: bottle,
+                    bottleManager: bottleManager,
+                    wineManager: wineManager,
+                    installerEngine: installerEngine
+                )
+            }
             blocker = GameDoctor.installerBlocker(
                 fableLog: installer.installerLog,
                 driveC: bottleManager.driveCDirectory(for: bottle),
@@ -217,10 +228,21 @@ struct ImportGameView: View {
 
     @StateObject private var installer = GameInstaller()
 
-    @State private var mode: GameInstaller.ImportMode = .wholeFolder
+    /// What to copy or link: the game's folder, until another is chosen.
+    @State private var folder: URL
+    @State private var mode: GameInstaller.ImportMode
     @State private var isCopying = false
     @State private var errorMessage: String?
     @State private var importTask: Task<Void, Never>?
+
+    init(bottle: Bottle, executable: URL) {
+        self.bottle = bottle
+        self.executable = executable
+        let folder = GameInstaller.gameFolder(of: executable)
+        _folder = State(initialValue: folder)
+        // Never offer to copy all of Downloads as the usual thing to do.
+        _mode = State(initialValue: GameInstaller.isSharedFolder(folder) ? .executableOnly : .wholeFolder)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -230,7 +252,7 @@ struct ImportGameView: View {
                 optionsContent
             }
         }
-        .frame(width: 480, height: 330)
+        .frame(width: 480, height: 350)
         .interactiveDismissDisabled(isCopying)
     }
 
@@ -239,13 +261,20 @@ struct ImportGameView: View {
             Form {
                 LabeledContent("Game", value: executable.lastPathComponent)
                 LabeledContent("From") {
-                    Text(executable.deletingLastPathComponent().path)
-                        .truncationMode(.middle)
-                        .lineLimit(1)
+                    HStack {
+                        Text(folder.path)
+                            .truncationMode(.middle)
+                            .lineLimit(1)
+                            .help(folder.path)
+                        Button(L10n.string("install.choose_folder")) { chooseFolder() }
+                            .controlSize(.small)
+                    }
                 }
 
                 Picker("Add to bottle", selection: $mode) {
-                    Text(L10n.string("install.mode.copy_folder", executable.deletingLastPathComponent().lastPathComponent))
+                    Text(L10n.string(
+                        GameInstaller.isSharedFolder(folder) ? "install.mode.copy_shared_folder" : "install.mode.copy_folder",
+                        folder.lastPathComponent))
                         .tag(GameInstaller.ImportMode.wholeFolder)
                     Text("Link folder without copying — saves disk, game must stay where it is")
                         .tag(GameInstaller.ImportMode.linkFolder)
@@ -300,6 +329,19 @@ struct ImportGameView: View {
         }
     }
 
+    private func chooseFolder() {
+        guard let chosen = FilePicker.chooseFolder(
+            prompt: L10n.string("install.choose_folder.prompt"), startingAt: folder) else { return }
+        guard GameInstaller.path(of: executable, below: chosen) != nil else {
+            errorMessage = GameInstallError.notInFolder(
+                exe: executable.lastPathComponent, folder: chosen.lastPathComponent).localizedDescription
+            return
+        }
+        errorMessage = nil
+        folder = chosen
+        if mode == .executableOnly { mode = .wholeFolder }
+    }
+
     private func startImport() {
         isCopying = true
         errorMessage = nil
@@ -307,6 +349,7 @@ struct ImportGameView: View {
             do {
                 try await installer.importGame(
                     executable: executable,
+                    folder: folder,
                     mode: mode,
                     bottle: bottle,
                     bottleManager: bottleManager

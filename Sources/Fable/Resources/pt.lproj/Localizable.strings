@@ -468,13 +468,14 @@
 
 // MARK: Exportação de doadora
 "Export Bottle"               = "Exportar garrafa";
-"Donor for a Friend (no games, no login)" = "Doadora para um amigo (sem jogos, sem login)";
+"Donor for a Friend (no games, no Steam login)" = "Doadora para um amigo (sem jogos, sem login da Steam)";
 "Full Backup (everything, for yourself)" = "Backup completo (tudo, para você)";
 "Donor strips installed games, downloads, and your Steam login — your friend signs in as themselves. Full keeps everything; only share it with yourself." = "Doadora remove os jogos instalados, os downloads e seu login da Steam — seu amigo entra com a própria conta. Completo mantém tudo; compartilhe apenas com você mesmo.";
 "confidence.played"           = "jogado neste Mac";
 "confidence.engineChecked"    = "motor testado";
 "played — real sessions on this Mac, no crashes" = "jogado — sessões reais neste Mac, sem falhas";
 
+"launch.program_in_the_way"  = "“%1$@” ainda está em execução em “%2$@” com outra versão do Wine. Feche-o primeiro, ou pare tudo na garrafa, e tente de novo.";
 "gate.bottle_busy"            = "“%@” tem jogos em execução — pare-os primeiro e tente de novo. Duas versões do Wine não podem compartilhar uma garrafa ao mesmo tempo.";
 "Install Anyway"              = "Instalar mesmo assim";
 "Microsoft's .NET Framework installer doesn't work under Wine on Apple Silicon, and this verb deletes Wine Mono first — so a failed run leaves the bottle with no .NET at all. Wine Mono already provides .NET Framework 4.x. Only proceed if you know this specific app needs the real Microsoft runtime." = "O instalador do .NET Framework da Microsoft não funciona no Wine em Apple Silicon, e este verbo apaga o Wine Mono primeiro — então uma tentativa falha deixa a garrafa sem .NET. O Wine Mono já fornece o .NET Framework 4.x. Prossiga apenas se souber que este app específico precisa do runtime real da Microsoft.";
@@ -615,7 +616,7 @@
 "rosetta.setup.installing" = "A instalar o Rosetta a partir da Apple…";
 "rosetta.install_failed" = "Não foi possível instalar o Rosetta: %@";
 "rosetta.install_failed.no_output" = "O instalador da Apple não indicou o motivo.";
-"rosetta.missing_at_launch" = "Este Mac não tem o Rosetta, de que todos os jogos de Windows precisam. Volte a executar o assistente de configuração em Definições → Acerca de e o Fable instala-o.";
+"rosetta.missing_at_launch" = "Este Mac não tem o Rosetta, de que todos os jogos do Windows precisam. Escolha “Redefinir assistente de início” em Ajustes → Avançado e o Fable o instala com você.";
 "about.build_source.help" = "O commit do código-fonte a partir do qual esta cópia do Fable foi compilada. Um + indica que foi compilada com alterações por confirmar.";
 
 /* Engine integrity manifests */
@@ -708,6 +709,8 @@
 "steam_owned.all_installed_accounts" = "Todos os jogos das suas contas Steam já estão no mural.";
 "steam_owned.tile_help" = "No Steam, não instalado";
 "steam_owned.owned_by" = "No Steam de %@, não instalado";
+"steam_owned.elsewhere" = "Instalado em outra biblioteca do Steam";
+"steam_owned.elsewhere_help" = "O Steam colocou este jogo em outra biblioteca, normalmente em outro disco. O Fable não consegue iniciá-lo de lá. Abra o Steam e inicie o jogo por ele.";
 "Owned by" = "Pertence a";
 "Accounts" = "Contas";
 "All Accounts" = "Todas as contas";
@@ -782,6 +785,8 @@
 "In more than one bottle. Pick which one it plays from in the panel on the right." = "Está em mais de uma garrafa. Escolha de qual ela joga no painel à direita.";
 "wall.bottle_choice.chosen" = "Jogar usa esta garrafa";
 "wall.bottle_choice.other" = "Jogar a partir desta garrafa";
+"stop.others_running" = "O Fable não sabe qual programa é “%1$@”: há mais alguma coisa em execução em “%2$@”. Feche o jogo na própria janela.";
+"bottle.error.installing" = "Algo ainda está sendo instalado em “%@”. Espere terminar.";
 "bottle.error.exporting" = "Esta garrafa está sendo exportada. Espere a exportação terminar.";
 "restore.kept" = "Foi mantido o ponto de restauração de “%@” de antes da mudança para um Wine mais novo: é a única forma de voltar ao Wine anterior. Desfazer volta a esse ponto.";
 "restore.delete.title" = "Apagar o ponto de restauração de “%@”?";
@@ -876,7 +881,7 @@
 "steam_window.confirm" = "O Fable executa a Steam desta garrafa com o motor Wine 10, onde a janela dela é desenhada. Os ajustes da garrafa não mudam.\n\nJogos que você abrir por essa janela da Steam também rodam no Wine 10. Para jogar, clique em Jogar no Fable: ele fecha esta janela da Steam primeiro, e o jogo usa o motor próprio desta garrafa.";
 "Open Steam Window" = "Abrir janela da Steam";
 "Open on Wine 10" = "Abrir no Wine 10";
-"Stop Steam and any game in this bottle first" = "Feche antes a Steam e qualquer jogo desta garrafa";
+"Stop any game in this bottle first" = "Feche antes qualquer jogo desta garrafa";
 "Run this bottle's Steam on the Wine 10 engine, where its window draws" = "Executa a Steam desta garrafa com o motor Wine 10, onde a janela dela é desenhada";
 
 /* Installer engine 32-bit check */
@@ -886,3 +891,41 @@
 "installer_engine.rung.exceptions32" = "o tratamento de erros de 32 bits não funciona";
 "installer_engine.rung.callbackExceptions32" = "o tratamento de erros de 32 bits dentro de uma janela não funciona";
 "Checking the Installer Engine" = "Verificando o motor de instaladores";
+
+/* Asking before the state an undo put aside is deleted */
+"restore.replace.title" = "Apagar o estado de antes do seu último desfazer?";
+"restore.replace.message" = "Quando você usou Desfazer em %@, o Fable guardou a garrafa como ela estava até então, para você poder voltar a ela. Esta mudança precisa de um novo ponto de restauração, e isso apaga de vez o que foi guardado, com tudo o que você instalou ou salvou nele.";
+"restore.replace.lost" = "Estes jogos só estão no que foi guardado: %@.";
+"restore.replace.confirm" = "Apagar e continuar";
+
+/* Quitting while files are being copied */
+"quit.busy.title" = "Sair antes de o Fable terminar?";
+"quit.busy.adding_game" = "O Fable ainda está adicionando um jogo a uma garrafa.";
+"quit.busy.export" = "O Fable ainda está exportando uma garrafa.";
+"quit.busy.consequence" = "Se você sair agora, isso para e será preciso começar de novo.";
+"quit.busy.stay" = "Continuar";
+"quit.busy.quit" = "Sair mesmo assim";
+
+/* Adding games */
+"install.error.missing_exe" = "O Fable não encontrou “%@”, então o jogo não foi adicionado. Ele pode ter sido movido, ou o disco dele não está conectado.";
+"install.error.broken_link" = "“%@”, na pasta do jogo, é um link para algo que não está lá. Se estiver em outro disco, conecte-o e tente de novo.";
+"heroic.import_failed" = "O Fable não conseguiu importar: %@. Se o jogo estiver em outro disco, conecte-o e tente de novo.";
+"heroic.import_failed.rest" = "Os outros jogos foram importados.";
+
+"canary.move_untested" = "O teste do motor não conseguiu começar neste Mac, por isso a garrafa não foi movida. Tente de novo daqui a pouco. O resultado está em Motor.";
+"gptk.in_use" = "Algo ainda está em execução no motor Game Porting Toolkit. Feche o jogo (e o Steam, se estiver aberto nessa garrafa) e importe de novo.";
+"shaders.restore_in_use" = "Um jogo ou launcher do Windows ainda está usando os sombreadores deste Mac. Feche-o e recupere-os de novo. A cópia não foi alterada.";
+"installer.still_running.title" = "A instalação continua";
+"installer.still_running" = "“%@”, aberto pelo instalador, ainda está em execução. Conclua na janela dele e o Fable continuará. Concluir agora fecha o programa: use só quando a instalação tiver terminado.";
+"installer.finish_now" = "Concluir agora";
+"install.not_in_folder" = "%@ não está dentro de “%@”. Escolha a pasta que contém o jogo inteiro.";
+"install.choose_folder" = "Escolher pasta…";
+"install.choose_folder.prompt" = "Usar esta pasta";
+"install.mode.copy_shared_folder" = "Copiar tudo o que há em “%@”";
+"install.data_not_extracted" = "Os dados do jogo estão em arquivos .bin que o Fable não consegue descompactar diretamente, por isso nada foi adicionado. Use “Executar instalador no Wine”.";
+"anticheat.punkbuster.title" = "O jogo online com PunkBuster não vai funcionar";
+"anticheat.punkbuster.detail" = "O PunkBuster, o antitrapaça deste jogo, não funciona no Wine. Se o jogo tiver um modo para um jogador, isso não o afeta.";
+"anticheat.punkbuster.suggestion" = "Sem problema para um jogador. Se você quer jogar online, não vai funcionar no Fable.";
+"anticheat.eac.title" = "Easy Anti-Cheat: um jogador pode funcionar, online não";
+"anticheat.eac.detail" = "Este jogo vem com o Easy Anti-Cheat. No Wine ele costuma rodar em modo offline: o jogo abre e o modo para um jogador funciona, mas os modos online não se conectam.";
+"anticheat.eac.suggestion" = "Jogue nos modos para um jogador ou offline.";

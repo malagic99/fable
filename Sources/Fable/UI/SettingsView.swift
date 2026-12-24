@@ -165,11 +165,16 @@ private struct AppearanceSettingsTab: View {
 
     /// Relaunch so the AppleLanguages override takes effect.
     private func relaunch() {
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            NSApp.terminate(nil)
+        AppDelegate.opensAgain = true
+        // Not from a block on the main queue: while Fable waits for running
+        // work to stop, that queue has to go on.
+        Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                NSApp.terminate(nil)
+                // Still here: macOS refused, because a dialog is open. A later
+                // quit is only a quit.
+                AppDelegate.opensAgain = false
+            }
         }
     }
 
@@ -436,10 +441,10 @@ private struct AdvancedSettingsTab: View {
                     }
                     Button("Bring Shaders Back to Mac") {
                         Task {
-                            if await shaderCacheStore.bringBack() {
-                                toastCenter.success(L10n.string("shaders.restored"))
-                            } else {
-                                toastCenter.error(L10n.string("shaders.restore_failed"))
+                            switch await shaderCacheStore.bringBack() {
+                            case .done: toastCenter.success(L10n.string("shaders.restored"))
+                            case .failed: toastCenter.error(L10n.string("shaders.restore_failed"))
+                            case .cacheInUse: toastCenter.error(L10n.string("shaders.restore_in_use"))
                             }
                         }
                     }

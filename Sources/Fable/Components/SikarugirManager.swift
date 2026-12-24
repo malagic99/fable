@@ -10,7 +10,7 @@ enum SikarugirError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notInstalled:
-            "This backend needs the Wine 10 graphics engine, which Fable hasn't downloaded yet. Pick the backend again on the bottle page, or rerun the setup wizard from Settings → About, and Fable downloads it."
+            "This backend needs the Wine 10 graphics engine, which Fable hasn't downloaded yet. Pick the backend again on the bottle page, or rerun the setup wizard from Settings → Advanced, and Fable downloads it."
         case .engineTarballMissing(let path):
             "Sikarugir is installed but its Wine engine tarball wasn't found under \(path)."
         case .rendererMissing(let path):
@@ -52,7 +52,7 @@ final class SikarugirManager: ObservableObject {
 
     /// The install in flight, shared by every caller, so two triggers can't
     /// run two downloads into one archive.
-    private var installTask: Task<Void, Error>?
+    private let installing = SharedTask()
 
     /// D3D DLLs D3DMetal provides as Wine builtins. Forced builtin at
     /// launch so any native DLLs in the prefix don't shadow them.
@@ -265,11 +265,7 @@ final class SikarugirManager: ObservableObject {
     /// the wine 10.0 engine into Fable's components and overlays the d3dmetal
     /// renderer. Idempotent — skips if the engine is already there, finished.
     func ensureInstalled() async throws {
-        if let installTask { return try await installTask.value }
-        let task = Task { try await self.install() }
-        installTask = task
-        defer { installTask = nil }
-        try await task.value
+        try await installing.run { try await self.install() }
     }
 
     /// The marker written last, once the renderer is overlaid. An engine

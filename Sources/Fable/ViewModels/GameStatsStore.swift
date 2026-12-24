@@ -170,6 +170,14 @@ final class GameStatsStore: ObservableObject {
         if changed { save() }
     }
 
+    /// ``inheritHistory(_:)`` for the ids `manager` has just announced in
+    /// `gameIDCopies`. A published property tells its subscribers before it
+    /// changes, so taking the ids right away would miss the newest one: that
+    /// lost the last copied game's history. One turn later all are there.
+    func inheritAnnouncedHistory(from manager: BottleManager) {
+        Task { inheritHistory(manager.takeGameIDCopies()) }
+    }
+
     // MARK: Persistence
 
     private func save() {

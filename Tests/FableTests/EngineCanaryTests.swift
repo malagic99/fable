@@ -107,6 +107,10 @@ struct EngineCanaryTests {
         #expect(rungs[0].detail?.contains("libinotify") == true)
         let noStart = EngineCanary.rungs(output: "", exit: .couldNotStart("Bad CPU type in executable"), errorTail: "")
         #expect(noStart[0].detail == "Bad CPU type in executable")
+        // The Mac's problem, or nobody's: no verdict on the engine.
+        #expect(statuses(noStart) == [.inconclusive, .skipped, .skipped, .skipped, .skipped, .skipped])
+        let busy = EngineCanary.rungs(output: "", exit: .timedOut, errorTail: "")
+        #expect(statuses(busy) == [.inconclusive, .skipped, .skipped, .skipped, .skipped, .skipped])
     }
 
     @Test
@@ -236,6 +240,11 @@ struct EngineCanaryTests {
         // A result for one engine says nothing about another, or another backend.
         #expect(CanaryStore.latest(backend: .sikarugir, engineKey: "sikarugir=C", from: file) == nil)
         #expect(CanaryStore.latest(backend: .sikarugir11, engineKey: "sikarugir=A", from: file) == nil)
+        // A run that never started leaves the result there is.
+        var neverStarted = result("sikarugir=A", passed: false)
+        neverStarted.rungs[0].status = .inconclusive
+        CanaryStore.save(neverStarted, to: file)
+        #expect(CanaryStore.latest(backend: .sikarugir, engineKey: "sikarugir=A", from: file)?.allPassed == true)
         // A newer run replaces the older one for the same engine.
         CanaryStore.save(result("sikarugir=A", passed: false), to: file)
         #expect(CanaryStore.latest(backend: .sikarugir, engineKey: "sikarugir=A", from: file)?.hasFailure == true)

@@ -38,6 +38,8 @@ struct GameWallView: View {
     /// App ids installed in any Steam on this Mac (bottles + native client),
     /// read from Steam's manifests off the main thread.
     @State private var installedSteamAppIDs: Set<Int> = []
+    /// Installed by a bottle's Steam, but in a library Fable can't start from.
+    @State private var elsewhereSteamAppIDs: Set<Int> = []
 
     /// Every game in every bottle, unfiltered.
     private var allEntries: [LibraryEntry] {
@@ -364,6 +366,7 @@ struct GameWallView: View {
                                             game: game,
                                             owners: ownerBadge(game),
                                             isSelected: selection == .owned(game.id),
+                                            isElsewhere: elsewhereSteamAppIDs.contains(game.appID),
                                             // Bottles signed in to an account that owns it first.
                                             steamBottles: SteamOwnedGames.preferring(steamBottleAccounts, owners: game.ownerIDs),
                                             install: { installThroughSteam(game, in: $0) }
@@ -402,6 +405,7 @@ struct GameWallView: View {
                 OwnedInspector(
                     game: selectedOwned,
                     ownerNames: selectedOwned.ownerIDs.map(steamOwned.displayName(of:)),
+                    isElsewhere: elsewhereSteamAppIDs.contains(selectedOwned.appID),
                     steamBottles: SteamOwnedGames.preferring(
                         bottleManager.steamBottleAccounts(), owners: selectedOwned.ownerIDs),
                     install: { installThroughSteam(selectedOwned, in: $0) }
@@ -452,6 +456,12 @@ struct GameWallView: View {
         // no Refresh press needed.
         .task(id: settingsManager.settings.steamOwnedEnabled) {
             while !Task.isCancelled {
+                // Here too, because such a game never joins the wall, so
+                // nothing else would say its install has finished.
+                if settingsManager.settings.steamOwnedEnabled {
+                    let elsewhere = await bottleManager.steamGamesInOtherLibraries()
+                    if elsewhere != elsewhereSteamAppIDs { elsewhereSteamAppIDs = elsewhere }
+                }
                 let current = await bottleManager.signedInSteamAccounts()
                 await steamOwned.accountsDidChange(current, autoRefresh: settingsManager.settings.steamOwnedEnabled)
                 try? await Task.sleep(for: .seconds(Self.accountPollInterval))
@@ -1051,6 +1061,8 @@ private struct OwnedCoverCard: View {
     let game: SteamOwnedTitle
     let owners: OwnerBadge?
     let isSelected: Bool
+    /// Installed already, in a Steam library Fable can't start games from.
+    let isElsewhere: Bool
     let steamBottles: [Bottle]
     let install: (Bottle) -> Void
 
@@ -1069,7 +1081,7 @@ private struct OwnedCoverCard: View {
                 .font(.system(size: 30))
                 .foregroundStyle(.tertiary)
         } menu: {
-            installMenu
+            if !isElsewhere { installMenu }
             Button("Open Steam Store Page") { NSWorkspace.shared.open(game.storeURL) }
         }
         .saturation(isSelected ? 1 : 0.25)
@@ -1078,12 +1090,12 @@ private struct OwnedCoverCard: View {
             if let owners { owners.padding(11) }
         }
         .onTapGesture(count: 2) {
-            if let bottle = steamBottles.first { install(bottle) }
+            if !isElsewhere, let bottle = steamBottles.first { install(bottle) }
         }
         .task(id: game.id) {
             await artworkStore.fetchIfNeeded(owned: game.game, settings: settingsManager.settings)
         }
-        .help(owners?.helpText ?? L10n.string("steam_owned.tile_help"))
+        .help(isElsewhere ? L10n.string("steam_owned.elsewhere") : owners?.helpText ?? L10n.string("steam_owned.tile_help"))
     }
 
     @ViewBuilder
@@ -1132,6 +1144,8 @@ private struct OwnedInspector: View {
     let game: SteamOwnedTitle
     /// Every account that owns it, by name.
     let ownerNames: [String]
+    /// Installed already, in a Steam library Fable can't start games from.
+    let isElsewhere: Bool
     let steamBottles: [Bottle]
     let install: (Bottle) -> Void
 
@@ -1148,12 +1162,23 @@ private struct OwnedInspector: View {
                 Text(game.name)
                     .font(.headline)
                     .lineLimit(2)
-                Label("Owned on Steam · not installed", systemImage: "icloud.and.arrow.down")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Group {
+                    if isElsewhere {
+                        Label(L10n.string("steam_owned.elsewhere"), systemImage: "externaldrive")
+                    } else {
+                        Label("Owned on Steam · not installed", systemImage: "icloud.and.arrow.down")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
-            if let bottle = chosenBottle {
+            if isElsewhere {
+                Text(L10n.string("steam_owned.elsewhere_help"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let bottle = chosenBottle {
                 Button {
                     install(bottle)
                 } label: {

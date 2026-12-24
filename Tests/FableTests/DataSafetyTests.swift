@@ -182,6 +182,21 @@ import Testing
         _ = lock
     }
 
+    /// A new language: Fable starts again while the old one is still leaving.
+    @Test
+    func aCopyStartedByAQuittingOneWaitsForIt() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "FableLock-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: AppInstanceLock.filename)
+        final class Holder: @unchecked Sendable { var lock: FileLock? }
+        let first = Holder()
+        first.lock = try FileLock.acquire(at: file)
+        #expect(AppInstanceLock.acquire(in: folder, waitingAtMost: 0.2) == false)
+        Thread.detachNewThread { Thread.sleep(forTimeInterval: 0.3); first.lock = nil }
+        #expect(AppInstanceLock.acquire(in: folder, waitingAtMost: 10))
+    }
+
     @Test
     func appLockRefusesASecondCopy() throws {
         let folder = FileManager.default.temporaryDirectory

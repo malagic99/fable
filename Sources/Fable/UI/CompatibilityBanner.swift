@@ -23,6 +23,7 @@ struct CompatibilityBanner: View {
     @State private var isExpanded = false
     /// True while a restore point is saved, so a second click can't switch twice.
     @State private var isApplying = false
+    @State private var undoLoss: UndoLossQuestion?
 
     /// The backend actually in effect for this game (its override, else the
     /// bottle's). The recommendation only shows when it differs.
@@ -36,6 +37,7 @@ struct CompatibilityBanner: View {
                 content
             }
         }
+        .confirmingUndoLoss($undoLoss)
         .task(id: game.id) {
             // Resolve the URL on the main actor first (BottleManager is
             // MainActor-isolated), then hand the URL off to a utility-
@@ -158,7 +160,7 @@ struct CompatibilityBanner: View {
 
     /// Applies the recommendation, after a restore point when it can't be
     /// reversed. If one can't be saved, nothing changes.
-    private func saveThenApply(_ backend: GraphicsBackend) {
+    private func saveThenApply(_ backend: GraphicsBackend, replacingUndo: Bool = false) {
         isApplying = true
         Task {
             defer { isApplying = false }
@@ -166,7 +168,11 @@ struct CompatibilityBanner: View {
                 try await gameLauncher.saveRestorePointIfNeeded(
                     in: bottle, from: effectiveBackend, to: backend,
                     installsDXVK: backend == .dxvk
-                        && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager))
+                        && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager),
+                    replacingUndo: replacingUndo)
+            } catch let loss as RestorePointError where loss != .none {
+                undoLoss = UndoLossQuestion(loss) { saveThenApply(backend, replacingUndo: true) }
+                return
             } catch {
                 toastCenter.error(error.localizedDescription)
                 return
@@ -186,7 +192,23 @@ struct CompatibilityBanner: View {
             applyToBottle(backend)
             return
         }
-        var updated = game
+        // DXVK needs its DLLs in the bottle: they come first, so the game is
+        // never set to an engine that can't start it.
+        if backend == .dxvk, winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager) {
+            // A choice made during the install wins.
+            func chosen() -> GraphicsBackend? {
+                bottleManager.bottle(with: bottle.id)?.games.first { $0.id == game.id }?.graphicsBackend
+            }
+            let before = chosen()
+            installDXVK { if chosen() == before { finish(backend) } }
+        } else {
+            finish(backend)
+        }
+    }
+
+    private func finish(_ backend: GraphicsBackend) {
+        // As it is now: an install before this can take minutes.
+        guard var updated = bottleManager.bottle(with: bottle.id)?.games.first(where: { $0.id == game.id }) else { return }
         updated.graphicsBackend = backend
         do {
             try bottleManager.updateGame(updated, in: bottle.id)
@@ -196,11 +218,6 @@ struct CompatibilityBanner: View {
                 bottleManager.applyRecommendedPerformanceIfDefault(for: bottle.id)
             }
             toastCenter.success(L10n.string("toast.game.will_use", game.name, backend.shortName))
-            // DXVK needs its DLLs in the bottle — install them automatically so
-            // applying the recommendation is self-contained (no terminal step).
-            if backend == .dxvk, winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager) {
-                installDXVK()
-            }
             if let recipe {
                 installMissingDependencies(recipe.dependencies)
             }
@@ -239,24 +256,35 @@ struct CompatibilityBanner: View {
         guard !missing.isEmpty else { return }
         toastCenter.success(L10n.string("toast.dependencies.installing", missing.map(\.name).joined(separator: ", ")))
         Task {
-            for dep in missing {
-                do {
-                    try await installer.install(dep, bottle: bottle, bottleManager: bottleManager, wineManager: wineManager)
-                } catch {
-                    toastCenter.error(L10n.string("toast.dependency.install_failed", dep.name, error.localizedDescription))
+            do {
+                try await gameLauncher.whileInstalling(in: bottle) {
+                    for dep in missing {
+                        do {
+                            try await installer.install(dep, bottle: bottle, bottleManager: bottleManager, wineManager: wineManager)
+                        } catch {
+                            toastCenter.error(L10n.string("toast.dependency.install_failed", dep.name, error.localizedDescription))
+                        }
+                    }
                 }
+                toastCenter.success(L10n.string("toast.dependencies.ready", game.name))
+            } catch {
+                toastCenter.error(error.localizedDescription)
             }
-            toastCenter.success(L10n.string("toast.dependencies.ready", game.name))
         }
     }
 
-    private func installDXVK() {
+    private func installDXVK(then done: @escaping () -> Void) {
         toastCenter.success(L10n.string("toast.dxvk.installing"))
+        isApplying = true
         Task {
+            defer { isApplying = false }
             do {
-                try await winetricksManager.installDXVKIfNeeded(
-                    in: bottle, bottleManager: bottleManager, wineManager: wineManager
-                )
+                try await gameLauncher.whileInstalling(in: bottle) {
+                    try await winetricksManager.installDXVKIfNeeded(
+                        in: bottle, bottleManager: bottleManager, wineManager: wineManager
+                    )
+                }
+                done()
                 toastCenter.success(L10n.string("toast.dxvk.installed_launch", game.name))
             } catch {
                 toastCenter.error(L10n.string("toast.dxvk.install_failed", error.localizedDescription))

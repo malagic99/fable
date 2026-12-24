@@ -183,5 +183,17 @@ import Testing
         let point = try #require(manager.restorePoint(for: bottle.id))
         #expect(point.reason == .backendSwitch(from: .sikarugir, to: .sikarugir11))
         #expect(point.bottle.graphicsBackend == .sikarugir)
+
+        // After an undo, the same switch asks before it deletes the state the
+        // undo kept.
+        try manager.undoToRestorePoint(bottle.id)
+        await #expect(throws: try #require(manager.undoneStateLoss(for: bottle.id))) {
+            try await launcher.saveRestorePointIfNeeded(
+                in: current, from: .sikarugir, to: .sikarugir11, installsDXVK: false)
+        }
+        #expect(manager.restorePoint(for: bottle.id)?.reason == .undo)
+        try await launcher.saveRestorePointIfNeeded(
+            in: current, from: .sikarugir, to: .sikarugir11, installsDXVK: false, replacingUndo: true)
+        #expect(manager.restorePoint(for: bottle.id)?.reason == .backendSwitch(from: .sikarugir, to: .sikarugir11))
     }
 }

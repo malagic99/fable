@@ -40,6 +40,18 @@ struct AntiCheatDatabase: Sendable {
     func finding(forGameNamed name: String) -> CompatibilityFinding? {
         guard let entry = entry(forGameNamed: name),
               let severity = Self.severity(for: entry.status) else { return nil }
+        // PunkBuster only guards online play, so an old game that uses nothing
+        // else can still have a campaign that runs.
+        if entry.status.lowercased() == "broken", !entry.anticheats.isEmpty,
+           entry.anticheats.allSatisfy({ $0.lowercased() == "punkbuster" }) {
+            return CompatibilityFinding(
+                id: "anticheat-db",
+                severity: .caveat,
+                title: L10n.string("anticheat.punkbuster.title"),
+                detail: L10n.string("anticheat.punkbuster.detail"),
+                suggestion: L10n.string("anticheat.punkbuster.suggestion")
+            )
+        }
         let names = entry.anticheats.isEmpty ? "" : " (\(entry.anticheats.joined(separator: ", ")))"
         return CompatibilityFinding(
             id: "anticheat-db",

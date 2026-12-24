@@ -78,7 +78,7 @@ final class Sikarugir11Manager: ObservableObject {
     /// The install in flight, shared by every caller — picking the backend
     /// twice, or pressing Play while it downloads, must not run two downloads
     /// into one archive and two assemblies over one tree.
-    private var installTask: Task<Void, Error>?
+    private let installing = SharedTask()
 
     init(componentManager: ComponentManager, catalog: VersionCatalog) {
         self.componentManager = componentManager
@@ -95,11 +95,7 @@ final class Sikarugir11Manager: ObservableObject {
     /// Downloads (if needed) and assembles the engine. Idempotent: a finished
     /// engine is left alone.
     func ensureInstalled() async throws {
-        if let installTask { return try await installTask.value }
-        let task = Task { try await self.install() }
-        installTask = task
-        defer { installTask = nil }
-        try await task.value
+        try await installing.run { try await self.install() }
     }
 
     private func install() async throws {

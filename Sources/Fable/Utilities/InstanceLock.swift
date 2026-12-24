@@ -47,15 +47,23 @@ final class FileLock {
 @MainActor
 enum AppInstanceLock {
     static let filename = ".fable-instance.lock"
+    /// Tells a copy that the one that opened it is quitting.
+    static let afterQuit = "--after-quit"
 
     private static var held: FileLock?
 
     /// True when this process may use the data folder: it now holds the lock,
     /// or the lock file couldn't be opened at all (then Fable runs as before
     /// rather than refusing to start).
-    static func acquire(in folder: URL = AppPaths.applicationSupport) -> Bool {
+    static func acquire(in folder: URL = AppPaths.applicationSupport, waitingAtMost limit: TimeInterval = 0) -> Bool {
         do {
-            guard let lock = try FileLock.acquire(at: folder.appending(path: filename)) else { return false }
+            let end = Date.now + limit
+            var lock = try FileLock.acquire(at: folder.appending(path: filename))
+            while lock == nil, Date.now < end {
+                Thread.sleep(forTimeInterval: 0.05)
+                lock = try FileLock.acquire(at: folder.appending(path: filename))
+            }
+            guard let lock else { return false }
             held = lock
             return true
         } catch {

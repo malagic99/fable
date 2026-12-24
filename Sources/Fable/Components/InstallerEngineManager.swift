@@ -28,7 +28,7 @@ final class InstallerEngineManager: ObservableObject {
 
     @Published private(set) var isInstalled = false
     /// The install in flight, shared by every caller.
-    private var installTask: Task<Void, Error>?
+    private let installing = SharedTask()
 
     init(componentManager: ComponentManager, catalog: VersionCatalog) {
         self.componentManager = componentManager
@@ -42,11 +42,7 @@ final class InstallerEngineManager: ObservableObject {
 
     /// Downloads (if needed) and assembles the engine. Idempotent.
     func ensureInstalled() async throws {
-        if let installTask { return try await installTask.value }
-        let task = Task { try await self.install() }
-        installTask = task
-        defer { installTask = nil }
-        try await task.value
+        try await installing.run { try await self.install() }
     }
 
     private func install() async throws {

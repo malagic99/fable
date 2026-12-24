@@ -185,13 +185,14 @@ struct WinetricksSheetView: View {
                 // Winetricks runs the DEFAULT wine — a game's (Sikarugir)
                 // wineserver on this prefix makes it fail with 'version
                 // mismatch'. Drain or refuse first.
-                try await gameLauncher.prepareExclusivePrefix(for: bottle, runtime: .off)
-                try await winetricksManager.install(
-                    verb: verb,
-                    in: bottle,
-                    bottleManager: bottleManager,
-                    wineManager: wineManager
-                )
+                try await gameLauncher.whileInstalling(in: bottle) {
+                    try await winetricksManager.install(
+                        verb: verb,
+                        in: bottle,
+                        bottleManager: bottleManager,
+                        wineManager: wineManager
+                    )
+                }
                 toastCenter.success(L10n.string("toast.winetricks.installed", verb.id))
             } catch {
                 toastCenter.error(error.localizedDescription)

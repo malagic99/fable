@@ -4,7 +4,9 @@ import Foundation
 /// copyItem can't report progress. Cancellable via task cancellation.
 enum DirectoryCopier {
     /// If `source` is a directory, replicates its contents under
-    /// `destination`. If it's a file, copies it to destination/<filename>.
+    /// `destination`, empty folders included. If it's a file, copies it to
+    /// destination/<filename>. Links are replaced by what they lead to, so
+    /// the copy is complete on its own; one that leads nowhere is an error.
     static func copy(
         _ source: URL,
         to destination: URL,
@@ -23,11 +25,21 @@ enum DirectoryCopier {
             for file in files {
                 try Task.checkCancellation()
                 let target = destination.appending(path: file.relativePath)
+                guard !file.isFolder else {
+                    try fm.createDirectory(at: target, withIntermediateDirectories: true)
+                    continue
+                }
                 try fm.createDirectory(
                     at: target.deletingLastPathComponent(),
                     withIntermediateDirectories: true
                 )
                 try fm.copyItem(at: file.url, to: target)
+                // Files from a disc are read-only, and a game has to be able
+                // to write its own settings and saves.
+                var info = stat()
+                if stat(target.path, &info) == 0, info.st_mode & S_IWUSR == 0 {
+                    chmod(target.path, info.st_mode & 0o7777 | S_IWUSR)
+                }
                 copied += file.size
                 progress(Double(copied) / Double(totalBytes))
             }
@@ -57,39 +69,75 @@ enum DirectoryCopier {
     }
 
     private struct FileEntry {
+        /// Where the contents are: a link's target, never a link.
         let url: URL
         let relativePath: String
-        let size: Int64
+        var size: Int64 = 0
+        var isFolder = false
     }
 
     private static func collectFiles(at source: URL) throws -> [FileEntry] {
-        let fm = FileManager.default
+        // Only a resolved path tells a link that leads back into its own folder.
+        let real = source.resolvingSymlinksInPath()
         var isDirectory: ObjCBool = false
-        guard fm.fileExists(atPath: source.path, isDirectory: &isDirectory) else {
+        guard FileManager.default.fileExists(atPath: real.path, isDirectory: &isDirectory) else {
             throw CocoaError(.fileNoSuchFile)
         }
-
-        func size(of url: URL) -> Int64 {
-            Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        }
-
         guard isDirectory.boolValue else {
-            return [FileEntry(url: source, relativePath: source.lastPathComponent, size: size(of: source))]
+            let size = (try? real.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return [FileEntry(url: real, relativePath: source.lastPathComponent, size: Int64(size))]
         }
-
         var entries: [FileEntry] = []
-        let basePath = source.standardizedFileURL.path + "/"
-        if let enumerator = fm.enumerator(
-            at: source,
-            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]
+        try collect(real, at: "", inside: [real.pathComponents], into: &entries)
+        return entries
+    }
+
+    private static let diskFolders: Set<String> = [
+        ".Trashes", ".Spotlight-V100", ".fseventsd", ".DocumentRevisions-V100", ".TemporaryItems",
+    ]
+
+    /// Adds the contents of `folder` to `entries`, under `relativePath`.
+    /// `inside` is every folder being collected, this one included.
+    private static func collect(
+        _ folder: URL, at relativePath: String, inside: [[String]], into entries: inout [FileEntry]
+    ) throws {
+        try Task.checkCancellation()
+        let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey, .fileSizeKey]
+        for item in try FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: Array(keys)
         ) {
-            for case let url as URL in enumerator {
-                let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-                guard values?.isRegularFile == true else { continue }
-                let relative = String(url.standardizedFileURL.path.dropFirst(basePath.count))
-                entries.append(FileEntry(url: url, relativePath: relative, size: Int64(values?.fileSize ?? 0)))
+            // macOS's own at the top of a disk: nobody may read them, and no
+            // game needs them.
+            if relativePath.isEmpty, diskFolders.contains(item.lastPathComponent) { continue }
+            let path = relativePath + item.lastPathComponent
+            var real = folder.appending(path: item.lastPathComponent)
+            var values = try item.resourceValues(forKeys: keys)
+            if values.isSymbolicLink == true {
+                real = real.resolvingSymlinksInPath()
+                guard FileManager.default.fileExists(atPath: real.path) else {
+                    throw DirectoryCopyError.brokenLink(path)
+                }
+                // A link back to a folder it is in would never end.
+                if inside.contains(where: { $0.starts(with: real.pathComponents) }) { continue }
+                values = try real.resourceValues(forKeys: keys)
+            }
+            if values.isDirectory == true {
+                entries.append(FileEntry(url: real, relativePath: path, isFolder: true))
+                try collect(real, at: path + "/", inside: inside + [real.pathComponents], into: &entries)
+            } else if values.isRegularFile == true {
+                entries.append(FileEntry(url: real, relativePath: path, size: Int64(values.fileSize ?? 0)))
             }
         }
-        return entries
+    }
+}
+
+enum DirectoryCopyError: LocalizedError, Equatable {
+    /// A link in the folder whose target is gone, by its path in the folder.
+    case brokenLink(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .brokenLink(let path): L10n.string("install.error.broken_link", path)
+        }
     }
 }

@@ -64,13 +64,13 @@ import Testing
     }
 
     @Test
-    func easyAntiCheatTriggersKnownBlocker() throws {
+    func easyAntiCheatIsACaveatAsInTheDoctor() throws {
         let dir = try makeFixture(files: ["EasyAntiCheat/EasyAntiCheat_x64.dll"])
         defer { try? FileManager.default.removeItem(at: dir.deletingLastPathComponent()) }
 
         let findings = CompatibilityScanner.scan(gameDirectory: dir)
         let eac = try #require(findings.first { $0.id.hasPrefix("anticheat-") })
-        #expect(eac.severity == .knownBlocker)
+        #expect(eac.severity == .caveat)
     }
 
     @Test
@@ -89,6 +89,14 @@ import Testing
 
         let findings = CompatibilityScanner.scan(gameDirectory: dir)
         #expect(findings.contains { $0.id.contains("vanguard") && $0.severity == .knownBlocker })
+    }
+
+    @Test
+    func aGamesOwnVanguardFileIsNotRiotVanguard() throws {
+        let dir = try makeFixture(files: ["Content/vanguard_armor.pak", "Vanguard.exe"])
+        defer { try? FileManager.default.removeItem(at: dir.deletingLastPathComponent()) }
+
+        #expect(!CompatibilityScanner.scan(gameDirectory: dir).contains { $0.id.hasPrefix("anticheat-") })
     }
 
     @Test

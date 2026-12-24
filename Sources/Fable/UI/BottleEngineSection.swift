@@ -177,8 +177,16 @@ struct BottleEngineSection: View {
             Button("Move to Newer Engine") { move() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(L10n.string("engine.restore_point.message"))
+            Text(moveMessage)
         }
+    }
+
+    /// What moving does and, when the restore point holds what the last undo
+    /// put aside, that it goes. Confirming agrees to both.
+    private var moveMessage: String {
+        let message = L10n.string("engine.restore_point.message")
+        guard let loss = bottleManager.undoneStateLoss(for: bottle.id)?.errorDescription else { return message }
+        return message + "\n\n" + loss
     }
 
     /// "Restore point: before switching from Sikarugir to DXMT, 30 Nov 2026".
@@ -281,21 +289,22 @@ struct BottleEngineSection: View {
                 return
             }
             // Then prove the newer engine works on this Mac before the bottle
-            // depends on it. Only a failure blocks: an engine that can't be
-            // tested this way is not held back for it.
+            // depends on it. A failure blocks, and so does a test that never
+            // started: it can be tried again. An engine that can't be tested
+            // this way is not held back for it.
             var newestPins = bottle.enginePins
             for update in updates { newestPins[update.componentID] = update.newest }
             isTesting = true
             let trial = await gameLauncher.runCanary(backend: bottle.graphicsBackend, pins: newestPins)
             isTesting = false
-            if trial.hasFailure {
+            if trial.hasFailure || trial.neverStarted {
                 canary = trial
-                toastCenter.error(L10n.string("canary.move_blocked"))
+                toastCenter.error(L10n.string(trial.hasFailure ? "canary.move_blocked" : "canary.move_untested"))
                 return
             }
             do {
                 try await gameLauncher.stopWine(in: bottle)
-                try bottleManager.moveToNewestEngines(bottle.id)
+                try bottleManager.moveToNewestEngines(bottle.id, replacingUndo: true)
                 toastCenter.success(L10n.string("engine.moved_restore_point", bottle.name))
             } catch {
                 toastCenter.error(error.localizedDescription)

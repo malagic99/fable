@@ -20,8 +20,18 @@ final class ShaderCacheStore: ObservableObject {
     private let snapshotDir: URL
     /// Records where the snapshot was offloaded (a bookmark-free plain path).
     private let markerFile: URL
+    /// Where macOS keeps the live caches.
+    private let cacheRoot: URL
+    /// Whether a Windows program runs, which may be writing to a live cache.
+    private let isCacheInUse: @Sendable () -> Bool
 
-    init(root: URL = AppPaths.shaderCache) {
+    init(
+        root: URL = AppPaths.shaderCache,
+        cacheRoot: URL = ShaderCache.darwinCacheRoot(),
+        isCacheInUse: @escaping @Sendable () -> Bool = { WineProcesses.isAnyProgramRunning() }
+    ) {
+        self.cacheRoot = cacheRoot
+        self.isCacheInUse = isCacheInUse
         snapshotDir = root.appending(path: "snapshot", directoryHint: .isDirectory)
         markerFile = root.appending(path: "external-location.txt")
         externalLocation = Self.readMarker(markerFile)
@@ -31,12 +41,13 @@ final class ShaderCacheStore: ObservableObject {
     /// Recompute sizes (live darwin caches + local snapshot).
     func refresh() async {
         let snapshot = snapshotDir
+        let cacheRoot = cacheRoot
         let (local, live) = await Task.detached(priority: .utility) { () -> (Int64, Int64) in
             let snap = (try? FileManager.default.contentsOfDirectory(
                 at: snapshot, includingPropertiesForKeys: nil
             )) ?? []
             let localSize = ShaderCache.totalSize(of: snap)
-            let liveSize = ShaderCache.totalSize(of: ShaderCache.wineMetalCaches(in: ShaderCache.darwinCacheRoot()))
+            let liveSize = ShaderCache.totalSize(of: ShaderCache.wineMetalCaches(in: cacheRoot))
             return (localSize, liveSize)
         }.value
         localBytes = local
@@ -49,11 +60,12 @@ final class ShaderCacheStore: ObservableObject {
     @discardableResult
     func snapshot() async -> Bool {
         let dest = snapshotDir
+        let cacheRoot = cacheRoot
         let ok = await runWork { () -> Bool in
             let fm = FileManager.default
             try? fm.createDirectory(at: dest, withIntermediateDirectories: true)
             var ok = true
-            for cache in ShaderCache.wineMetalCaches(in: ShaderCache.darwinCacheRoot()) {
+            for cache in ShaderCache.wineMetalCaches(in: cacheRoot) {
                 let target = dest.appending(path: cache.lastPathComponent, directoryHint: .isDirectory)
                 try? fm.removeItem(at: target)
                 if (try? fm.copyItem(at: cache, to: target)) == nil { ok = false }
@@ -68,9 +80,9 @@ final class ShaderCacheStore: ObservableObject {
     /// copy it back. Never clobbers a live cache that's still present.
     func restoreLiveIfPurged() async {
         let snapshot = snapshotDir
+        let cacheRoot = cacheRoot
         await runWork {
             let fm = FileManager.default
-            let cacheRoot = ShaderCache.darwinCacheRoot()
             let stored = (try? fm.contentsOfDirectory(at: snapshot, includingPropertiesForKeys: nil)) ?? []
             for entry in stored where ShaderCache.isWineCacheName(entry.lastPathComponent) {
                 let live = cacheRoot.appending(path: entry.lastPathComponent, directoryHint: .isDirectory)
@@ -114,28 +126,56 @@ final class ShaderCacheStore: ObservableObject {
         return ok
     }
 
-    /// Copy the offloaded snapshot back to local storage (so it can restore to
-    /// the live cache). Clears the external marker.
-    /// Returns false when the backup couldn't be brought back (the drive
-    /// isn't connected, say). Its location is then kept, so a later try can
-    /// still find it; it used to be forgotten either way.
+    enum BringBackResult: Sendable { case done, failed, cacheInUse }
+
+    /// Copy the offloaded snapshot back to local storage and into the live
+    /// caches, where games find it. Clears the external marker.
+    /// Fails when the backup couldn't be brought back (the drive isn't
+    /// connected, say). Its location is then kept, so a later try can still
+    /// find it; it used to be forgotten either way.
     @discardableResult
-    func bringBack() async -> Bool {
-        guard let external = externalLocation else { return false }
+    func bringBack() async -> BringBackResult {
+        guard let external = externalLocation else { return .failed }
         let snapshot = snapshotDir
         let marker = markerFile
-        let ok = await runWork { () -> Bool in
+        let cacheRoot = cacheRoot
+        let isCacheInUse = isCacheInUse
+        let result = await runWork { () -> BringBackResult in
             let fm = FileManager.default
-            guard fm.fileExists(atPath: external.path) else { return false }
+            guard fm.fileExists(atPath: external.path) else { return .failed }
+            // A game played since macOS cleared a cache has started a new,
+            // small one. Left there, the next snapshot would replace the
+            // fuller copy with it.
+            let smaller = ((try? fm.contentsOfDirectory(at: external, includingPropertiesForKeys: nil)) ?? [])
+                .filter { backup in
+                    let live = cacheRoot.appending(path: backup.lastPathComponent, directoryHint: .isDirectory)
+                    return ShaderCache.isWineCacheName(backup.lastPathComponent)
+                        && fm.fileExists(atPath: live.path)
+                        && ShaderCache.directorySize(at: live) < ShaderCache.directorySize(at: backup)
+                }
+                .map(\.lastPathComponent)
+            if !smaller.isEmpty && isCacheInUse() { return .cacheInUse }
+
             try? fm.removeItem(at: snapshot)
             try? fm.createDirectory(at: snapshot.deletingLastPathComponent(), withIntermediateDirectories: true)
-            guard (try? fm.copyItem(at: external, to: snapshot)) != nil else { return false }
+            guard (try? fm.copyItem(at: external, to: snapshot)) != nil else { return .failed }
+            for name in smaller {
+                let copy = cacheRoot.appending(path: ".fable-\(UUID().uuidString)", directoryHint: .isDirectory)
+                defer { try? fm.removeItem(at: copy) }
+                guard (try? fm.copyItem(at: snapshot.appending(path: name), to: copy)) != nil,
+                      (try? fm.replaceItemAt(cacheRoot.appending(path: name), withItemAt: copy)) != nil
+                else { return .failed }
+            }
             try? fm.removeItem(at: marker)
-            return true
+            return .done
         }
-        if ok { externalLocation = nil }
-        await refresh()
-        return ok
+        if result == .done {
+            externalLocation = nil
+            await restoreLiveIfPurged()   // it runs by itself only when Fable starts
+        } else {
+            await refresh()
+        }
+        return result
     }
 
     // MARK: Internals

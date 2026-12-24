@@ -44,14 +44,7 @@ final class ActivityMonitor: ObservableObject {
     /// Whether a game is running anywhere (Fable-launched, Steam-launched, or a
     /// lingering process), by scanning for its exe under this bottle.
     func isRunning(_ game: Game, in bottle: Bottle) -> Bool {
-        ProcessActivity.isRunning(
-            commands: commands,
-            prefixToken: bottle.id.uuidString,
-            exeBasename: (game.executablePath as NSString).lastPathComponent,
-            // Matches the Windows-style command line a Steam-launched copy
-            // runs with (no unix bottle path in it).
-            windowsPath: ProcessActivity.windowsPath(fromExecutablePath: game.executablePath)
-        )
+        ProcessActivity.isRunning(commands: commands, bottle: bottle.id, executablePath: game.executablePath)
     }
 
     /// Whether Steam itself is up in this bottle — the prerequisite for
