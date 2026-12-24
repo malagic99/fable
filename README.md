@@ -131,6 +131,9 @@ also run in CI on every PR; swift-testing is pulled as a pinned SwiftPM
 dependency because CLT ships neither XCTest nor swift-testing). `make-app.sh`
 embeds `innoextract` and `cabextract` if Homebrew's copies are present.
 
+Fable can also answer from a terminal, read-only and as JSON: see
+[CLI.md](docs/CLI.md).
+
 Contributor notes live in `docs/`: [ARCHITECTURE.md](docs/ARCHITECTURE.md)
 (why the stack is shaped this way — read before touching Wine/backend code),
 [wine-quirks.md](docs/wine-quirks.md) (every workaround and where it lives),

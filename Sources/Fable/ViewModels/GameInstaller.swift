@@ -505,11 +505,23 @@ final class GameInstaller: ObservableObject {
 
     /// Builds a safe log filename from user-controlled names (bottle and
     /// game names may contain path separators).
-    nonisolated static func logName(_ parts: String...) -> String {
+    nonisolated static func logName(_ parts: String...) -> String { logName(parts) }
+
+    private nonisolated static func logName(_ parts: [String]) -> String {
         let sanitized = parts.map {
             $0.components(separatedBy: CharacterSet(charactersIn: "/\\:"))
                 .joined(separator: "-")
         }
         return (sanitized + [timestamp()]).joined(separator: "-") + ".log"
+    }
+
+    /// The logs ``logName(_:)`` named for these parts, newest first: names end
+    /// in the date and time.
+    nonisolated static func logs(_ parts: String..., in folder: URL = AppPaths.logs) -> [URL] {
+        let pattern = logName(parts), start = pattern.dropLast("00000000-000000.log".count)
+        let logs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return logs
+            .filter { $0.lastPathComponent.hasPrefix(start) && $0.lastPathComponent.count == pattern.count }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 }

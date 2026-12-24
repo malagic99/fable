@@ -87,7 +87,7 @@ One slice per release. Each one must leave working bottles alone.
 | **v1.6.x** (Apr) | External validation (the friend test, then 10–20 testers) | Planned |
 | **v1.7** (May) | Distribution and onboarding (signing, notarization, updates) | Planned — waits on the Developer Program decision |
 | **v1.8** (Jun) | Public beta | Planned |
-| **Later** | Community recipes as real-game evidence; Lab screen; command-line tool | When run history justifies them |
+| **Later** | Community recipes as real-game evidence; Lab screen; command-line tool that runs and changes things (the [read-only one](CLI.md) exists) | When run history justifies them |
 
 ### v1.3 — prove the runtime
 
