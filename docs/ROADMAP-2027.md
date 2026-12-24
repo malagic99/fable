@@ -178,6 +178,8 @@ Preserve distinct evidence states:
 
 FRICL is the validation and evidence layer beneath Fable. It is not a generic benchmark suite or a separate application. Build it from the canary, benchmark and engine-check code that already exists.
 
+**Already there (December 2026):** engine tests without the app's window, in a throwaway lab ([CLI.md](CLI.md)), and the [result, case and comparison formats](RESULTS.md). They cover the basic runtime and graphics checks, record the exact engine files, repeat a run and compare two. Build on them: the February slice's record of a real game should use the same environment block and status words. Still open: anything about real games, evidence export, and keeping known-good results.
+
 Initial capabilities:
 1. **Engine integrity:** verify expected files, structure, pinned versions and checksums; detect incomplete installations; distinguish integrity failures from compatibility failures.
 2. **Runtime checks:** verify runtime initialisation, bottle access and basic process execution; record environment details; clean up test processes safely.

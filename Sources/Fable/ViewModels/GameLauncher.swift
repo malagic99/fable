@@ -166,6 +166,12 @@ final class GameLauncher: ObservableObject {
         let triggerController: DualSenseTriggerController
         let activityMonitor: ActivityMonitor
         let toastCenter: ToastCenter
+
+        @MainActor var engines: EngineRuntime {
+            EngineRuntime(
+                components: componentManager, wine: wineManager, gptk: gptkManager, crossOver: crossOverManager,
+                sikarugir: sikarugirManager, sikarugir11: sikarugir11Manager, dxmt: dxmtManager)
+        }
     }
 
     private var deps: Dependencies?
@@ -176,40 +182,6 @@ final class GameLauncher: ObservableObject {
         // DXMT keeps its older versions while a game still runs on one.
         dependencies.dxmtManager.isInUse = { [weak self] in
             self?.runningBackend.values.contains(.dxmt) ?? false
-        }
-    }
-
-    /// Adapts the configured managers to the runtime-resolution seam.
-    private struct ManagerRuntimeResolver: RuntimeResolving {
-        let deps: Dependencies
-
-        func wineBinary(for backend: GraphicsBackend) throws -> URL {
-            switch backend {
-            case .gptk: try deps.gptkManager.wineBinary()
-            case .crossover: try deps.crossOverManager.wineBinary()
-            case .sikarugir: try deps.sikarugirManager.wineBinary()
-            case .sikarugir11: try deps.sikarugir11Manager.wineBinary()
-            case .dxmt where !DXMTManager.isHeldBack:
-                try deps.dxmtManager.engineWineBinary() ?? { throw GameLaunchError.dxmtNotInstalled }()
-            case .off, .dxmt, .dxvk: try deps.wineManager.wineBinary()
-            }
-        }
-
-        func wineserverBinary(for backend: GraphicsBackend) -> URL? {
-            switch backend {
-            case .gptk: try? deps.gptkManager.wineserverBinary()
-            case .crossover: try? deps.crossOverManager.wineserverBinary()
-            case .sikarugir: try? deps.sikarugirManager.wineserverBinary()
-            case .sikarugir11: try? deps.sikarugir11Manager.wineserverBinary()
-            case .dxmt where !DXMTManager.isHeldBack:
-                deps.dxmtManager.engineWineBinary()?.deletingLastPathComponent().appending(path: "wineserver")
-            case .off, .dxmt, .dxvk: nil
-            }
-        }
-
-        func dxmtPackage() -> URL? {
-            DXMTManager.packageRoot(installedIn: deps.componentManager.installedVersions(for: DXMTManager.componentID)
-                .compactMap { deps.componentManager.installedDirectory(for: DXMTManager.componentID, version: $0) })
         }
     }
 
@@ -245,15 +217,19 @@ final class GameLauncher: ObservableObject {
         /// Pinned versions that weren't on disk, with what was used instead.
         var missingPins: [String: (pinned: String, used: String)] = [:]
 
+        /// True for a variable that steers Wine or a renderer.
+        static func steersEngine(_ name: String) -> Bool {
+            ["WINE", "DYLD_", "D3DM", "DXMT", "DXVK", "MTL_", "MVK_", "CX_", "GST_",
+             "ROSETTA_", "SDL_", "Steam", "SikarugirApp", "VKD3D", "VK_", "__GL"].contains { name.hasPrefix($0) }
+        }
+
         /// The first lines of the game's log: exactly what was launched, so a
         /// bug report (or a curious user) never has to guess. Only the
         /// variables that steer Wine and the renderers are listed — not the
         /// whole inherited environment.
         var launchDetails: String {
-            let prefixes = ["WINE", "DYLD_", "D3DM", "DXMT", "DXVK", "MTL_", "MVK_", "CX_", "GST_",
-                            "ROSETTA_", "SDL_", "Steam", "SikarugirApp", "VKD3D", "__GL"]
             let shown = environment
-                .filter { key, _ in prefixes.contains { key.hasPrefix($0) } }
+                .filter { key, _ in Self.steersEngine(key) }
                 .sorted { $0.key < $1.key }
                 .map { "fable:   \($0.key)=\($0.value)" }
             var lines = [
@@ -506,12 +482,12 @@ final class GameLauncher: ObservableObject {
                 driveC: deps.bottleManager.driveCDirectory(for: bottle),
                 baseEnvironment: deps.wineManager.environment(forPrefix: prefix),
                 logFile: AppPaths.logs.appending(path: GameInstaller.logName(bottle.name, game.name)),
-                runtime: ManagerRuntimeResolver(deps: deps)
+                runtime: deps.engines
             )
             // DXMT's DLLs go into the bottle at every launch (only changed
             // files are copied), so an updated package reaches every bottle.
             if game.graphicsBackend ?? bottle.graphicsBackend == .dxmt, !DXMTManager.isHeldBack,
-               let package = ManagerRuntimeResolver(deps: deps).dxmtPackage() {
+               let package = deps.engines.dxmtPackage() {
                 try DXMTManager.stage(package: package, driveC: deps.bottleManager.driveCDirectory(for: bottle))
             }
             let versions = resolvedEngineVersions(for: game.graphicsBackend ?? bottle.graphicsBackend)
@@ -524,168 +500,72 @@ final class GameLauncher: ObservableObject {
 
     // MARK: Engine canary and benchmark
 
-    /// What running one of Fable's test programs on an engine produced.
-    struct ProbeRun {
-        var engineKey: String?
-        var manifestID: String?
-        var started: Date
-        var exit: EngineCanary.Exit
-        var output: String
-        var errorTail: String
-        /// False when the backend can't be exercised this way at all.
-        var supported = true
-        /// The DXMT build staged for the run, for a DXMT probe.
-        var dxmtVersion: String?
-    }
-
-    /// Runs one of Fable's test programs for `backend` under `pins` in a
-    /// throwaway prefix, exactly as a game would be launched — the plan comes
-    /// from ``composeLaunchPlan``, so a probe can't test a different
-    /// configuration than the one Fable runs. Never touches a user's bottle;
-    /// the prefix's wineserver is stopped and the prefix removed afterwards.
-    private func runProbe(
-        program: URL?, programName: String, backend: GraphicsBackend, pins: [String: String],
-        timeout: Double, supported: Bool, extraArguments: [String] = []
-    ) async -> ProbeRun {
-        let started = Date()
-        var probe = Bottle(name: "Fable engine check")
-        probe.graphicsBackend = backend
-        probe.runtime = BottleRuntime(pins: pins)
-        let engineKey = EnginePins.$current.withValue(pins) {
-            BottleRuntime(pins: resolvedEngineVersions(for: backend)
-                .filter { !BottleRuntime.informationalComponentIDs.contains($0.key) })
-                .engineKey(for: backend)
-        }
-        var run = ProbeRun(
-            engineKey: engineKey, manifestID: nil, started: started,
-            exit: .couldNotStart(""), output: "", errorTail: "")
-
-        guard let deps, supported, let program else {
-            run.supported = false
-            return run
-        }
-
-        // Laid out like a real bottle (`<root>/bottle.json`, `<root>/prefix`),
-        // so every helper that reads a prefix's pins finds this one's.
-        let fm = FileManager.default
-        let root = AppPaths.applicationSupport
-            .appending(path: "Canary", directoryHint: .isDirectory)
-            .appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        let prefix = root.appending(path: "prefix", directoryHint: .isDirectory)
-        let driveC = prefix.appending(path: "drive_c", directoryHint: .isDirectory)
-        let programDirectory = driveC.appending(path: "fable-canary", directoryHint: .isDirectory)
-        defer { try? fm.removeItem(at: root) }
-
-        do {
-            try fm.createDirectory(at: programDirectory, withIntermediateDirectories: true)
-            try fm.copyItem(at: program, to: programDirectory.appending(path: programName))
-            try JSONEncoder().encode(probe).write(to: root.appending(path: "bottle.json"))
-        } catch {
-            run.exit = .couldNotStart(error.localizedDescription)
-            return run
-        }
-        guard Rosetta.isInstalled() else {
-            run.exit = .couldNotStart(L10n.string("rosetta.missing_at_launch"))
-            return run
-        }
-
-        if backend == .dxmt {
-            // Staged into the prefix as a launch stages it into the bottle,
-            // downloading it first as a launch would.
-            do {
-                if !deps.dxmtManager.isInstalled { try await deps.dxmtManager.ensureInstalled() }
-                guard let package = deps.dxmtManager.packageRoot() else {
-                    throw DXMTError.payloadNotFound("its native-mode package")
-                }
-                try DXMTManager.stage(package: package, driveC: driveC)
-                run.dxmtVersion = deps.dxmtManager.installedVersion
-            } catch {
-                run.exit = .couldNotStart(error.localizedDescription)
-                return run
-            }
-        }
-
-        let baseEnvironment = deps.wineManager.environment(forPrefix: prefix)
-        if backend == .sikarugir11 {
-            // The Wine 11 path forces its D3D builtins through the prefix
-            // registry, as a real launch does.
-            await deps.sikarugir11Manager.ensureRegistryOverrides(prefix: prefix, baseEnvironment: baseEnvironment)
-        }
-
-        let plan: LaunchPlan
-        do {
-            plan = try EnginePins.$current.withValue(pins) {
-                try Self.composeLaunchPlan(
-                    game: Game(
-                        name: "fable-canary",
-                        executablePath: "fable-canary/\(programName)",
-                        arguments: ([EngineCanary.resultName] + extraArguments).joined(separator: " ")),
-                    bottle: probe, prefix: prefix, driveC: driveC,
-                    baseEnvironment: baseEnvironment,
-                    logFile: root.appending(path: "canary.log"),
-                    runtime: ManagerRuntimeResolver(deps: deps))
-            }
-        } catch {
-            run.exit = .couldNotStart(error.localizedDescription)
-            return run
-        }
-
-        let engineRoot = plan.wine.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        run.manifestID = (try? RuntimeIntegrity.load(root: engineRoot))?.id
-        let outcome = await EngineCanary.execute(EngineCanary.Invocation(
-            wine: plan.wine, arguments: plan.wineArguments, environment: plan.environment,
-            workingDirectory: plan.workingDirectory,
-            resultFile: programDirectory.appending(path: EngineCanary.resultName),
-            wineserver: plan.wine.deletingLastPathComponent().appending(path: "wineserver")),
-            timeout: timeout)
-        run.exit = outcome.exit
-        run.output = outcome.output
-        run.errorTail = outcome.errorTail
-        return run
+    /// Runs one of Fable's test programs for `backend` under `pins`, exactly
+    /// as a game would be launched. Never touches a user's bottle. Nil when
+    /// `program` is: this engine can't be tested that way.
+    private func probe(
+        _ program: URL?, named name: String, arguments: [String] = [],
+        backend: GraphicsBackend, pins: [String: String], timeout: Double
+    ) async -> EngineProbeRun? {
+        guard let deps, let program else { return nil }
+        return await EngineProbe.run(EngineProbeRequest(
+            program: program, programName: name, arguments: [EngineCanary.resultName] + arguments,
+            backend: backend, pins: pins, timeout: timeout,
+            allowsDownloads: true, dropsInheritedVariables: false,
+            workFolder: AppPaths.applicationSupport
+                .appending(path: "Canary", directoryHint: .isDirectory)
+                .appending(path: UUID().uuidString, directoryHint: .isDirectory)),
+            on: deps.engines, stop: nil)
     }
 
     /// Runs the engine canary. The result is stored (``CanaryStore``) and
     /// returned.
     func runCanary(backend: GraphicsBackend, pins: [String: String]) async -> CanaryResult {
-        let run = await runProbe(
-            program: EngineCanary.program, programName: EngineCanary.programName,
-            backend: backend, pins: pins, timeout: EngineCanary.timeoutSeconds,
-            supported: EngineCanary.supports(backend),
-            extraArguments: EngineCanary.programArguments(for: backend))
+        let started = Date()
+        let engineKey = engineKey(for: backend, pins: pins)
+        let run = await probe(
+            EngineCanary.supports(backend) ? EngineCanary.program : nil, named: EngineCanary.programName,
+            arguments: EngineCanary.programArguments(for: backend),
+            backend: backend, pins: pins, timeout: EngineCanary.timeoutSeconds)
         let result: CanaryResult
-        if run.supported {
+        if let run {
             var rungs = EngineCanary.rungs(
                 output: run.output, exit: run.exit, errorTail: run.errorTail, backend: backend)
             // Which DXMT build was tested: the engine key names only Wine.
-            if let version = run.dxmtVersion,
+            if let version = run.versions[DXMTManager.componentID],
                let index = rungs.firstIndex(where: { $0.id == .rendererLoads && $0.status == .passed }) {
                 rungs[index].detail = "DXMT \(version)"
             }
             result = CanaryResult(
-                backend: backend, engineKey: run.engineKey, manifestID: run.manifestID, date: run.started,
-                durationSeconds: Date().timeIntervalSince(run.started),
+                backend: backend, engineKey: engineKey, manifestID: run.manifestID, date: started,
+                durationSeconds: Date().timeIntervalSince(started),
                 rungs: rungs,
                 fableVersion: EngineCanary.appVersion)
         } else {
-            result = EngineCanary.unsupportedResult(backend: backend, engineKey: run.engineKey)
+            result = EngineCanary.unsupportedResult(backend: backend, engineKey: engineKey)
         }
         CanaryStore.save(result)
         return result
     }
 
     /// Runs the engine benchmark: a fixed D3D12 scene, timed. The result is
-    /// stored (``BenchmarkStore``) and returned.
+    /// returned, and stored (``BenchmarkStore``) unless the program never ran.
     func runBenchmark(backend: GraphicsBackend, pins: [String: String]) async -> BenchmarkResult {
-        let run = await runProbe(
-            program: EngineBenchmark.program, programName: EngineBenchmark.programName,
-            backend: backend, pins: pins, timeout: EngineBenchmark.timeoutSeconds,
-            // The benchmark is a D3D12 scene: DXMT has no D3D12 to time.
-            supported: EngineCanary.supports(backend) && backend != .dxmt)
+        let started = Date()
+        let engineKey = engineKey(for: backend, pins: pins)
+        // The benchmark is a D3D12 scene: DXMT has no D3D12 to time.
+        let supported = EngineCanary.supports(backend) && backend != .dxmt
+        let run = await probe(
+            supported ? EngineBenchmark.program : nil, named: EngineBenchmark.programName,
+            backend: backend, pins: pins, timeout: EngineBenchmark.timeoutSeconds)
         let result = EngineBenchmark.result(
-            backend: backend, engineKey: run.engineKey, manifestID: run.manifestID,
-            date: run.started, durationSeconds: Date().timeIntervalSince(run.started),
-            supported: run.supported, output: run.output, exit: run.exit, errorTail: run.errorTail)
-        BenchmarkStore.save(result)
+            backend: backend, engineKey: engineKey, manifestID: run?.manifestID,
+            date: started, durationSeconds: Date().timeIntervalSince(started),
+            supported: run != nil, output: run?.output ?? "", exit: run?.exit ?? .couldNotStart(""),
+            errorTail: run?.errorTail ?? "")
+        // Then it says nothing about the engine, and must not replace a result
+        // that does.
+        if run?.failureCode == nil { BenchmarkStore.save(result) }
         return result
     }
 
@@ -695,31 +575,23 @@ final class GameLauncher: ObservableObject {
     /// currently in effect (`EnginePins.current`). Empty for CrossOver, which
     /// is the user's own install.
     func resolvedEngineVersions(for backend: GraphicsBackend) -> [String: String] {
-        guard let deps else { return [:] }
-        if backend == .sikarugir11 {
-            guard let root = try? deps.sikarugir11Manager.engineRoot() else { return [:] }
-            var versions = [Sikarugir11Manager.engineComponentID: root.lastPathComponent]
-            versions[Sikarugir11Manager.templateComponentID] =
-                Sikarugir11Manager.assembledTemplateVersion(engineRoot: root)
-            return versions
+        deps?.engines.launchVersions(for: backend) ?? [:]
+    }
+
+    /// ``BottleRuntime/engineKey(for:)`` of what `backend` runs on under `pins`.
+    private func engineKey(for backend: GraphicsBackend, pins: [String: String]) -> String? {
+        EnginePins.$current.withValue(pins) {
+            BottleRuntime(pins: resolvedEngineVersions(for: backend)
+                .filter { !BottleRuntime.informationalComponentIDs.contains($0.key) })
+                .engineKey(for: backend)
         }
-        var versions: [String: String] = [:]
-        for id in backend.engineComponentIDs {
-            versions[id] = deps.componentManager.installedDirectory(for: id)?.lastPathComponent
-        }
-        return versions
     }
 
     /// What the latest engine test says about the engine `backend` would run
     /// on under `pins` (a bottle's pins), for the backend pickers. Nil when
     /// that engine isn't installed or was never tested.
     func engineTest(for backend: GraphicsBackend, pins: [String: String]) -> BackendChoices.EngineTest? {
-        let key = EnginePins.$current.withValue(pins) {
-            BottleRuntime(pins: resolvedEngineVersions(for: backend)
-                .filter { !BottleRuntime.informationalComponentIDs.contains($0.key) })
-                .engineKey(for: backend)
-        }
-        guard let key else { return nil }
+        guard let key = engineKey(for: backend, pins: pins) else { return nil }
         return BackendChoices.EngineTest(CanaryStore.latestCached(backend: backend, engineKey: key))
     }
 
@@ -1010,7 +882,7 @@ final class GameLauncher: ObservableObject {
             try await prepareSikarugir11(for: game, in: bottle)
             return
         }
-        let resolver = ManagerRuntimeResolver(deps: deps)
+        let resolver = deps.engines
         // DXMT needs its package and its copy of the installer engine. A
         // bottle from before Fable built its own DXMT has upstream's package
         // (or none): fetch what's missing, as for a missing engine.
@@ -1362,7 +1234,7 @@ final class GameLauncher: ObservableObject {
         guard let program = here.first else { return nil }
         return EnginePins.$current.withValue(bottle.enginePins) {
             [steam.graphicsBackend, bottle.graphicsBackend, .sikarugir].compactMap { $0 }.first {
-                (ManagerRuntimeResolver(deps: deps).wineserverBinary(for: $0) ?? (try? deps.wineManager.wineserverBinary()))
+                (deps.engines.wineserverBinary(for: $0) ?? (try? deps.wineManager.wineserverBinary()))
                     .map(program.runs(onEngineOf:)) == true
             }
         }
@@ -1480,13 +1352,13 @@ final class GameLauncher: ObservableObject {
         if runtimeFamily(of: runtime) != "crossover" { foreign.append(contentsOf: [try? deps.crossOverManager.wineserverBinary()].compactMap { $0 }) }
         if runtimeFamily(of: runtime) != "sikarugir" { foreign.append(contentsOf: [try? deps.sikarugirManager.wineserverBinary()].compactMap { $0 }) }
         if runtimeFamily(of: runtime) != "sikarugir11" { foreign.append(contentsOf: [try? deps.sikarugir11Manager.wineserverBinary()].compactMap { $0 }) }
-        if runtimeFamily(of: runtime) != "dxmt" { foreign.append(contentsOf: [ManagerRuntimeResolver(deps: deps).wineserverBinary(for: .dxmt)].compactMap { $0 }) }
+        if runtimeFamily(of: runtime) != "dxmt" { foreign.append(contentsOf: [deps.engines.wineserverBinary(for: .dxmt)].compactMap { $0 }) }
         // The installer runtime is never a game's runtime (unless discovery
         // fell back to GPTK/CrossOver, already listed above when foreign) —
         // a server it left behind would fail the next launch with 'version
         // mismatch'.
         if let installerServer = CompatibilityRuntime.discover()?.wineserverBinary,
-           let own = ManagerRuntimeResolver(deps: deps).wineserverBinary(for: runtime) ?? (try? deps.wineManager.wineserverBinary()),
+           let own = deps.engines.wineserverBinary(for: runtime) ?? (try? deps.wineManager.wineserverBinary()),
            installerServer != own, !foreign.contains(installerServer) {
             foreign.append(installerServer)
         }
@@ -1495,7 +1367,7 @@ final class GameLauncher: ObservableObject {
         // or an earlier launch may have left an older or newer build's server
         // here, and that mismatches just like another family's would.
         let own = EnginePins.$current.withValue(bottle.enginePins) {
-            ManagerRuntimeResolver(deps: deps).wineserverBinary(for: runtime)
+            deps.engines.wineserverBinary(for: runtime)
                 ?? (try? deps.wineManager.wineserverBinary())
         }
         for server in installedWineservers() where server != own && !foreign.contains(server) {

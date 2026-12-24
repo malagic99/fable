@@ -5,7 +5,8 @@ import Testing
 /// Opt-in, on this Mac's real engines: a launcher that starts its game and
 /// exits, with another game beside it. FABLE_LIVE_LAUNCHER names a folder with
 /// `launcher.exe` (starts `real\game-shipping.exe`, then exits) and `game.exe`
-/// (stays open for 45 s); FABLE_LIVE_BACKENDS the engines to try.
+/// (stays open for 45 s); FABLE_LIVE_BACKENDS the engines to try,
+/// and FABLE_LAB_DIR a lab that has them (`Fable --cli lab create`).
 @Suite("Live launcher game", .serialized, .enabled(if: ProcessInfo.processInfo.environment["FABLE_LIVE_LAUNCHER"] != nil))
 struct LiveLauncherGameTests {
     @Test(arguments: (ProcessInfo.processInfo.environment["FABLE_LIVE_BACKENDS"] ?? "sikarugir11").split(separator: ",").map(String.init))

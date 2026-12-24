@@ -3,7 +3,8 @@ import Foundation
 /// Fable as a command, for scripts and coding agents: `Fable --cli games list`.
 /// Documented in docs/CLI.md.
 ///
-/// It only reads. It never takes or tests the app's lock, so it is safe while
+/// It never changes the real data folder: commands that change something need
+/// a lab (`Lab`). It never takes or tests the app's lock, so it is safe while
 /// Fable is open, and it builds none of the managers that repair or tidy when
 /// they load (`BottleManager`, `SettingsManager`).
 @MainActor
@@ -18,11 +19,21 @@ struct CommandMode {
 
     enum ExitCode: Int32 {
         case fine = 0
-        /// `problems` in the answer says what.
+        /// `problems` in the answer says what, or a check failed.
         case problemFound = 1
         case badUsage = 2
-        /// Kept for commands that change something. None do yet.
+        /// Another run holds the lab.
         case fableBusy = 3
+        /// A check that gave no verdict either way.
+        case notJudged = 4
+
+        init(_ status: CanaryStatus) {
+            self = switch status {
+            case .passed: .fine
+            case .failed: .problemFound
+            case .skipped, .unsupported, .inconclusive: .notJudged
+            }
+        }
     }
 
     struct Answer {
@@ -32,7 +43,8 @@ struct CommandMode {
     }
 
     /// Something wrong, or something that kept Fable from answering in full.
-    struct Problem: Encodable, Equatable {
+    /// Thrown, it is the whole answer.
+    struct Problem: Error, Encodable, Equatable {
         /// Stable, for programs.
         let code: String
         /// What it is about: a folder, an id, a file name.
@@ -41,12 +53,18 @@ struct CommandMode {
         let message: String
     }
 
-    struct UsageError: Error { let message: String }
+    struct UsageError: Error {
+        /// Starts with "usage."
+        var code = "usage.badValue"
+        let message: String
+    }
 
     /// What a command found. `data` is left out when there is nothing to show.
     struct Finding {
         var data: (any Encodable)?
         var problems: [Problem] = []
+        /// When left out: 1 with problems, 0 without.
+        var exitCode: ExitCode?
     }
 
     // Everything it looks at, so tests can point it elsewhere.
@@ -55,108 +73,80 @@ struct CommandMode {
     var runningCommands: () -> [String] = ProcessActivity.runningCommands
     var antiCheat: () -> AntiCheatDatabase? = { AntiCheatDatabase.loadFromDefaultLocations() }
 
-    static let usage = """
-        Usage: Fable --cli <command>
+    /// The lab given with `--lab`. `folder` is then its data folder.
+    var lab: Lab?
+    /// Set by Ctrl-C and its kind, for commands that don't only read.
+    var stop = StopSignal()
+    /// What happens meanwhile, for people. Standard output is for the answer.
+    var progress: @Sendable (String) -> Void = { line in
+        try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
+    }
 
-          version                               Fable, macOS and this Mac
-          bottles list                          Every bottle and the engines it uses
-          games list [--bottle ID|NAME]         Every game, its label, and whether it runs
-          game show ID                          One game, and why it has its label
-          engines list                          Installed engines
-          engines verify COMPONENT [VERSION]    Compare an engine's files with its record
-          tests list                            Saved engine test and benchmark results
-          doctor --log FILE                     Known problems in a Wine log
-          doctor --game ID                      Known problems in a game's newest log
-          help                                  This text
+    /// The engines in `folder`.
+    func engineRuntime() throws -> EngineRuntime {
+        EngineRuntime(catalog: try .loadBundled(), components: components)
+    }
 
-        Answers are JSON. Nothing is changed. Exit codes: 0 fine, 1 problem found,
-        2 bad usage, 3 Fable is busy.
-        """
-
-    func run(_ arguments: [String]) -> Answer {
+    func run(_ arguments: [String]) async -> Answer {
         if ["help", "--help", "-h"].contains(arguments.first) {
-            return Answer(output: Self.usage, exitCode: .fine)
+            return Answer(output: CommandRegistry.help, exitCode: .fine)
         }
+        var name: String?
         do {
-            var (name, finding) = try find(arguments)
-            if arguments.prefix(2) != ["doctor", "--log"], FileAccess.of(folder) == .blocked {
-                // Nothing read from it means anything. Only `version` knows
-                // something without it.
-                finding = Finding(data: name == "version" ? finding.data : nil, problems: [Problem(
-                    code: "data.unreadableFolder", message: "Fable's data folder is there, but it can't be opened.")])
+            let (command, given) = try CommandRegistry.parse(arguments)
+            name = command.spec.name
+            var mode = self
+            if let place = given.lab, !command.spec.createsLab {
+                let lab = try Lab(existing: place)
+                mode.lab = lab
+                mode.folder = lab.data
             }
-            let output = try encode(name, finding)
-            return Answer(output: output, exitCode: finding.problems.isEmpty ? .fine : .problemFound)
-        } catch let error as UsageError {
-            return Answer(message: "error: \(error.message)\n\n\(Self.usage)", exitCode: .badUsage)
+            let finding = try await command.run(mode, given)
+            return Answer(output: try encode(name, finding),
+                          exitCode: finding.exitCode ?? (finding.problems.isEmpty ? .fine : .problemFound))
         } catch {
-            return Answer(message: "error: \(error.localizedDescription)", exitCode: .problemFound)
+            return answer(to: error, command: name)
         }
     }
 
-    private func find(_ arguments: [String]) throws -> (name: String, finding: Finding) {
-        let rest = Array(arguments.dropFirst(2))
-        switch (arguments.first, arguments.dropFirst().first) {
-        case (nil, _):
-            throw UsageError(message: "no command given")
-        case ("version", nil):
-            return ("version", version())
-        case ("bottles", "list"):
-            try expectNothing(rest)
-            return ("bottles.list", bottlesList())
-        case ("games", "list"):
-            return ("games.list", gamesList(inBottle: try option("--bottle", in: rest)))
-        case ("game", "show"):
-            return ("game.show", gameShow(try gameID(rest)))
-        case ("engines", "list"):
-            try expectNothing(rest)
-            return ("engines.list", enginesList())
-        case ("engines", "verify"):
-            guard let component = rest.first, rest.count <= 2 else {
-                throw UsageError(message: "engines verify needs a component and at most one version")
-            }
-            guard RuntimeIntegrity.engineComponentIDs.contains(component) else {
-                throw UsageError(message: "“\(component)” isn't an engine. Engines: "
-                    + RuntimeIntegrity.engineComponentIDs.joined(separator: ", "))
-            }
-            return ("engines.verify", enginesVerify(component, version: rest.dropFirst().first))
-        case ("tests", "list"):
-            try expectNothing(rest)
-            return ("tests.list", testsList())
-        case ("doctor", _):
-            let options = Array(arguments.dropFirst())
-            if options.first == "--log", let path = try option("--log", in: options) {
-                return ("doctor", doctor(log: URL(filePath: path)))
-            }
-            if options.first == "--game", let id = try option("--game", in: options) {
-                return ("doctor", doctor(game: try gameID([id])))
-            }
-            throw UsageError(message: "doctor needs --log FILE or --game ID")
+    /// The answer when a command couldn't give one, `command` being nil when
+    /// it wasn't even understood.
+    func answer(to error: any Error, command: String?) -> Answer {
+        let problem: Problem
+        var message: String?
+        var exitCode = ExitCode.problemFound
+        switch error {
+        case let error as UsageError:
+            problem = Problem(code: error.code, message: error.message)
+            message = "error: \(error.message)\n\n\(CommandRegistry.help)"
+            exitCode = .badUsage
+        case let error as Problem:
+            problem = error
+        case LabError.busy:
+            problem = Problem(code: "lab.busy", message: "Another run is using this lab.")
+            exitCode = .fableBusy
+        case LabError.notALab:
+            problem = Problem(code: "lab.notALab", message: "There is no lab in this folder. “lab create” makes one.")
+            exitCode = .badUsage
+        case LabError.notAllowed(let reason):
+            problem = Problem(code: "lab.notAllowed", message: reason)
+            exitCode = .badUsage
+        case LabError.sealUnavailable:
+            // Nothing ran, so nothing failed.
+            problem = Problem(code: "lab.sealUnavailable", message: "macOS didn't apply the limits that keep the real data safe, so nothing was run. Inside another sandbox they can't be applied.")
+            exitCode = .notJudged
         default:
-            throw UsageError(message: "unknown command “\(arguments.joined(separator: " "))”")
+            problem = Problem(code: "internal.unexpected", message: error.localizedDescription)
         }
+        return Answer(output: try? encode(command, Finding(problems: [problem])), message: message, exitCode: exitCode)
     }
 
-    // MARK: Arguments
-
-    private func expectNothing(_ rest: [String]) throws {
-        if let extra = rest.first { throw UsageError(message: "unexpected “\(extra)”") }
-    }
-
-    /// The value of the only option a command takes; nil when it isn't there.
-    private func option(_ name: String, in rest: [String]) throws -> String? {
-        guard let first = rest.first else { return nil }
-        guard first == name else { throw UsageError(message: "unexpected “\(first)”") }
-        guard rest.count >= 2, !rest[1].isEmpty else { throw UsageError(message: "\(name) needs a value") }
-        try expectNothing(Array(rest.dropFirst(2)))
-        return rest[1]
-    }
-
-    private func gameID(_ rest: [String]) throws -> UUID {
-        guard rest.count == 1, let id = UUID(uuidString: rest[0]) else {
-            throw UsageError(message: "this needs one game id, as “games list” shows it")
-        }
-        return id
+    /// For commands that answer from the data folder: when it can't be
+    /// opened, nothing read from it means anything.
+    func fromDataFolder(_ finding: Finding, keepingData: Bool = false) -> Finding {
+        guard FileAccess.of(folder) == .blocked else { return finding }
+        return Finding(data: keepingData ? finding.data : nil, problems: [Problem(
+            code: "data.unreadableFolder", message: "Fable's data folder is there, but it can't be opened.")])
     }
 
     // MARK: Output
@@ -164,7 +154,7 @@ struct CommandMode {
     private struct Envelope: Encodable {
         let schemaVersion = 1
         let fableVersion: String
-        let command: String
+        let command: String?
         let data: AnyValue?
         let problems: [Problem]
     }
@@ -174,15 +164,12 @@ struct CommandMode {
         func encode(to encoder: Encoder) throws { try value.encode(to: encoder) }
     }
 
-    static var fableVersion: String {
+    nonisolated static var fableVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
     }
 
-    private func encode(_ command: String, _ finding: Finding) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        encoder.dateEncodingStrategy = .iso8601
-        let text = String(decoding: try encoder.encode(Envelope(
+    private func encode(_ command: String?, _ finding: Finding) throws -> String {
+        let text = String(decoding: try CheckFormat.encoder.encode(Envelope(
             fableVersion: Self.fableVersion, command: command,
             data: finding.data.map(AnyValue.init), problems: finding.problems)), as: UTF8.self)
         return Self.shorteningHome(home, in: text)
@@ -190,7 +177,7 @@ struct CommandMode {
 
     /// The user's name is in every path below their home folder. Engines print
     /// those the Windows way too, with one backslash or several.
-    static func shorteningHome(_ home: String, in text: String) -> String {
+    nonisolated static func shorteningHome(_ home: String, in text: String) -> String {
         let parts = home.split(separator: "/").map { NSRegularExpression.escapedPattern(for: String($0)) }
         guard !parts.isEmpty else { return text }
         let separator = #"(?:/|\\+)"#

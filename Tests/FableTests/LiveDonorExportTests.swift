@@ -4,6 +4,8 @@ import Testing
 
 /// Opt-in: a real donor export of a real bottle, written to a scratch file and
 /// read back. `FABLE_LIVE_DONOR_BOTTLE=<bottle id> FABLE_LIVE_DONOR_OUT=<file>`.
+/// The tests are kept out of the real data folder: only
+/// `CFFIXED_USER_HOME=$HOME` lets this one see its bottles.
 @Suite("Live donor export", .enabled(if: ProcessInfo.processInfo.environment["FABLE_LIVE_DONOR_BOTTLE"] != nil))
 struct LiveDonorExportTests {
     @Test @MainActor

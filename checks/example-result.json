@@ -1,0 +1,55 @@
+{
+  "format": "fable.result",
+  "schemaVersion": 1,
+  "runID": "3E5F0C1A-6B0D-4C55-9A53-8C1E7B2D9F04",
+  "check": "unit",
+  "status": "failed",
+  "startedAt": "2026-12-24T20:31:05Z",
+  "durationSeconds": 12.4,
+  "ending": "exited",
+  "exitCode": 1,
+  "steps": [
+    { "id": "build", "status": "passed", "required": true },
+    {
+      "id": "tests",
+      "status": "failed",
+      "required": true,
+      "code": "test.failed",
+      "detail": "1 failed, exit code 1."
+    },
+    {
+      "id": "FableTests.ExeIconExtractorTests/extractsIconFromRealExe()",
+      "status": "skipped",
+      "required": false,
+      "code": "test.optIn",
+      "detail": "Opt-in, see “live-exe-icon” in the list of checks."
+    },
+    {
+      "id": "FableTests.ExeIconExtractorTests/garbageDataReturnsNil()",
+      "status": "failed",
+      "required": true,
+      "code": "test.failed",
+      "detail": "Expectation failed: (data → 4 bytes) == nil (FableTests/QoLTests.swift:78)"
+    }
+  ],
+  "counts": { "passed": 1045, "failed": 1, "skipped": 1, "unsupported": 0, "inconclusive": 0 },
+  "measurements": [],
+  "findings": [],
+  "environment": {
+    "fableVersion": "dev",
+    "commit": "a153e3694149437bebbe71bf16e4e8e58577ce7b",
+    "dirty": true,
+    "macOS": "27.0 (26A5388g)",
+    "mac": "Mac16,8 · Apple M4 Pro · 24 GB",
+    "swift": "Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)",
+    "engines": {},
+    "variables": {},
+    "droppedVariables": [],
+    "notRecorded": []
+  },
+  "artifacts": [
+    { "name": "build.txt", "bytes": 1204, "sha256": "0f1c1f5c1d0a4be6b1f3a3f5c2a7f0b9c1b0f2f6a8a4f3f1f4b7f7f0e9a1d2c3" },
+    { "name": "tests.jsonl", "bytes": 1398211, "sha256": "5b7a4bb1c6d9f2e07d41c9a7d8f3e6b2a1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6" }
+  ],
+  "repeatCommand": ["scripts/check.py", "run", "unit"]
+}

@@ -1,0 +1,108 @@
+import Foundation
+
+/// Every engine Fable can run a program on, without the app around them.
+@MainActor
+struct EngineRuntime: RuntimeResolving {
+    let components: ComponentManager
+    let wine: WineManager
+    let gptk: GPTKManager
+    let crossOver: CrossOverManager
+    let sikarugir: SikarugirManager
+    let sikarugir11: Sikarugir11Manager
+    let dxmt: DXMTManager
+    /// Every engine needs Rosetta. Tests, whose engines don't, point it
+    /// elsewhere.
+    var rosettaMarker = Rosetta.runtimeMarker
+
+    /// From the app's own managers.
+    init(
+        components: ComponentManager, wine: WineManager, gptk: GPTKManager, crossOver: CrossOverManager,
+        sikarugir: SikarugirManager, sikarugir11: Sikarugir11Manager, dxmt: DXMTManager
+    ) {
+        self.components = components
+        self.wine = wine
+        self.gptk = gptk
+        self.crossOver = crossOver
+        self.sikarugir = sikarugir
+        self.sikarugir11 = sikarugir11
+        self.dxmt = dxmt
+    }
+
+    init(catalog: VersionCatalog, components: ComponentManager = ComponentManager()) {
+        let wine = WineManager(componentManager: components, catalog: catalog)
+        let sikarugir11 = Sikarugir11Manager(componentManager: components, catalog: catalog)
+        self.init(
+            components: components, wine: wine,
+            gptk: GPTKManager(componentManager: components, catalog: catalog),
+            crossOver: CrossOverManager(),
+            sikarugir: SikarugirManager(componentManager: components, catalog: catalog),
+            sikarugir11: sikarugir11,
+            dxmt: DXMTManager(componentManager: components, catalog: catalog, sikarugir11: sikarugir11, wineManager: wine))
+    }
+
+    // MARK: What a launch runs
+
+    func wineBinary(for backend: GraphicsBackend) throws -> URL {
+        switch backend {
+        case .gptk: try gptk.wineBinary()
+        case .crossover: try crossOver.wineBinary()
+        case .sikarugir: try sikarugir.wineBinary()
+        case .sikarugir11: try sikarugir11.wineBinary()
+        case .dxmt where !DXMTManager.isHeldBack:
+            try dxmt.engineWineBinary() ?? { throw GameLaunchError.dxmtNotInstalled }()
+        case .off, .dxmt, .dxvk: try wine.wineBinary()
+        }
+    }
+
+    func wineserverBinary(for backend: GraphicsBackend) -> URL? {
+        switch backend {
+        case .gptk: try? gptk.wineserverBinary()
+        case .crossover: try? crossOver.wineserverBinary()
+        case .sikarugir: try? sikarugir.wineserverBinary()
+        case .sikarugir11: try? sikarugir11.wineserverBinary()
+        case .dxmt where !DXMTManager.isHeldBack:
+            dxmt.engineWineBinary()?.deletingLastPathComponent().appending(path: "wineserver")
+        case .off, .dxmt, .dxvk: nil
+        }
+    }
+
+    func dxmtPackage() -> URL? { dxmt.packageRoot() }
+
+    // MARK: Versions
+
+    /// Component id to version: what a launch on `backend` under `pins` runs.
+    /// With DXMT's package, and the template of Sikarugir 11. Empty when the
+    /// engine isn't installed.
+    func versions(for backend: GraphicsBackend, pins: [String: String]) -> [String: String] {
+        EnginePins.$current.withValue(pins) {
+            guard (try? wineBinary(for: backend)) != nil else { return [:] }
+            var versions = launchVersions(for: backend)
+            if backend == .dxmt, !DXMTManager.isHeldBack {
+                versions[DXMTManager.componentID] = dxmt.installedVersion
+                versions[Sikarugir11Manager.engineComponentID] = (try? sikarugir11.engineRoot())?.lastPathComponent
+            }
+            return versions
+        }
+    }
+
+    /// The versions a bottle is stamped with, under the pins in effect
+    /// (`EnginePins.current`). Without DXMT's, which isn't pinned.
+    func launchVersions(for backend: GraphicsBackend) -> [String: String] {
+        if backend == .sikarugir11 {
+            guard let root = try? sikarugir11.engineRoot() else { return [:] }
+            var versions = [Sikarugir11Manager.engineComponentID: root.lastPathComponent]
+            versions[Sikarugir11Manager.templateComponentID] =
+                Sikarugir11Manager.assembledTemplateVersion(engineRoot: root)
+            return versions
+        }
+        var versions: [String: String] = [:]
+        for id in backend.engineComponentIDs {
+            versions[id] = components.installedDirectory(for: id)?.lastPathComponent
+        }
+        return versions
+    }
+
+    func root(ofComponent id: String, version: String) -> URL? {
+        components.installedDirectory(for: id, version: version)
+    }
+}

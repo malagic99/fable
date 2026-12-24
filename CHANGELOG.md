@@ -34,8 +34,13 @@ a full quality check of Fable.
 - **Checking an engine ignores Finder's own files.** Opening its folder in
   Finder made Fable say that the engine had changed.
 - **Fable answers from a terminal,** for scripts and coding agents: bottles,
-  games, engines, test results and the Doctor, as JSON. It only reads. See
-  [docs/CLI.md](docs/CLI.md).
+  games, engines, test results and the Doctor, as JSON. None of it changes
+  your bottles or games. See [docs/CLI.md](docs/CLI.md).
+- **Engines can be tested from a terminal too,** in a throwaway folder with
+  copies of them. macOS itself blocks those runs from your real bottles and
+  from the internet. Each run leaves a result and a file that repeats it, and two
+  results can be compared. It runs Fable's test programs or one of your own,
+  not your games.
 
 Not tested: real games. Starting and stopping was checked with small Windows
 programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT.

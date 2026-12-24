@@ -100,6 +100,35 @@ struct EngineBenchmarkTests {
         #expect(r.framePresented == .passed)
     }
 
+    /// Every step can fail or be the last one reached, and says which in words
+    /// for programs.
+    @Test
+    func aStoppedRunNamesItsStepAndCode() throws {
+        let codes: [(step: String, code: StepCode)] = [
+            ("libraries", .dllNotLoaded), ("device", .d3d12Failed), ("window", .presentFailed),
+            ("swapchain", .presentFailed), ("shaders", .d3d12Failed), ("pipeline", .d3d12Failed),
+            ("present", .presentFailed), ("phase.draws", .d3d12Failed), ("phase.shade", .d3d12Failed),
+        ]
+        for (step, code) in codes {
+            let before = healthy.components(separatedBy: "\(step)=")[0]
+            let failed = result(before + "\(step)=failed reason=gpu-timeout\ndone\n", exit: .exited(2))
+            #expect(failed.failedStep == step && failed.failureCode == code.rawValue)
+
+            let crashed = result(before + "crash=0xc0000005 stage=x\n", exit: .exited(3))
+            #expect(crashed.failedStep == step && crashed.failureCode == "run.crashed")
+            #expect(result(before, exit: .timedOut).failureCode == "run.timedOut")
+            #expect(result(before, exit: .exited(1)).failureCode == "run.endedEarly")
+        }
+        // Finished, with a phase it never mentioned.
+        let lines = healthy.components(separatedBy: "\n")
+        let silent = result(lines.filter { !$0.hasPrefix("phase.draws") }.joined(separator: "\n"))
+        #expect(silent.failedStep == "phase.draws" && silent.failureCode == "run.endedEarly")
+        #expect(result("", exit: .couldNotStart("no")).failureCode == "run.couldNotStart")
+
+        let fine = result(healthy)
+        #expect(fine.failedStep == nil && fine.failureCode == nil)
+    }
+
     @Test
     func anEngineThatCannotBeBenchmarkedClaimsNothing() {
         let r = result("", supported: false)
@@ -191,6 +220,40 @@ struct EngineBenchmarkTests {
 
         #expect(BenchmarkStore.others(than: current, from: file).map(\.engineKey) == ["sikarugir=B"])
         #expect(BenchmarkStore.latest(backend: .sikarugir, engineKey: "sikarugir=A", from: file) == current)
+    }
+
+    /// Here because the engine is missing; a prefix that takes too long to
+    /// make ends the same way.
+    @Test @MainActor
+    func aRunWhoseProgramNeverRanReplacesNothing() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "fable-bench-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let components = ComponentManager(
+            componentsDirectory: folder.appending(path: "Components"), downloadsDirectory: folder.appending(path: "Downloads"))
+        let catalog = try VersionCatalog.loadBundled()
+        let launcher = GameLauncher()
+        launcher.configure(.init(
+            bottleManager: BottleManager(bottlesDirectory: folder.appending(path: "Bottles")),
+            componentManager: components,
+            wineManager: WineManager(componentManager: components, catalog: catalog),
+            gptkManager: GPTKManager(componentManager: components, catalog: catalog),
+            crossOverManager: CrossOverManager(),
+            sikarugirManager: SikarugirManager(componentManager: components, catalog: catalog),
+            sikarugir11Manager: Sikarugir11Manager(componentManager: components, catalog: catalog),
+            dxmtManager: DXMTManager(componentManager: components, catalog: catalog),
+            triggerController: DualSenseTriggerController(),
+            activityMonitor: ActivityMonitor(),
+            toastCenter: ToastCenter()))
+
+        try FileManager.default.createDirectory(at: AppPaths.applicationSupport, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: BenchmarkStore.fileURL) }
+        var good = result(healthy, engineKey: nil)
+        good.backend = .sikarugir11
+        BenchmarkStore.save(good)
+        let failed = await launcher.runBenchmark(backend: .sikarugir11, pins: [:])
+        #expect(failed.engineKey == nil)
+        #expect(failed.failure != nil)
+        #expect(BenchmarkStore.latest(backend: .sikarugir11, engineKey: nil) == good)
     }
 
     @Test

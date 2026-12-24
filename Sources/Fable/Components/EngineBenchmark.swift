@@ -37,6 +37,9 @@ struct BenchmarkResult: Codable, Equatable, Sendable {
     var framePresented: CanaryStatus
     /// Why the run stopped early, when it did.
     var failure: String?
+    /// The step it stopped in, as the program names it, and the ``StepCode``.
+    var failedStep: String?
+    var failureCode: String?
     /// The Mac it ran on, so a number is never read without its hardware.
     var hardware: String?
     var fableVersion: String?
@@ -92,51 +95,62 @@ enum EngineBenchmark {
         let finished = output.split(whereSeparator: \.isNewline).contains { $0 == "done" }
         result.scene = facts["scene"].map { $0.replacingOccurrences(of: "ok ", with: "") }
 
+        func stop(at step: String, _ failure: String, _ code: StepCode) -> BenchmarkResult {
+            result.failure = failure
+            result.failedStep = step
+            result.failureCode = code.rawValue
+            return result
+        }
+        /// Nothing was written for `step`: the run ended there.
+        func ended(at step: String) -> BenchmarkResult {
+            stop(at: step, stopDescription(step: step, facts: facts, exit: exit, errorTail: errorTail),
+                 EngineCanary.stopCode(crashed: facts["crash"] != nil, exit: exit))
+        }
+
         // The steps before the first frame, in the order the program does
         // them. The first one that isn't "ok" is why there are no numbers.
         let setup = ["libraries", "device", "window", "swapchain", "shaders", "pipeline"]
         for step in setup {
-            guard let value = facts[step] else {
-                result.failure = stopDescription(step: step, facts: facts, exit: exit, errorTail: errorTail)
-                return result
-            }
+            guard let value = facts[step] else { return ended(at: step) }
             if !value.hasPrefix("ok") {
-                result.failure = "\(stepName(step)) failed (\(detail(of: value)))"
-                return result
+                return stop(at: step, "\(stepName(step)) failed (\(detail(of: value)))", failureCode(step))
             }
         }
 
         if let present = facts["present"] {
             result.framePresented = present.hasPrefix("ok") ? .passed : .failed
             if !present.hasPrefix("ok") {
-                result.failure = "no frame could be presented (\(detail(of: present)))"
-                return result
+                return stop(at: "present", "no frame could be presented (\(detail(of: present)))", failureCode("present"))
             }
         } else {
             result.framePresented = .failed
-            result.failure = stopDescription(step: "present", facts: facts, exit: exit, errorTail: errorTail)
-            return result
+            return ended(at: "present")
         }
 
         for id in BenchmarkResult.Phase.ID.allCases {
-            guard let value = facts["phase.\(id.rawValue)"] else {
-                if !finished {
-                    result.failure = stopDescription(
-                        step: "phase.\(id.rawValue)", facts: facts, exit: exit, errorTail: errorTail)
-                    return result
-                }
+            let step = "phase.\(id.rawValue)"
+            guard let value = facts[step] else {
+                if !finished { return ended(at: step) }
                 continue
             }
             guard value.hasPrefix("ok"), let phase = phase(id, from: value) else {
-                result.failure = "the \(id.rawValue) phase failed (\(detail(of: value)))"
-                return result
+                return stop(at: step, "the \(id.rawValue) phase failed (\(detail(of: value)))", failureCode(step))
             }
             result.phases.append(phase)
         }
-        if result.phases.count < BenchmarkResult.Phase.ID.allCases.count, result.failure == nil {
-            result.failure = "the benchmark finished without reporting every phase"
+        if let missing = BenchmarkResult.Phase.ID.allCases.first(where: { result.phase($0) == nil }) {
+            return stop(at: "phase.\(missing.rawValue)", "the benchmark finished without reporting every phase", .runEndedEarly)
         }
         return result
+    }
+
+    /// For a step the program reported as failed.
+    private static func failureCode(_ step: String) -> StepCode {
+        switch step {
+        case "libraries": .dllNotLoaded
+        case "window", "swapchain", "present": .presentFailed
+        default: .d3d12Failed
+        }
     }
 
     /// "ok frames=407 wall_ms=3003 avg_ms=7.368 median_ms=7.000 p99_ms=10.248"
@@ -181,7 +195,6 @@ enum EngineBenchmark {
         }
     }
 
-    /// Why nothing was written for `step`: the run ended there.
     private static func stopDescription(
         step: String, facts: [String: String], exit: EngineCanary.Exit, errorTail: String
     ) -> String {
@@ -195,7 +208,7 @@ enum EngineBenchmark {
             return tail.isEmpty ? "stopped responding while \(name)" : "stopped responding while \(name): \(tail)"
         case .couldNotStart(let reason):
             return reason.isEmpty ? "the benchmark could not start" : reason
-        case .exited(let code):
+        case .exited(let code), .signalled(let code):
             return tail.isEmpty ? "ended while \(name) (exit code \(code))" : "ended while \(name): \(tail)"
         }
     }

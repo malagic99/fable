@@ -8,11 +8,46 @@ import Foundation
 @MainActor
 enum FableMain {
     static func main() {
-        guard let command = CommandMode.command(from: CommandLine.arguments) else {
+        guard let arguments = CommandMode.command(from: CommandLine.arguments) else {
             FableApp.main()
             return
         }
-        let answer = CommandMode().run(command)
+        let mode = CommandMode()
+        // Bad usage is answered below, by `run`.
+        if let (command, given) = try? CommandRegistry.parse(arguments) {
+            if let lab = given.lab {
+                do {
+                    try LabSeal.enter(lab: lab, copyingEngines: command.spec.createsLab, arguments: CommandLine.arguments)
+                } catch {
+                    finish(mode.answer(to: error, command: command.spec.name))
+                }
+            }
+            // The others can simply be ended.
+            if command.spec.effect != .reads { signals = catchSignals(mode.stop) }
+        }
+        Task { finish(await mode.run(arguments)) }
+        dispatchMain()
+    }
+
+    private static var signals: [any DispatchSourceSignal] = []
+
+    /// Lets a run stop Wine and report before Fable ends. Not on the main
+    /// actor: the handlers run wherever the signal arrives.
+    nonisolated private static func catchSignals(_ stop: StopSignal) -> [any DispatchSourceSignal] {
+        // Whoever read the progress is gone. That mustn't end the run.
+        signal(SIGPIPE) { _ in }
+        return [SIGINT, SIGTERM, SIGHUP].map { number in
+            // A handler that does nothing, rather than SIG_IGN: programs
+            // started from here would inherit that.
+            signal(number) { _ in }
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+            source.setEventHandler { stop.stop() }
+            source.resume()
+            return source
+        }
+    }
+
+    private static func finish(_ answer: CommandMode.Answer) -> Never {
         if let output = answer.output { try? FileHandle.standardOutput.write(contentsOf: Data((output + "\n").utf8)) }
         if let message = answer.message { try? FileHandle.standardError.write(contentsOf: Data((message + "\n").utf8)) }
         exit(answer.exitCode.rawValue)

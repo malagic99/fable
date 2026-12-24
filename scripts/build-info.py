@@ -11,6 +11,10 @@
     build-info.py release <Fable.app> <Fable-x.y.z.zip> <out.json>
         The same record plus the SHA-256 of the zip, for publishing beside a
         release so a download can be checked against it.
+
+    build-info.py source
+        Prints the commit, with a + when there are uncommitted changes. Exits
+        with 1 when git can't say.
 """
 import datetime
 import hashlib
@@ -36,11 +40,21 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def source():
+    """The commit, and whether what gets built differs from it (None when git
+    couldn't say). A new file nobody added to git counts where it can end up
+    in the build or its tests: Swift compiles it all the same."""
+    changed = run("git", "status", "--porcelain", "--untracked-files=no")
+    new = run("git", "ls-files", "--others", "--exclude-standard", "--", "Sources", "Tests", "scripts", "canary")
+    dirty = None if changed is None or new is None else bool(changed or new)
+    return run("git", "rev-parse", "HEAD"), dirty
+
+
 def build_info(app):
     app = pathlib.Path(app)
     with open(app / "Contents/Info.plist", "rb") as handle:
         plist = plistlib.load(handle)
-    status = run("git", "status", "--porcelain", "--untracked-files=no")
+    commit, dirty = source()
     swift = (run("swift", "--version") or "").splitlines()
     bundled = {}
     for name in ("cabextract", "innoextract"):
@@ -52,9 +66,9 @@ def build_info(app):
         "schemaVersion": 1,
         "version": plist.get("CFBundleShortVersionString"),
         "build": plist.get("CFBundleVersion"),
-        "commit": run("git", "rev-parse", "HEAD"),
+        "commit": commit,
         # None when git couldn't say; a release must be False.
-        "dirty": None if status is None else bool(status),
+        "dirty": dirty,
         "builtAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "swift": swift[0] if swift else None,
         "bundledTools": bundled,
@@ -77,6 +91,12 @@ def main(argv):
         info["artifact"] = {"name": zip_path.name, "sha256": sha256(zip_path)}
         pathlib.Path(argv[4]).write_text(json.dumps(info, indent=2) + "\n")
         print(info["artifact"]["sha256"])
+        return 0
+    if argv[1:] == ["source"]:
+        commit, dirty = source()
+        if not commit or dirty is None:
+            return 1
+        print(commit + ("+" if dirty else ""))
         return 0
     print(__doc__, file=sys.stderr)
     return 2
