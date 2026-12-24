@@ -110,7 +110,7 @@ final class Sikarugir11Manager: ObservableObject {
             throw Sikarugir11Error.notInCatalog(Self.templateComponentID)
         }
         let engineRoot = try await componentManager.install(id: Self.engineComponentID, component: engine)
-        if Self.isAssembled(engineRoot: engineRoot, templateVersion: template.version) {
+        if Self.isAssembled(engineRoot: engineRoot) {
             refresh()
             return
         }
@@ -129,8 +129,11 @@ final class Sikarugir11Manager: ObservableObject {
         refresh()
     }
 
-    nonisolated static func isAssembled(engineRoot: URL, templateVersion: String) -> Bool {
-        assembledTemplateVersion(engineRoot: engineRoot) == templateVersion
+    /// Assembled with any template. The catalog moves to a new template when
+    /// Sikarugir deletes the old one (1.0.27, December 2026); an engine
+    /// finished with the old one still works and must not count as missing.
+    nonisolated static func isAssembled(engineRoot: URL) -> Bool {
+        assembledTemplateVersion(engineRoot: engineRoot)?.isEmpty == false
     }
 
     /// The `.app` inside an extracted template component.
@@ -263,12 +266,10 @@ final class Sikarugir11Manager: ObservableObject {
 
     /// The assembled engine to run: the bottle's pinned engine
     /// (`EnginePins.current`) when it's still on disk and assembled, otherwise
-    /// the engine + template pair this Fable's catalog names. The template
+    /// the engine this Fable's catalog names, assembled. The template
     /// isn't pinned — see `BottleRuntime.informationalComponentIDs`.
     func engineRoot() throws -> URL {
-        guard let engine = catalog.components[Self.engineComponentID],
-              let template = catalog.components[Self.templateComponentID]
-        else {
+        guard let engine = catalog.components[Self.engineComponentID] else {
             throw ComponentError.notInstalled(Self.engineComponentID)
         }
         let pins = EnginePins.current
@@ -278,7 +279,7 @@ final class Sikarugir11Manager: ObservableObject {
             return root
         }
         guard let root = componentManager.installedDirectory(for: Self.engineComponentID, version: engine.version),
-              Self.isAssembled(engineRoot: root, templateVersion: template.version)
+              Self.isAssembled(engineRoot: root)
         else {
             throw ComponentError.notInstalled(Self.engineComponentID)
         }

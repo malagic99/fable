@@ -61,6 +61,29 @@ struct Wine10SharedSetupTests {
             == "libinotify.0.dylib")
     }
 
+    /// Template 1.0.31 keeps its renderer in another folder than its
+    /// libraries. The legacy setup looked beside the renderer, found none,
+    /// and still called the engine finished.
+    @Test
+    func theLibrariesAreFoundWhereverTheRendererSits() throws {
+        let fm = FileManager.default
+        let app = fm.temporaryDirectory.appending(path: "fable-w10-\(UUID().uuidString)/Template-1.0.31.app", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: app.deletingLastPathComponent()) }
+        let renderer = app.appending(path: "Contents/SharedSupport/renderer/d3dmetal", directoryHint: .isDirectory)
+        let frameworks = app.appending(path: "Contents/Frameworks", directoryHint: .isDirectory)
+        for dir in [renderer, frameworks] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        let found = try SikarugirManager.templateApp(ofRenderer: renderer)
+        #expect(found.lastPathComponent == "Template-1.0.31.app")
+        #expect(throws: (any Error).self) { try SikarugirManager.templateApp(ofRenderer: fm.temporaryDirectory) }
+
+        // No libraries is an error, never a finished engine.
+        let lib = app.deletingLastPathComponent().appending(path: "lib", directoryHint: .isDirectory)
+        #expect(throws: (any Error).self) { try SikarugirManager.copyTemplateSupportLibs(templateApp: found, intoLib: lib) }
+        try Data("lib".utf8).write(to: frameworks.appending(path: "libinotify.0.dylib"))
+        try SikarugirManager.copyTemplateSupportLibs(templateApp: found, intoLib: lib)
+        #expect(fm.fileExists(atPath: lib.appending(path: "libinotify.0.dylib").path))
+    }
+
     @Test
     func theLegacySettingIsOffByDefaultAndSurvivesOldConfigs() throws {
         #expect(AppSettings().legacyWine10EngineSetup == false)

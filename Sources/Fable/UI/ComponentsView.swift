@@ -93,6 +93,7 @@ struct ComponentsView: View {
 /// imports a newer one from Apple's Game Porting Toolkit dmg.
 private struct GPTKOverlayRow: View {
     @EnvironmentObject private var gptkManager: GPTKManager
+    @EnvironmentObject private var sikarugirManager: SikarugirManager
     @EnvironmentObject private var toastCenter: ToastCenter
 
     @State private var isImporting = false
@@ -108,7 +109,8 @@ private struct GPTKOverlayRow: View {
                 // The overlaid renderer and the Wine carrying it were already
                 // both on screen; this is the consequence of the two together.
                 if gptkManager.hasStrandedModernOverlay {
-                    Label(L10n.string("components.d3dmetal.stranded_overlay"),
+                    // Nothing to pair up when Sikarugir brings GPTK 4 itself.
+                    Label(L10n.string(sikarugirManager.shipsGPTK4 ? "components.d3dmetal.stranded_overlay_included" : "components.d3dmetal.stranded_overlay"),
                           systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.orange)
