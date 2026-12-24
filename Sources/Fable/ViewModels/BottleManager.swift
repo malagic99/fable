@@ -57,7 +57,7 @@ final class BottleManager: ObservableObject {
     /// there can be played meanwhile, but the bottle can't go or change.
     @Published private(set) var fillingBottles: [Bottle.ID: Int] = [:]
 
-    func whileFilling<T>(_ id: Bottle.ID, _ work: () async throws -> T) async throws -> T {
+    func whileFilling<T>(_ id: Bottle.ID, _ work: @MainActor () async throws -> T) async throws -> T {
         fillingBottles[id, default: 0] += 1
         defer { fillingBottles[id] = fillingBottles[id].flatMap { $0 > 1 ? $0 - 1 : nil } }
         return try await work()

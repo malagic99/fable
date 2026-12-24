@@ -1438,7 +1438,7 @@ final class GameLauncher: ObservableObject {
     /// Runs an installer (which uses the default Wine) with the bottle to
     /// itself. No game starts there meanwhile: one on another Wine would
     /// first stop the installer's.
-    func whileInstalling<T>(in bottle: Bottle, _ work: () async throws -> T) async throws -> T {
+    func whileInstalling<T>(in bottle: Bottle, _ work: @MainActor () async throws -> T) async throws -> T {
         guard let deps else { throw GameLaunchError.notConfigured }
         try refuseWhileInstalling(bottle)
         try refuseWhileExporting(bottle)
