@@ -21,14 +21,26 @@ private func write(_ text: String, to file: URL) throws -> URL {
 
 private func text(_ file: URL) -> String? { try? String(contentsOf: file, encoding: .utf8) }
 
-/// A program that waits, at `file`. Signed again, since macOS hides the
-/// environment of its own binaries.
+/// A program that waits, at `file`. Built here: macOS hides the environment of
+/// its own binaries, and macOS 15 kills a copy of one that was signed again
+/// (they are arm64e, which only Apple may sign for there).
 private func makeWaitingProgram(at file: URL) async throws {
     try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try fm.copyItem(at: URL(filePath: "/bin/sleep"), to: file)
-    let signed = try await ProcessRunner.run(
-        URL(filePath: "/usr/bin/codesign"), arguments: ["--force", "--sign", "-", file.path])
-    try #require(signed.succeeded)
+    let source = file.appendingPathExtension("c")
+    defer { try? fm.removeItem(at: source) }
+    try "#include <unistd.h>\nint main(void) { sleep(30); return 0; }".write(to: source, atomically: true, encoding: .utf8)
+    let built = try await ProcessRunner.run(
+        URL(filePath: "/usr/bin/clang"), arguments: ["-o", file.path, source.path])
+    try #require(built.succeeded, "\(built.standardError)")
+}
+
+/// Starts it, and makes sure it stays: a program macOS refuses is started and
+/// then killed, which would look like Fable not finding it.
+private func startWaiting(_ program: URL, environment: [String: String]? = nil) async throws -> LaunchedProcess {
+    let process = try ProcessRunner.start(program, environment: environment)
+    try await Task.sleep(for: .milliseconds(200))
+    try #require(process.isRunning, "macOS ended the stand-in program")
+    return process
 }
 
 // MARK: One download, many askers
@@ -197,7 +209,7 @@ private func makeWaitingProgram(at file: URL) async throws {
         try await makeWaitingProgram(at: server)
         try await GPTKManager.requireIdle(root)
 
-        let process = try ProcessRunner.start(server, arguments: ["30"])
+        let process = try await startWaiting(server)
         await #expect(throws: GPTKError.self) { try await GPTKManager.requireIdle(root) }
         process.terminate()
         _ = await process.waitForExit()
@@ -372,7 +384,7 @@ private func makeWaitingProgram(at file: URL) async throws {
         let setup = folder.appending(path: "Setup.exe")
         try await makeWaitingProgram(at: setup)
         let prefix = folder.appending(path: "my prefix", directoryHint: .isDirectory)
-        let process = try ProcessRunner.start(setup, arguments: ["30"], environment: ["WINEPREFIX": prefix.path])
+        let process = try await startWaiting(setup, environment: ["WINEPREFIX": prefix.path])
         let running = WineProcesses.all().filter { $0.prefix == prefix.path }
         process.terminate()
         _ = await process.waitForExit()
