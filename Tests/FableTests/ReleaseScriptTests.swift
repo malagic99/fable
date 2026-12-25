@@ -4,9 +4,9 @@ import Testing
 
 /// scripts/release.sh in a repository of its own. GitHub is a bare repository
 /// in the same folder and a stand-in for `gh`, so nothing can get out.
-/// One at a time: each test starts dozens of programs, and all at once they
-/// slowed the other tests past their time limits.
-@Suite(.serialized) struct ReleaseScriptTests {
+/// Three groups, one test at a time in each: a test starts dozens of programs,
+/// and all at once they slowed the other tests past their time limits.
+@Suite struct ReleaseScriptTests {
     private struct Repository {
         private static let source = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
@@ -137,164 +137,170 @@ import Testing
             """
     }
 
-    @Test
-    func aDryRunSaysWhatItWouldDoAndDoesNothing() async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        let stable = try await repository.run("scripts/release.sh dry-run 1.5.0 'Good news'")
-        #expect(stable.exitCode == 0, "\(stable.standardError)")
-        for line in ["push the tag v1.5.0", "create the stable release “Fable v1.5.0 — Good news”", "as the latest one", "Better in every way.",
-                     "SHA-256 of `Fable-1.5.0.zip`", "nothing was changed"] {
-            #expect(stable.standardOutput.contains(line), "\(line)")
+    @Suite(.serialized) struct Publishing {
+        @Test
+        func aDryRunSaysWhatItWouldDoAndDoesNothing() async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            let stable = try await repository.run("scripts/release.sh dry-run 1.5.0 'Good news'")
+            #expect(stable.exitCode == 0, "\(stable.standardError)")
+            for line in ["push the tag v1.5.0", "create the stable release “Fable v1.5.0 — Good news”", "as the latest one", "Better in every way.",
+                         "SHA-256 of `Fable-1.5.0.zip`", "nothing was changed"] {
+                #expect(stable.standardOutput.contains(line), "\(line)")
+            }
+            #expect(!stable.standardOutput.contains("Older news"))
+            let beta = try await repository.run("FABLE_PRERELEASE=1 scripts/release.sh dry-run 1.5.0 'Good news'")
+            #expect(beta.exitCode == 0, "\(beta.standardError)")
+            #expect(beta.standardOutput.contains("create the pre-release release") && !beta.standardOutput.contains("as the latest one"))
+            #expect(try await repository.changes() == "")
         }
-        #expect(!stable.standardOutput.contains("Older news"))
-        let beta = try await repository.run("FABLE_PRERELEASE=1 scripts/release.sh dry-run 1.5.0 'Good news'")
-        #expect(beta.exitCode == 0, "\(beta.standardError)")
-        #expect(beta.standardOutput.contains("create the pre-release release") && !beta.standardOutput.contains("as the latest one"))
-        #expect(try await repository.changes() == "")
-    }
 
-    @Test
-    func publishingUploadsTheCheckedApp() async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        // The tag goes again when GitHub doesn't take the release.
-        try repository.write("../gh-fails", "")
-        #expect(try await repository.run("scripts/release.sh publish 1.5.0 'Good news'").exitCode == 1)
-        #expect(try await repository.run("rm ../gh-fails ../done; git ls-remote --tags origin; git tag").standardOutput == "")
+        @Test
+        func publishingUploadsTheCheckedApp() async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            // The tag goes again when GitHub doesn't take the release.
+            try repository.write("../gh-fails", "")
+            #expect(try await repository.run("scripts/release.sh publish 1.5.0 'Good news'").exitCode == 1)
+            #expect(try await repository.run("rm ../gh-fails ../done; git ls-remote --tags origin; git tag").standardOutput == "")
 
-        let output = try await repository.run("FABLE_PRERELEASE=1 scripts/release.sh publish 1.5.0 'Good news'")
-        #expect(output.exitCode == 0, "\(output.standardError)")
-        let changes = try await repository.changes()
-        #expect(changes.contains("gh release create v1.5.0 "))
-        #expect(changes.contains("--prerelease --latest=false --title Fable v1.5.0 — Good news --notes"))
-        #expect(changes.contains("refs/tags/v1.5.0"))
-        #expect(changes.contains("open Fable.app"))
-        #expect(try await repository.run("ls .. | grep fable-release").standardOutput == "")
-        // The uploaded zip has the app in it, and the record its checksum.
-        let same = try await repository.run("""
-            set -e
-            ditto -x -k ../Fable-1.5.0.zip ../out
-            diff -r Fable.app ../out/Fable.app
-            grep -q "$(shasum -a 256 ../Fable-1.5.0.zip | cut -d ' ' -f 1)" ../Fable-1.5.0.provenance.json
-            grep -q "$(git rev-parse HEAD)" ../Fable-1.5.0.provenance.json
-            """)
-        #expect(same.exitCode == 0, "\(same.standardOutput)\(same.standardError)")
-    }
-
-    @Test
-    func bothChecksHaveToHavePassedOnThisCommit() async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        // The last run counts, not the best one.
-        try await repository.record("unit", status: "failed", at: "2027-01-31T11:00:00Z")
-        try await repository.expectRefusal("the last run of “unit” on this commit is failed")
-        // None of these is a full run on this commit.
-        _ = try await repository.run("rm -r .build/fable-results")
-        try await repository.record("package")
-        try await repository.record("unit", dirty: true)
-        try await repository.record("unit", commit: "0123456789abcdef")
-        try await repository.record("unit", filter: #", "--filter", "Small""#)
-        try await repository.expectRefusal("“unit” hasn't run on exactly this commit")
-        // Nor was it one of the commit before.
-        try await repository.record("unit")
-        _ = try await repository.run("git commit -q --allow-empty -m More && git push -q origin main")
-        try await repository.expectRefusal("“package” hasn't run on exactly this commit")
-    }
-
-    @Test
-    func onlyTheCheckedAppIsUploaded() async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        // Built again, or changed, after the check.
-        _ = try await repository.run("echo other > Fable.app/Contents/MacOS/Fable")
-        try await repository.expectRefusal("Fable.app isn't the app that was checked")
-        _ = try await repository.run("echo program > Fable.app/Contents/MacOS/Fable; chmod -x Fable.app/Contents/MacOS/Fable")
-        try await repository.expectRefusal("Fable.app isn't the app that was checked")
-        _ = try await repository.run("rm -r Fable.app")
-        try await repository.expectRefusal("Fable.app isn't the app that was checked")
-    }
-
-    /// What people get is what comes out of the zip.
-    @Test
-    func aZipWithAnotherAppInItIsRefused() async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        try repository.write("../zip-damaged", "")
-        try await repository.expectRefusal("the app that comes out of the zip isn't the one that was checked")
-    }
-
-    @Test
-    func theCheckedAppHasToBeThisVersionAndCommit() async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        let info = "Fable.app/Contents/Resources/build-info.json"
-        _ = try await repository.run("cp \(info) ../info; sed -i '' 's/\"version\": \"1.5.0\"/\"version\": \"1.4.9\"/' \(info)")
-        try await repository.record("package", at: "2027-01-31T12:00:00Z")
-        try await repository.expectRefusal("the checked app is version 1.4.9, not 1.5.0")
-        _ = try await repository.run("sed 's/\"commit\": \"[0-9a-f]*\"/\"commit\": \"0123\"/' ../info > \(info)")
-        try await repository.record("package", at: "2027-01-31T13:00:00Z")
-        try await repository.expectRefusal("wasn't built from exactly this commit")
-        // The record itself.
-        _ = try await repository.run("for each in .build/fable-results/*/app.json; do echo ' ' >> $each; done")
-        try await repository.expectRefusal("the record of the checked app was changed")
-    }
-
-    @Test(arguments: [1, 4])
-    func aMissingDownloadStopsARelease(exitCode: Int) async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        try repository.write("../addresses", "\(exitCode)")
-        try await repository.expectRefusal("not every file Fable downloads is known to be there")
-    }
-
-    @Test
-    func theUsualMistakesAreAllNamedAtOnce() async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        _ = try await repository.run("""
-            git tag v1.5.0 && git push -q origin v1.5.0 && git tag -d v1.5.0
-            printf '## Unreleased\\n\\nMore.\\n' >> CHANGELOG.md
-            """)
-        let output = try await repository.run("scripts/release.sh dry-run 1.5.0 'Good news'")
-        #expect(output.exitCode == 1)
-        for reason in ["dirty tree", "'## Unreleased' section", "tag v1.5.0 already exists on GitHub"] {
-            #expect(output.standardError.contains(reason), "\(reason)")
+            let output = try await repository.run("FABLE_PRERELEASE=1 scripts/release.sh publish 1.5.0 'Good news'")
+            #expect(output.exitCode == 0, "\(output.standardError)")
+            let changes = try await repository.changes()
+            #expect(changes.contains("gh release create v1.5.0 "))
+            #expect(changes.contains("--prerelease --latest=false --title Fable v1.5.0 — Good news --notes"))
+            #expect(changes.contains("refs/tags/v1.5.0"))
+            #expect(changes.contains("open Fable.app"))
+            #expect(try await repository.run("ls .. | grep fable-release").standardOutput == "")
+            // The uploaded zip has the app in it, and the record its checksum.
+            let same = try await repository.run("""
+                set -e
+                ditto -x -k ../Fable-1.5.0.zip ../out
+                diff -r Fable.app ../out/Fable.app
+                grep -q "$(shasum -a 256 ../Fable-1.5.0.zip | cut -d ' ' -f 1)" ../Fable-1.5.0.provenance.json
+                grep -q "$(git rev-parse HEAD)" ../Fable-1.5.0.provenance.json
+                """)
+            #expect(same.exitCode == 0, "\(same.standardOutput)\(same.standardError)")
         }
-        // Without GitHub nothing is known, which isn't the same as fine.
-        let offline = try await repository.run("git checkout -q . && mv ../github.git ../away && scripts/release.sh dry-run 1.5.0 'Good news'")
-        #expect(offline.exitCode == 1)
-        #expect(offline.standardError.contains("GitHub doesn't say whether tag v1.5.0 exists"))
+
+        @Test
+        func bothChecksHaveToHavePassedOnThisCommit() async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            // The last run counts, not the best one.
+            try await repository.record("unit", status: "failed", at: "2027-01-31T11:00:00Z")
+            try await repository.expectRefusal("the last run of “unit” on this commit is failed")
+            // None of these is a full run on this commit.
+            _ = try await repository.run("rm -r .build/fable-results")
+            try await repository.record("package")
+            try await repository.record("unit", dirty: true)
+            try await repository.record("unit", commit: "0123456789abcdef")
+            try await repository.record("unit", filter: #", "--filter", "Small""#)
+            try await repository.expectRefusal("“unit” hasn't run on exactly this commit")
+            // Nor was it one of the commit before.
+            try await repository.record("unit")
+            _ = try await repository.run("git commit -q --allow-empty -m More && git push -q origin main")
+            try await repository.expectRefusal("“package” hasn't run on exactly this commit")
+        }
     }
 
-    @Test
-    func tooManyPreReleasesStopTheNextOne() async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        func betas(_ count: Int) -> [String] { (0..<count).map { "review-v0.\($0)-" } }
-        try repository.write("../releases.json", Repository.releases(betas(9) + ["v1.4.5"]))
-        try await repository.expectRefusal("Publish a stable release first", "FABLE_PRERELEASE=1")
-        // A stable one is what helps.
-        #expect(try await repository.run("scripts/release.sh dry-run 1.5.0 'Good news'").exitCode == 0)
-        // The tenth place is the last one old copies see. They don't see drafts.
-        try repository.write("../releases.json", Repository.releases(["v1.6.0?"] + betas(8) + ["v1.4.5"]))
-        let last = try await repository.run("FABLE_PRERELEASE=1 scripts/release.sh dry-run 1.5.0 'Good news'")
-        #expect(last.exitCode == 0, "\(last.standardError)")
-        #expect(last.standardOutput.contains("still find v1.4.5; 0 more releases may follow"))
+    @Suite(.serialized) struct TheAppAndItsDownloads {
+        @Test
+        func onlyTheCheckedAppIsUploaded() async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            // Built again, or changed, after the check.
+            _ = try await repository.run("echo other > Fable.app/Contents/MacOS/Fable")
+            try await repository.expectRefusal("Fable.app isn't the app that was checked")
+            _ = try await repository.run("echo program > Fable.app/Contents/MacOS/Fable; chmod -x Fable.app/Contents/MacOS/Fable")
+            try await repository.expectRefusal("Fable.app isn't the app that was checked")
+            _ = try await repository.run("rm -r Fable.app")
+            try await repository.expectRefusal("Fable.app isn't the app that was checked")
+        }
+
+        /// What people get is what comes out of the zip.
+        @Test
+        func aZipWithAnotherAppInItIsRefused() async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            try repository.write("../zip-damaged", "")
+            try await repository.expectRefusal("the app that comes out of the zip isn't the one that was checked")
+        }
+
+        @Test
+        func theCheckedAppHasToBeThisVersionAndCommit() async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            let info = "Fable.app/Contents/Resources/build-info.json"
+            _ = try await repository.run("cp \(info) ../info; sed -i '' 's/\"version\": \"1.5.0\"/\"version\": \"1.4.9\"/' \(info)")
+            try await repository.record("package", at: "2027-01-31T12:00:00Z")
+            try await repository.expectRefusal("the checked app is version 1.4.9, not 1.5.0")
+            _ = try await repository.run("sed 's/\"commit\": \"[0-9a-f]*\"/\"commit\": \"0123\"/' ../info > \(info)")
+            try await repository.record("package", at: "2027-01-31T13:00:00Z")
+            try await repository.expectRefusal("wasn't built from exactly this commit")
+            // The record itself.
+            _ = try await repository.run("for each in .build/fable-results/*/app.json; do echo ' ' >> $each; done")
+            try await repository.expectRefusal("the record of the checked app was changed")
+        }
+
+        @Test(arguments: [1, 4])
+        func aMissingDownloadStopsARelease(exitCode: Int) async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            try repository.write("../addresses", "\(exitCode)")
+            try await repository.expectRefusal("not every file Fable downloads is known to be there")
+        }
     }
 
-    @Test
-    func anOldCopyHasToFindTheNewestStableRelease() async throws {
-        let repository = try await Repository()
-        defer { repository.remove() }
-        // It takes the first full release, whatever that is.
-        try repository.write("../releases.json", Repository.releases(["dxmt-0.90-fable.1", "v1.4.5"]))
-        try await repository.expectRefusal("would find dxmt-0.90-fable.1 instead of the newest stable release v1.4.5", "FABLE_PRERELEASE=1")
-        try repository.write("../releases.json", Repository.releases(["v1.10.0"]))
-        try await repository.expectRefusal("would find v1.5.0 instead of the newest stable release v1.10.0")
-        for unreadable in ["", "{\"message\": \"Not Found\"}", "[{}]"] {
-            try repository.write("../releases.json", unreadable)
-            try await repository.expectRefusal("GitHub's list of releases can't be read")
+    @Suite(.serialized) struct GitHub {
+        @Test
+        func theUsualMistakesAreAllNamedAtOnce() async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            _ = try await repository.run("""
+                git tag v1.5.0 && git push -q origin v1.5.0 && git tag -d v1.5.0
+                printf '## Unreleased\\n\\nMore.\\n' >> CHANGELOG.md
+                """)
+            let output = try await repository.run("scripts/release.sh dry-run 1.5.0 'Good news'")
+            #expect(output.exitCode == 1)
+            for reason in ["dirty tree", "'## Unreleased' section", "tag v1.5.0 already exists on GitHub"] {
+                #expect(output.standardError.contains(reason), "\(reason)")
+            }
+            // Without GitHub nothing is known, which isn't the same as fine.
+            let offline = try await repository.run("git checkout -q . && mv ../github.git ../away && scripts/release.sh dry-run 1.5.0 'Good news'")
+            #expect(offline.exitCode == 1)
+            #expect(offline.standardError.contains("GitHub doesn't say whether tag v1.5.0 exists"))
+        }
+
+        @Test
+        func tooManyPreReleasesStopTheNextOne() async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            func betas(_ count: Int) -> [String] { (0..<count).map { "review-v0.\($0)-" } }
+            try repository.write("../releases.json", Repository.releases(betas(9) + ["v1.4.5"]))
+            try await repository.expectRefusal("Publish a stable release first", "FABLE_PRERELEASE=1")
+            // A stable one is what helps.
+            #expect(try await repository.run("scripts/release.sh dry-run 1.5.0 'Good news'").exitCode == 0)
+            // The tenth place is the last one old copies see. They don't see drafts.
+            try repository.write("../releases.json", Repository.releases(["v1.6.0?"] + betas(8) + ["v1.4.5"]))
+            let last = try await repository.run("FABLE_PRERELEASE=1 scripts/release.sh dry-run 1.5.0 'Good news'")
+            #expect(last.exitCode == 0, "\(last.standardError)")
+            #expect(last.standardOutput.contains("still find v1.4.5; 0 more releases may follow"))
+        }
+
+        @Test
+        func anOldCopyHasToFindTheNewestStableRelease() async throws {
+            let repository = try await Repository()
+            defer { repository.remove() }
+            // It takes the first full release, whatever that is.
+            try repository.write("../releases.json", Repository.releases(["dxmt-0.90-fable.1", "v1.4.5"]))
+            try await repository.expectRefusal("would find dxmt-0.90-fable.1 instead of the newest stable release v1.4.5", "FABLE_PRERELEASE=1")
+            try repository.write("../releases.json", Repository.releases(["v1.10.0"]))
+            try await repository.expectRefusal("would find v1.5.0 instead of the newest stable release v1.10.0")
+            for unreadable in ["", "{\"message\": \"Not Found\"}", "[{}]"] {
+                try repository.write("../releases.json", unreadable)
+                try await repository.expectRefusal("GitHub's list of releases can't be read")
+            }
         }
     }
 }
