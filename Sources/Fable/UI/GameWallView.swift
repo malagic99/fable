@@ -560,7 +560,7 @@ private struct GameCoverCard: View {
             stats: stats).confidence
         let health = Health.resolve(
             confidence: confidence,
-            crashedLastRun: !(stats?.crashSignatures ?? [:]).isEmpty)
+            crashedLastRun: stats?.crashed(on: entry.effectiveBackend) ?? false)
         CoverCard(
             artwork: artworkStore.image(for: entry.game),
             name: entry.game.name,

@@ -51,6 +51,45 @@ struct ConfidenceEvidenceTests {
         #expect(result.confidence == .caveat)
     }
 
+    /// A file that nobody checked earned a green "Verified".
+    @Test
+    func aSetupNobodyConfirmedEarnsNoLabel() throws {
+        let shared = try JSONDecoder().decode(GameRecipe.self, from: JSONEncoder().encode(aceCombat))
+        let fresh = GameConfidence.assessment(recipe: shared, backend: .sikarugir11, findings: [])
+        #expect(fresh.confidence == .unknown)
+        #expect(fresh.evidence == .unconfirmedRecipe(name: "Ace Combat 8", backend: .sikarugir11))
+        // It says nothing about the other backends either.
+        #expect(GameConfidence.assessment(recipe: shared, backend: .sikarugir, findings: []).confidence == .unknown)
+        // Real play is worth more, and so is a crash.
+        #expect(GameConfidence.assessment(
+            recipe: shared, backend: .sikarugir11, findings: [], stats: stats(total: 3600)).confidence == .played)
+        #expect(GameConfidence.assessment(
+            recipe: shared, backend: .sikarugir11, findings: [], stats: stats(total: 60, crashes: ["sikarugir11": "int3"]))
+            .evidence == .none(secondsHere: 60, secondsElsewhere: 0, crashed: true))
+    }
+
+    /// One from a file doesn't take the place of the one Fable tested.
+    @Test @MainActor
+    func aSharedSetupDoesNotReplaceTheTestedOne() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "recipes-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = UserRecipeStore(directory: folder)
+        for (name, exe) in [("DEATHLOOP", "deathloop.exe"), ("Mine", "zz-mine.exe")] {
+            try store.persist(GameRecipe(
+                name: name, executables: [exe], backend: .dxmt, metalFX: false, frameRateCap: nil, note: ""))
+        }
+        func assess(_ exe: String, _ backend: GraphicsBackend) -> GameConfidence.Assessment {
+            GameConfidence.assessment(
+                Game(name: exe, executablePath: exe), in: Bottle(name: "B", graphicsBackend: backend),
+                recipes: store, quirks: QuirkService(antiCheat: nil), engineTest: { _, _ in nil })
+        }
+        #expect(assess("deathloop.exe", .sikarugir).confidence == .verified)
+        #expect(assess("deathloop.exe", .dxmt).evidence == .recipeForOtherBackend(tested: .sikarugir, current: .dxmt))
+        #expect(assess("zz-mine.exe", .dxmt).evidence == .unconfirmedRecipe(name: "Mine", backend: .dxmt))
+        // Fable's own without play behind it is no better.
+        #expect(assess("ace7game.exe", .sikarugir).confidence == .unknown)
+    }
+
     // MARK: Play time per engine
 
     private let wine10v4 = "sikarugir=WS12WineSikarugir10.0_4"
@@ -88,6 +127,40 @@ struct ConfidenceEvidenceTests {
             recipe: nil, backend: .sikarugir, findings: [], stats: crashed, engineKey: wine10v4)
         #expect(result.confidence == .unknown)
         #expect(result.evidence == .none(secondsHere: 3600, secondsElsewhere: 0, crashed: true))
+    }
+
+    /// Switching backend is what Fable advises after a crash. The game stayed
+    /// "Crashed last run" however long it then ran.
+    @Test
+    func aCrashOnAnotherBackendDoesNotCountHere() {
+        let moved = stats(total: 10800, byEngine: [wine10v4: 10800], crashes: ["dxvk": "int3"])
+        #expect(!moved.crashed(on: .sikarugir) && moved.crashed(on: .dxvk) && moved.crashed(on: nil))
+        #expect(GameConfidence.assessment(
+            recipe: nil, backend: .sikarugir, findings: [], stats: moved, engineKey: wine10v4).confidence == .played)
+        #expect(GameConfidence.assessment(
+            recipe: nil, backend: .dxvk, findings: [], stats: moved, engineKey: nil)
+            .evidence == .none(secondsHere: 0, secondsElsewhere: 10800, crashed: true))
+    }
+
+    /// Switched after a crash, to a backend this bottle never started: it has
+    /// no engine key yet, and all play counted as play there.
+    @Test(arguments: [GraphicsBackend.sikarugir11, .dxmt, .off, .crossover])
+    func playOnAnotherEngineIsNotPlayOnOneThatNeverRan(backend: GraphicsBackend) {
+        let crashed = stats(total: 3700, byEngine: [wine10v4: 3600], crashes: ["sikarugir": "int3"])
+        let result = GameConfidence.assessment(
+            recipe: nil, backend: backend, findings: [], stats: crashed, engineKey: nil)
+        #expect(result.confidence == .unknown)
+        #expect(result.evidence == .none(secondsHere: 100, secondsElsewhere: 3600, crashed: false))
+        // Its own engine still counts, whichever version, when no key is known.
+        #expect(crashed.evidenceSeconds(onEngine: nil, backend: .sikarugir) == 3700)
+    }
+
+    /// "Not played here yet" was shown after minutes of play.
+    @Test
+    func aLittlePlayElsewhereIsNotNoPlay() {
+        let little = GameConfidence.Evidence.none(secondsHere: 0, secondsElsewhere: 300, crashed: false)
+        #expect(little.text != GameConfidence.Evidence.none(secondsHere: 0, secondsElsewhere: 0, crashed: false).text)
+        #expect(little.text == GameConfidence.Evidence.none(secondsHere: 300, secondsElsewhere: 0, crashed: false).text)
     }
 
     // MARK: Engine keys
@@ -160,6 +233,7 @@ struct ConfidenceEvidenceTests {
         let all: [GameConfidence.Evidence] = [
             .recipe(name: "x", backend: .sikarugir),
             .recipeForOtherBackend(tested: .sikarugir11, current: .sikarugir),
+            .unconfirmedRecipe(name: "x", backend: .sikarugir),
             .played(seconds: 7200, engine: nil),
             .played(seconds: 7200, engine: "wine=11.10_1"),
             .none(secondsHere: 0, secondsElsewhere: 7200, crashed: false),

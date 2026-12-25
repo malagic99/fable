@@ -39,6 +39,7 @@ struct HealthTests {
     func catalogVerdictsMapThroughWhenNothingLocalApplies() {
         #expect(Health.resolve(confidence: .verified) == .verified)
         #expect(Health.resolve(confidence: .caveat) == .tweaks)
+        #expect(Health.resolve(confidence: .limited) == .limited)
         #expect(Health.resolve(confidence: .played) == .played)
         #expect(Health.resolve(confidence: .unknown) == .untested)
     }

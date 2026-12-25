@@ -29,7 +29,7 @@ import Testing
 
     @Test
     func caveatBeatsRecipe() {
-        #expect(assess(hasRecipe: true, findings: [finding(.caveat)]) == .caveat)
+        #expect(assess(hasRecipe: true, findings: [finding(.caveat)]) == .limited)
     }
 
     @Test

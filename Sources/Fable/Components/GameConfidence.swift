@@ -2,17 +2,20 @@ import SwiftUI
 
 /// The at-a-glance verdict a cover carries in the Gamer interface: will this
 /// game run? Synthesized from what Fable already knows — the recipe catalogs
-/// (a match means someone verified this exact setup) and the quirk system's
+/// (a match in Fable's own means someone verified this exact setup) and the quirk system's
 /// anti-cheat findings. Honest by construction: no signal → unknown, never a
 /// fake green.
 enum GameConfidence: Equatable, Hashable, CaseIterable {
     /// A known-good recipe matches this game.
     case verified
-    /// Known caveats (e.g. anti-cheat needs configuration).
+    /// A tested setup exists, on another backend than this one.
     case caveat
+    /// Its anti-cheat only stands in the way online: single-player may work.
+    /// The list says nothing about the rest of the game, so neither does this.
+    case limited
     /// A known blocker — kernel anti-cheat that won't run under Wine.
     case blocked
-    /// Real tracked sessions on THIS Mac, no crash signatures. Claims
+    /// Real tracked sessions on THIS Mac, the last without a crash. Claims
     /// exactly what we know — "it ran" — not "it's perfect": a game can
     /// accumulate playtime while rendering wrong (Absolute Drift's white
     /// screen taught that), so this never upgrades to verified on its own.
@@ -36,13 +39,16 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         case recipe(name: String, backend: GraphicsBackend)
         /// A tested setup exists, but for a different backend than this one.
         case recipeForOtherBackend(tested: GraphicsBackend, current: GraphicsBackend)
-        /// Tracked play on this Mac (on `engine`, when known), no crashes.
+        /// Tracked play on this Mac (on `engine`, when known).
         case played(seconds: Double, engine: String?)
         /// The bottle's engine (`engine`) passed every rung of the engine test,
         /// the window rung included, on `date`.
         case engineChecked(engine: String, date: Date)
         /// The bottle's engine failed the engine test at `step` (a rung id).
         case engineTestFailed(step: CanaryRung.ID)
+        /// Someone shared a setup for this game, or Fable's own has no play to
+        /// back it. The game wasn't played here.
+        case unconfirmedRecipe(name: String, backend: GraphicsBackend)
         /// Nothing to go on. `secondsElsewhere` is play on a different engine
         /// than the one in use now — real, but not evidence for this one.
         case none(secondsHere: Double, secondsElsewhere: Double, crashed: Bool)
@@ -67,12 +73,14 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
                     date.formatted(date: .abbreviated, time: .omitted))
             case .engineTestFailed(let step):
                 return L10n.string("evidence.engine_test_failed", L10n.string("canary.rung.\(step.rawValue)"))
+            case .unconfirmedRecipe(_, let backend):
+                return L10n.string("evidence.unconfirmed_recipe", backend.shortName)
             case .none(let here, let elsewhere, let crashed):
                 if crashed { return L10n.string("evidence.crashed") }
                 if elsewhere >= GameConfidence.playedEvidenceSeconds {
                     return L10n.string("evidence.played_other_engine", Self.duration(elsewhere))
                 }
-                if here > 0 { return L10n.string("evidence.little_play", Self.duration(here)) }
+                if here + elsewhere > 0 { return L10n.string("evidence.little_play", Self.duration(here + elsewhere)) }
                 return L10n.string("evidence.none")
             }
         }
@@ -102,8 +110,7 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         let backend = game.graphicsBackend ?? bottle.graphicsBackend
         // No recipe was tested on an engine this Fable doesn't know.
         let recipe = bottle.unknownBackend(for: game) != nil ? nil
-            : recipes.recipe(forExecutablePath: game.executablePath)
-                ?? GameRecipeCatalog.recipe(forExecutablePath: game.executablePath)
+            : recipes.bestRecipe(forExecutablePath: game.executablePath)
         let engineKey = bottle.runtime?.engineKey(for: backend)
         let testedKey = EngineCanary.testedKey(
             engineKey: engineKey, backend: backend,
@@ -117,7 +124,7 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
 
     /// Pure, so the rules are tested without a bottle. A blocker always wins
     /// (an anti-cheat that won't run trumps a recipe for the game around
-    /// it); then caveats; then a recipe; then real observed sessions;
+    /// it); then its limits online; then a tested recipe; then real observed sessions;
     /// otherwise unknown — with two honesty rules on top:
     ///
     /// A recipe only earns `verified` when the game runs on the backend the
@@ -126,7 +133,10 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
     /// Denuvo's first check on Wine 10. It reads as "works with tweaks": the
     /// tweak is switching backend.
     ///
-    /// Play time only counts on the engine in use now. A bottle moved to a
+    /// A recipe that isn't confirmed only gives a reason, never a label.
+    ///
+    /// A crash only counts on the backend it happened on, and play time only on
+    /// the engine in use now. A bottle moved to a
     /// newer engine has not been played there.
     ///
     /// An engine test (`engineTest`, the latest one for this backend and
@@ -144,9 +154,9 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
             return Assessment(confidence: .blocked, evidence: .blocker(blocker.title))
         }
         if let caveat = findings.first(where: { $0.severity == .caveat }) {
-            return Assessment(confidence: .caveat, evidence: .caveat(caveat.title))
+            return Assessment(confidence: .limited, evidence: .caveat(caveat.title))
         }
-        if let recipe {
+        if let recipe, recipe.isConfirmed {
             guard let backend, backend != recipe.backend else {
                 return Assessment(
                     confidence: .verified,
@@ -156,8 +166,8 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
                 confidence: .caveat,
                 evidence: .recipeForOtherBackend(tested: recipe.backend, current: backend))
         }
-        let crashed = !(stats?.crashSignatures ?? [:]).isEmpty
-        let here = stats?.evidenceSeconds(onEngine: engineKey) ?? 0
+        let crashed = stats?.crashed(on: backend) ?? false
+        let here = stats?.evidenceSeconds(onEngine: engineKey, backend: backend) ?? 0
         if here >= playedEvidenceSeconds, !crashed {
             return Assessment(confidence: .played, evidence: .played(seconds: here, engine: engineKey))
         }
@@ -172,6 +182,10 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
             }
         }
         let elsewhere = max(0, (stats?.totalSeconds ?? 0) - here)
+        if let recipe, !crashed, here + elsewhere == 0 {
+            return Assessment(
+                confidence: .unknown, evidence: .unconfirmedRecipe(name: recipe.name, backend: recipe.backend))
+        }
         return Assessment(
             confidence: .unknown,
             evidence: .none(secondsHere: here, secondsElsewhere: elsewhere, crashed: crashed))
@@ -180,7 +194,7 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
     var tint: Color {
         switch self {
         case .verified: .green
-        case .caveat: .orange
+        case .caveat, .limited: .orange
         case .blocked: .red
         case .played: .blue
         case .engineChecked: .teal

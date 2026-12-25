@@ -35,7 +35,7 @@ instead of silently rendering English.
    ```
    Proper nouns and units ("D3DMetal", "120 fps") still need a line — value
    = key is fine and keeps the coverage test exception-free.
-3. `swift test --filter LocalizationCoverageTests` tells you if you missed one.
+3. `scripts/check.py run unit --filter LocalizationCoverageTests` tells you if you missed one.
 
 ## Adding a new language
 

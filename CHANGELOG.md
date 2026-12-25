@@ -105,7 +105,25 @@ a full quality check of Fable.
 - **An engine test that couldn't start is no longer a failed engine,** and
   cancelling a start isn't one either.
 - **Easy Anti-Cheat and PunkBuster are warnings now.** Single-player often
-  works with them; online play doesn't.
+  works with them; online play doesn't. Games that only had one of these said
+  "Won't run". They say "Online unlikely" now, as do games whose anti-cheat
+  only works on Linux: nobody has tested them, so "Works with tweaks" would
+  promise too much. Games whose developer turned it off for Wine, such as
+  Fortnite, still say "Won't run". Counter-Strike 2 and others with only VAC or
+  FairFight get no label for it: how those do on a Mac isn't known.
+- **A crash only counts on the graphics backend it happened on.** A game stayed
+  "Crashed last run" after you switched it to another one, however long it then
+  ran.
+- **"Verified" means that Fable tested it.** A setup you import never earns that
+  label any more, and Fable suggests it only for games it has no tested setup
+  for. Ace Combat 7 loses the label too, since no play is recorded for it.
+- **Labels give their reason more carefully.** Play on an engine that this
+  bottle doesn't use no longer counts as play here, also right after you switch.
+  "Not played here" now says that Fable recorded none, since it can't see games
+  you start from Steam's own window.
+- **The "Cutting Edge (GPTK)" template is gone.** It promised D3DMetal 4 but
+  installed an older toolkit on Wine 7.7. "Modern Games (DirectX 12)" takes its
+  place, on Sikarugir. Bottles you made with the old one stay as they are.
 - **Exports for friends leave out more sign-ins:** Epic, GOG, EA, Ubisoft,
   Battle.net and Rockstar, besides Steam. Other launchers may still be in
   there.

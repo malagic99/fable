@@ -73,6 +73,11 @@ import Testing
             frameRateCap: nil, note: "")
         let rec = BackendRecommendation.make(recipe: recipe, findings: [], crossOverAvailable: false)
         #expect(rec == BackendRecommendation(backend: .sikarugir11, reason: .recipe("Ace Combat 8")))
+        // One from a file isn't called tested.
+        let shared = try? JSONDecoder().decode(GameRecipe.self, from: JSONEncoder().encode(recipe))
+        let fromFile = BackendRecommendation.make(recipe: shared, findings: [], crossOverAvailable: false)
+        #expect(fromFile?.reason == .unconfirmedRecipe("Ace Combat 8"))
+        #expect(fromFile?.text != rec?.text)
     }
 
     @Test

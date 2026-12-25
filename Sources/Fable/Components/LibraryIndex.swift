@@ -100,7 +100,7 @@ enum LibraryTitles {
     /// 1. the one the user picked (still there),
     /// 2. the one it was last played in,
     /// 3. the one whose verdict is strongest (verified, played, engine-checked,
-    ///    caveat, untested, won't run),
+    ///    caveat, online unlikely, untested, won't run),
     /// 4. wall order.
     static func choose(
         _ title: Title,
@@ -126,8 +126,9 @@ enum LibraryTitles {
         case .played: 1
         case .engineChecked: 2
         case .caveat: 3
-        case .unknown: 4
-        case .blocked: 5
+        case .limited: 4
+        case .unknown: 5
+        case .blocked: 6
         }
     }
 }

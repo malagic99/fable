@@ -252,7 +252,7 @@ import Testing
         let notice = GameLauncher.smartBottleNotice(
             game: steamGame, prepared: picked, performanceChanged: true, bottleName: "Steam Ready")
         #expect(notice?.contains("Sikarugir") == true)
-        #expect(notice?.contains("known setup") == true)       // STALKER 2 has a recipe
+        #expect(notice?.contains("Fable’s setup for this game") == true) // STALKER 2 has a recipe
         #expect(notice?.contains("whole “Steam Ready” bottle") == true)
         // Nothing changed, or the user had already chosen: no toast.
         #expect(GameLauncher.smartBottleNotice(game: steamGame, prepared: steamGame,

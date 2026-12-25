@@ -211,8 +211,8 @@ extension CommandMode {
         /// folder can't be opened.
         var executableFound: Bool?
         var steamAppID: Int?
-        /// `GameConfidence`: verified, caveat, blocked, played, engineChecked
-        /// or unknown.
+        /// `GameConfidence`: verified, caveat, limited, blocked, played,
+        /// engineChecked or unknown.
         let label: String
         /// Left out when the running programs can't be read.
         var running: Bool?
@@ -221,10 +221,12 @@ extension CommandMode {
     struct EvidenceInfo: Encodable {
         let code: String
         var recipe: String?
-        /// "builtIn", or "imported" from a file someone shared: then a
-        /// "verified" label rests on their word.
+        /// "builtIn", or "imported" from a file someone shared, which Fable
+        /// hasn't checked.
         var recipeSource: String?
         var testedBackend: String?
+        /// Of a recipe that isn't confirmed.
+        var suggestedBackend: String?
         var engine: String?
         var seconds: Double?
         var secondsOnOtherEngines: Double?
@@ -402,16 +404,18 @@ extension CommandMode {
     }
 
     private func describe(_ evidence: GameConfidence.Evidence, imported: Bool) -> EvidenceInfo {
-        let source = imported ? "imported" : "builtIn"
         switch evidence {
         case .blocker(let title):
             return EvidenceInfo(code: "blocker", note: title)
         case .caveat(let title):
             return EvidenceInfo(code: "caveat", note: title)
         case .recipe(let name, let backend):
-            return EvidenceInfo(code: "recipe", recipe: name, recipeSource: source, testedBackend: backend.rawValue)
+            return EvidenceInfo(code: "recipe", recipe: name, recipeSource: "builtIn", testedBackend: backend.rawValue)
         case .recipeForOtherBackend(let tested, _):
-            return EvidenceInfo(code: "recipeForOtherBackend", recipeSource: source, testedBackend: tested.rawValue)
+            return EvidenceInfo(code: "recipeForOtherBackend", recipeSource: "builtIn", testedBackend: tested.rawValue)
+        case .unconfirmedRecipe(let name, let backend):
+            return EvidenceInfo(code: "unconfirmedRecipe", recipe: name, recipeSource: imported ? "imported" : "builtIn",
+                                suggestedBackend: backend.rawValue)
         case .played(let seconds, let engine):
             return EvidenceInfo(code: "played", engine: engine, seconds: seconds)
         case .engineChecked(let engine, let date):

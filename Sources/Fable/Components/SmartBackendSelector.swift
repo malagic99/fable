@@ -17,7 +17,7 @@ enum SmartBackendSelector {
         game.graphicsBackend == nil && bottleBackend == .off
     }
 
-    /// A validated recipe's backend — the authoritative, synchronous fast path
+    /// A built-in recipe's backend — the authoritative, synchronous fast path
     /// (no filesystem scan). nil = no recipe, leave the default alone.
     ///
     /// Backends that change the bottle first (see `isSelfSufficient`) are left

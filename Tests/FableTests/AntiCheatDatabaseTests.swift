@@ -61,6 +61,39 @@ import Testing
         #expect(bundled.finding(forGameNamed: "Crysis")?.severity == .caveat)
     }
 
+    /// The folder scan and the Doctor call it a warning; the list said that
+    /// the game won't run.
+    @Test
+    func easyAntiCheatAloneIsNotABlocker() throws {
+        let db = AntiCheatDatabase(entries: [
+            .init(name: "Fighter", status: "Broken", anticheats: ["Easy Anti-Cheat"]),
+            .init(name: "Two Kinds", status: "Broken", anticheats: ["Easy Anti-Cheat", "BattlEye"]),
+            .init(name: "Turned Off", status: "Denied", anticheats: ["Easy Anti-Cheat"]),
+        ])
+        let finding = try #require(db.finding(forGameNamed: "Fighter"))
+        #expect(finding.severity == .caveat && finding.title == L10n.string("anticheat.eac.title"))
+        // Nobody tested it, so it isn't said to work with tweaks.
+        #expect(GameConfidence.assessment(recipe: nil, backend: .sikarugir, findings: [finding]).confidence == .limited)
+        for name in ["Two Kinds", "Turned Off"] {
+            #expect(db.finding(forGameNamed: name)?.severity == .knownBlocker)
+        }
+        let bundled = try #require(AntiCheatDatabase.bundledSnapshot.flatMap(AntiCheatDatabase.load(from:)))
+        #expect(bundled.finding(forGameNamed: "DRAGON BALL FighterZ")?.severity == .caveat)
+        #expect(bundled.finding(forGameNamed: "Fortnite")?.severity == .knownBlocker)
+    }
+
+    /// "macOS Wine can't load its Linux version" isn't about these two.
+    @Test
+    func aServerSideAntiCheatEarnsNoLabel() throws {
+        let bundled = try #require(AntiCheatDatabase.bundledSnapshot.flatMap(AntiCheatDatabase.load(from:)))
+        func label(_ name: String) throws -> GameConfidence {
+            let finding = try #require(bundled.finding(forGameNamed: name))
+            return GameConfidence.assessment(recipe: nil, backend: .sikarugir, findings: [finding]).confidence
+        }
+        #expect(try label("Team Fortress 2") == .unknown)
+        #expect(try label("ELDEN RING") == .limited)
+    }
+
     @Test
     func unknownStatusYieldsNoFinding() {
         #expect(db().finding(forGameNamed: "Mystery Title") == nil)

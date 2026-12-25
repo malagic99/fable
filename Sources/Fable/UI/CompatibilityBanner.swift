@@ -67,10 +67,8 @@ struct CompatibilityBanner: View {
             let external = quirks + scanned
             // A known recipe is authoritative: surface it as an info note and
             // let it drive the recommendation; otherwise fall back to the
-            // heuristic decision tree. A user-imported (shared) recipe wins over
-            // the built-in catalog.
-            if let match = userRecipeStore.recipe(forExecutablePath: game.executablePath)
-                ?? GameRecipeCatalog.recipe(forExecutablePath: game.executablePath) {
+            // heuristic decision tree.
+            if let match = userRecipeStore.bestRecipe(forExecutablePath: game.executablePath) {
                 recipe = match
                 findings = [match.finding] + external
                 recommendation = match.backend

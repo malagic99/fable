@@ -40,16 +40,32 @@ struct AntiCheatDatabase: Sendable {
     func finding(forGameNamed name: String) -> CompatibilityFinding? {
         guard let entry = entry(forGameNamed: name),
               let severity = Self.severity(for: entry.status) else { return nil }
-        // PunkBuster only guards online play, so an old game that uses nothing
-        // else can still have a campaign that runs.
-        if entry.status.lowercased() == "broken", !entry.anticheats.isEmpty,
-           entry.anticheats.allSatisfy({ $0.lowercased() == "punkbuster" }) {
+        // These two only stand in the way online: PunkBuster guards nothing
+        // else, and Easy Anti-Cheat usually falls back to an offline mode. So a
+        // game that uses nothing else can still have a campaign that runs.
+        // "Denied" stays a blocker: its developer turned it off.
+        let onlineOnly = ["punkbuster": "punkbuster", "easy anti-cheat": "eac"]
+        let kinds = Set(entry.anticheats.map { onlineOnly[$0.lowercased()] })
+        if entry.status.lowercased() == "broken", kinds.count == 1, let kind = kinds.first ?? nil {
             return CompatibilityFinding(
                 id: "anticheat-db",
                 severity: .caveat,
-                title: L10n.string("anticheat.punkbuster.title"),
-                detail: L10n.string("anticheat.punkbuster.detail"),
-                suggestion: L10n.string("anticheat.punkbuster.suggestion")
+                title: L10n.string("anticheat.\(kind).title"),
+                detail: L10n.string("anticheat.\(kind).detail"),
+                suggestion: L10n.string("anticheat.\(kind).suggestion")
+            )
+        }
+        // The reason below isn't about these: neither needs a Linux version
+        // that Wine loads. How they do on a Mac isn't known.
+        if entry.status.lowercased() == "supported", !entry.anticheats.isEmpty,
+           entry.anticheats.allSatisfy({ ["vac", "fairfight"].contains($0.lowercased()) }) {
+            let names = entry.anticheats.joined(separator: ", ")
+            return CompatibilityFinding(
+                id: "anticheat-db",
+                severity: .info,
+                title: L10n.string("anticheat.untested.title", names),
+                detail: L10n.string("anticheat.untested.detail"),
+                suggestion: L10n.string("anticheat.untested.suggestion")
             )
         }
         let names = entry.anticheats.isEmpty ? "" : " (\(entry.anticheats.joined(separator: ", ")))"

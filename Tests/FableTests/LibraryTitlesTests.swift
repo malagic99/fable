@@ -144,7 +144,7 @@ import Testing
     @Test
     func verdictRankingIsStrongestFirst() {
         let ordered = GameConfidence.allCases.sorted { LibraryTitles.rank($0) < LibraryTitles.rank($1) }
-        #expect(ordered == [.verified, .played, .engineChecked, .caveat, .unknown, .blocked])
+        #expect(ordered == [.verified, .played, .engineChecked, .caveat, .limited, .unknown, .blocked])
     }
 
     @Test
