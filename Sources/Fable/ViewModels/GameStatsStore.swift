@@ -50,10 +50,10 @@ final class GameStatsStore: ObservableObject {
 
     init(fileURL: URL = AppPaths.applicationSupport.appending(path: "game-stats.json")) {
         self.fileURL = fileURL
-        if let data = try? Data(contentsOf: fileURL),
-           let loaded = try? JSONDecoder().decode([UUID: Stats].self, from: data) {
-            stats = loaded
-        }
+        stats = SavedFile.read([UUID: Readable<Stats>].self, at: fileURL) { entries in
+            let readable = entries.compactMapValues(\.value)
+            return (readable, readable.count == entries.count)
+        } ?? [:]
         // Quitting Fable while a game runs must not lose the session —
         // sessionEnded would otherwise never fire (games are children and
         // may die with us, or keep running untracked either way).
@@ -193,5 +193,18 @@ final class GameStatsStore: ObservableObject {
             at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         try? data.write(to: fileURL, options: .atomic)
+    }
+}
+
+extension GameStatsStore.Stats {
+    /// Field by field, as ``AppSettings``: one this version can't read
+    /// must not take the play time and the notes with it.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        totalSeconds = (try? container.decodeIfPresent(Double.self, forKey: .totalSeconds)) ?? 0
+        lastPlayedAt = try? container.decodeIfPresent(Date.self, forKey: .lastPlayedAt)
+        notes = (try? container.decodeIfPresent(String.self, forKey: .notes)) ?? ""
+        crashSignatures = try? container.decodeIfPresent([String: String].self, forKey: .crashSignatures)
+        secondsByEngine = try? container.decodeIfPresent([String: Double].self, forKey: .secondsByEngine)
     }
 }

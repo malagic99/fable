@@ -16,7 +16,7 @@ enum ComponentError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .extractionFailed(let detail):
-            "Couldn't extract the downloaded archive: \(detail)"
+            DiskFull.message(in: detail) ?? "Couldn't extract the downloaded archive: \(detail)"
         case .notInstalled(let id):
             "Component “\(id)” isn't installed yet."
         }
@@ -87,6 +87,18 @@ final class ComponentManager: ObservableObject {
         return FileManager.default.fileExists(atPath: dir.path) ? dir : nil
     }
 
+    /// Takes an installed version away and returns where it is now, to be
+    /// deleted. Renamed first, all or nothing: a version folder that is there
+    /// counts as installed, also with half of its files gone.
+    func setAside(_ directory: URL) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+        let aside = downloadsDirectory.appending(
+            path: "staging-removed-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try fm.moveItem(at: directory, to: aside)
+        return aside
+    }
+
     /// Ensures `component` is installed, downloading if needed.
     /// Returns the installed version directory. Several engines need the same
     /// component (Sikarugir 11 and the installer engine share a template), so
@@ -120,7 +132,8 @@ final class ComponentManager: ObservableObject {
             // Named for the component too: two of them can share one download
             // (both engines' templates), and must not write to or delete each
             // other's file when they're set up at the same time.
-            let archive = downloadsDirectory.appending(path: "\(id)-\(component.url.lastPathComponent)")
+            let archive = downloadsDirectory.appending(
+                path: "\(InstallLeftovers.archivePrefix)\(id)-\(component.url.lastPathComponent)")
             defer { try? FileManager.default.removeItem(at: archive) }
 
             // A checksum mismatch means a corrupted download — one fresh

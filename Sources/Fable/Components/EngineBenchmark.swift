@@ -247,9 +247,9 @@ enum BenchmarkStore {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: file),
-              let results = try? decoder.decode([String: BenchmarkResult].self, from: data)
+              let results = try? decoder.decode([String: Readable<BenchmarkResult>].self, from: data)
         else { return [:] }
-        return results
+        return results.compactMapValues(\.value)
     }
 
     static func save(_ result: BenchmarkResult, to file: URL = fileURL) {

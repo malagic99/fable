@@ -83,6 +83,12 @@ move — like a switch to a backend on a newer Wine, or a DXVK install — first
 takes a **restore point** (`RestorePoints`): an APFS clone of the prefix plus
 the bottle's settings, one per bottle, which Undo swaps back.
 
+Anything large is made under a hidden or `staging-…` name and renamed when it
+is whole, so that closing Fable halfway never leaves half of it under a real
+name; `FolderSwap` replaces a folder that has to be there at every moment. The
+next start removes the leftovers, and finishes or takes back an interrupted
+Undo. What is tested, and what isn't, is in [FAULT-TESTS.md](FAULT-TESTS.md).
+
 ## The renderer-directory mechanism (compared with CrossOver 26.2)
 
 CrossOver, Sikarugir, and GPTK all share one architecture: each translation

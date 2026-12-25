@@ -20,12 +20,15 @@ struct RestorePoint: Codable, Equatable {
         case dxvkInstall
         /// The state an undo replaced.
         case undo
+        /// Written by a newer Fable, for a reason this one doesn't know.
+        case other
 
         /// Taken before a change to a newer Wine, which can't be reversed
         /// any other way.
         var isOneWay: Bool {
             switch self {
-            case .engineMove, .backendSwitch: true
+            // Of an unknown one nothing says that it can be replaced.
+            case .engineMove, .backendSwitch, .other: true
             case .dxvkInstall, .undo: false
             }
         }
@@ -37,6 +40,23 @@ struct RestorePoint: Codable, Equatable {
     /// The bottle's settings when the point was taken: backend, engine pins,
     /// games, installed components.
     var bottle: Bottle
+    /// How many files and folders its prefix had, to notice when some are
+    /// gone. nil when nobody counted: in points from before that, and in what
+    /// an Undo put aside when Fable was closed right after it.
+    var entries: Int?
+}
+
+extension RestorePoint {
+    /// A reason this version doesn't know must not make the point unreadable:
+    /// it would no longer be offered, and the next one would replace it.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = (try? container.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? Self.currentSchemaVersion
+        date = try container.decode(Date.self, forKey: .date)
+        reason = (try? container.decode(Reason.self, forKey: .reason)) ?? .other
+        bottle = try container.decode(Bottle.self, forKey: .bottle)
+        entries = try? container.decodeIfPresent(Int.self, forKey: .entries)
+    }
 }
 
 /// Restore points on disk: `<bottle>/restore-point/prefix` and
@@ -46,34 +66,88 @@ struct RestorePoint: Codable, Equatable {
 enum RestorePoints {
     static let folderName = "restore-point"
     static let metadataName = "restore-point.json"
+    /// An undo at work: holds the prefix it takes away and that one's
+    /// settings, which become the new restore point.
+    static let undoPrefix = ".undo-"
+    /// In such a folder: the restored settings are in use already, and may
+    /// have been changed since.
+    private static let settingsDoneName = "settings-done"
 
     static func folder(in bottleDirectory: URL) -> URL {
         bottleDirectory.appending(path: folderName, directoryHint: .isDirectory)
     }
 
-    /// The bottle's restore point, when it is whole (settings and prefix).
+    /// The bottle's restore point, when its settings can be read and its
+    /// prefix is there. Whether files are missing from it, only Undo looks at.
     static func load(bottleDirectory: URL) -> RestorePoint? {
         let folder = folder(in: bottleDirectory)
-        guard FileManager.default.fileExists(atPath: folder.appending(path: "prefix").path),
-              let data = try? Data(contentsOf: folder.appending(path: metadataName))
-        else { return nil }
-        return try? decoder().decode(RestorePoint.self, from: data)
+        guard FileManager.default.fileExists(atPath: folder.appending(path: "prefix").path) else { return nil }
+        return metadata(in: folder)
+    }
+
+    /// True when there is a restore point that can't be used.
+    static func isDamaged(bottleDirectory: URL) -> Bool {
+        FileManager.default.fileExists(atPath: folder(in: bottleDirectory).path) && load(bottleDirectory: bottleDirectory) == nil
+    }
+
+    private static func metadata(in folder: URL) -> RestorePoint? {
+        (try? Data(contentsOf: folder.appending(path: metadataName)))
+            .flatMap { try? decoder().decode(RestorePoint.self, from: $0) }
+    }
+
+    /// Files and folders below `folder`, without what Finder adds.
+    private static func entries(in folder: URL) -> Int {
+        var count = 0
+        let all = FileManager.default.enumerator(atPath: folder.path)
+        while let name = all?.nextObject() as? String {
+            if !name.hasSuffix(".DS_Store") { count += 1 }
+        }
+        return count
+    }
+
+    /// Throws when the restore point can't be used, also when files are missing
+    /// from it. Counts them all, which takes seconds: not on the main thread.
+    static func check(bottleDirectory: URL) throws {
+        guard let point = load(bottleDirectory: bottleDirectory) else {
+            throw isDamaged(bottleDirectory: bottleDirectory) ? RestorePointError.damaged : .none
+        }
+        let prefix = folder(in: bottleDirectory).appending(path: "prefix", directoryHint: .isDirectory)
+        if let expected = point.entries, entries(in: prefix) < expected { throw RestorePointError.damaged }
+    }
+
+    /// Counts the files of the restore point that an Undo just made. Only now
+    /// that they are out of the bottle: a file that went while they were
+    /// counted there would make a good point look damaged for ever. Not on the
+    /// main thread.
+    static func recordEntries(bottleDirectory: URL) {
+        guard var point = load(bottleDirectory: bottleDirectory), point.entries == nil else { return }
+        let folder = folder(in: bottleDirectory)
+        point.entries = entries(in: folder.appending(path: "prefix", directoryHint: .isDirectory))
+        do { try encoder().encode(point).write(to: folder.appending(path: metadataName), options: .atomic) } catch {
+            NSLog("Fable: couldn't note how many files a restore point has: %@", "\(error)")
+        }
     }
 
     /// Clones `prefix` into a new restore point, replacing the old one. Built
-    /// aside and moved into place, so a half-made point never replaces a
-    /// whole one. Callers stop the bottle's Wine first, so the registry on
-    /// disk is complete.
+    /// aside and swapped in, so a half-made point never replaces a whole one,
+    /// and one that is being deleted never looks whole. Callers stop the
+    /// bottle's Wine first, so the registry on disk is complete.
     static func save(_ point: RestorePoint, prefix: URL, bottleDirectory: URL) throws {
         let fm = FileManager.default
-        let staging = bottleDirectory.appending(path: ".restore-point-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let staging = workingFolder(in: bottleDirectory)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
-        try fm.copyItem(at: prefix, to: staging.appending(path: "prefix", directoryHint: .isDirectory))
+        let copy = staging.appending(path: "prefix", directoryHint: .isDirectory)
+        try fm.copyItem(at: prefix, to: copy)
+        var point = point
+        point.entries = entries(in: copy)
         try encoder().encode(point).write(to: staging.appending(path: metadataName))
-        let folder = folder(in: bottleDirectory)
-        try? fm.removeItem(at: folder)
-        try fm.moveItem(at: staging, to: folder)
+        try FolderSwap.put(staging, at: folder(in: bottleDirectory))
+    }
+
+    /// `removeLeftovers` deletes what is left with this name.
+    private static func workingFolder(in bottleDirectory: URL) -> URL {
+        bottleDirectory.appending(path: ".restore-point-\(UUID().uuidString)", directoryHint: .isDirectory)
     }
 
     /// Puts the restore point's prefix back as the bottle's prefix, and keeps
@@ -81,51 +155,105 @@ enum RestorePoints {
     /// settings), so the undo can be undone. Renames only — nothing is
     /// copied — and the new settings are written before the first one, so a
     /// full disk stops this before anything has moved. `applySettings` saves
-    /// the restored settings as the last step. If any step fails, all of them
+    /// the restored settings. If it or a step before it fails, all of them
     /// are reversed: a prefix never ends up with the other one's settings.
-    /// Returns the point that was restored.
+    /// When Fable is closed in between, `finishInterruptedUndo` sees from the
+    /// folders which steps were done. Call ``check(bottleDirectory:)`` before
+    /// and ``recordEntries(bottleDirectory:)`` after it. Returns the point that
+    /// was restored.
     @discardableResult
     static func swap(
         prefix: URL, bottleDirectory: URL, current: RestorePoint,
         applySettings: (RestorePoint) throws -> Void = { _ in }
     ) throws -> RestorePoint {
         let fm = FileManager.default
-        guard let restored = load(bottleDirectory: bottleDirectory) else { throw RestorePointError.none }
         let folder = folder(in: bottleDirectory)
         let saved = folder.appending(path: "prefix", directoryHint: .isDirectory)
-        let metadata = folder.appending(path: metadataName)
-        // Holds the two settings files, never a prefix: leftovers with this
-        // name are deleted (see `removeLeftovers`).
-        let scratch = bottleDirectory.appending(path: ".restore-point-\(UUID().uuidString)", directoryHint: .isDirectory)
-        defer { try? fm.removeItem(at: scratch) }
-        try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
-        let newMetadata = scratch.appending(path: metadataName)
-        try encoder().encode(current).write(to: newMetadata)
-
-        let aside = bottleDirectory.appending(path: ".prefix-\(UUID().uuidString)", directoryHint: .isDirectory)
-        var moves: [(from: URL, to: URL)] = []
-        func move(_ from: URL, to: URL) throws {
-            try fm.moveItem(at: from, to: to)
-            moves.append((from, to))
+        guard let restored = load(bottleDirectory: bottleDirectory) else {
+            throw isDamaged(bottleDirectory: bottleDirectory) ? RestorePointError.damaged : .none
         }
+
+        let next = bottleDirectory.appending(path: undoPrefix + UUID().uuidString, directoryHint: .isDirectory)
+        let aside = next.appending(path: "prefix", directoryHint: .isDirectory)
+        // Never with a prefix in it: that can be the bottle's only one.
+        defer { if !fm.fileExists(atPath: aside.path) { try? fm.removeItem(at: next) } }
+        try fm.createDirectory(at: next, withIntermediateDirectories: true)
+        try encoder().encode(current).write(to: next.appending(path: metadataName))
+
+        try fm.moveItem(at: prefix, to: aside)
         do {
-            try move(prefix, to: aside)
-            try move(saved, to: prefix)
-            try move(aside, to: saved)
-            try move(metadata, to: scratch.appending(path: "old.json"))
-            try move(newMetadata, to: metadata)
-            try applySettings(restored)
+            try fm.moveItem(at: saved, to: prefix)
+            do { try applySettings(restored) } catch {
+                try? fm.moveItem(at: prefix, to: saved)
+                throw error
+            }
         } catch {
-            for step in moves.reversed() { try? fm.moveItem(at: step.to, to: step.from) }
+            try? fm.moveItem(at: aside, to: prefix)
             throw error
+        }
+        // The undo is done. Should this fail, the next start does it, but it
+        // must not write the settings again: they can have changed by then.
+        do { try replace(folder, with: next) } catch {
+            fm.createFile(atPath: next.appending(path: settingsDoneName).path, contents: nil)
+            NSLog("Fable: the state before an undo waits for the next start: %@", "\(error)")
         }
         return restored
     }
 
-    static func delete(bottleDirectory: URL) throws {
+    /// `next` becomes the restore point. The old one has given its prefix away.
+    private static func replace(_ folder: URL, with next: URL) throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: folder.path) { try fm.removeItem(at: folder) }
+        try fm.moveItem(at: next, to: folder)
+        try? fm.removeItem(at: folder.appending(path: settingsDoneName))
+    }
+
+    /// Completes or takes back an undo that Fable was closed in the middle of.
+    /// `applySettings` as in ``swap(prefix:bottleDirectory:current:applySettings:)``.
+    /// Folders that an undo can't have left like this are not touched.
+    static func finishInterruptedUndo(
+        prefix: URL, bottleDirectory: URL, applySettings: (RestorePoint) throws -> Void
+    ) throws {
+        let fm = FileManager.default
         let folder = folder(in: bottleDirectory)
-        guard FileManager.default.fileExists(atPath: folder.path) else { return }
-        try FileManager.default.removeItem(at: folder)
+        let saved = folder.appending(path: "prefix", directoryHint: .isDirectory)
+        func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
+        for name in (try? fm.contentsOfDirectory(atPath: bottleDirectory.path)) ?? [] {
+            let left = bottleDirectory.appending(path: name, directoryHint: .isDirectory)
+            if isWorkingFolder(name, undoPrefix) {
+                let aside = left.appending(path: "prefix", directoryHint: .isDirectory)
+                if !exists(aside) {   // nothing had moved yet
+                    try fm.removeItem(at: left)
+                } else if !exists(prefix) {   // the bottle's prefix had, and nothing took its place
+                    try fm.moveItem(at: aside, to: prefix)
+                    try fm.removeItem(at: left)
+                } else if !exists(saved) {   // both had: only the end is missing
+                    if exists(folder.appending(path: metadataName)), !exists(left.appending(path: settingsDoneName)) {
+                        guard let restored = metadata(in: folder) else { continue }
+                        try applySettings(restored)
+                    }
+                    try replace(folder, with: left)
+                }
+            } else if isWorkingFolder(name, ".prefix-") {
+                // What an undo up to v1.4.5 left: the bottle's prefix itself.
+                // Its settings came last, so taking the undo back is right.
+                if exists(prefix) {
+                    guard !exists(saved), metadata(in: folder) != nil else { continue }
+                    try fm.moveItem(at: prefix, to: saved)
+                }
+                try fm.moveItem(at: left, to: prefix)
+            }
+        }
+    }
+
+    static func delete(bottleDirectory: URL) throws {
+        let fm = FileManager.default
+        let folder = folder(in: bottleDirectory)
+        guard fm.fileExists(atPath: folder.path) else { return }
+        // Renamed first: half deleted, it would still be offered.
+        let aside = workingFolder(in: bottleDirectory)
+        try fm.moveItem(at: folder, to: aside)
+        try fm.removeItem(at: aside)
     }
 
     // MARK: When one is taken
@@ -164,22 +292,29 @@ enum RestorePoints {
 
     // MARK: Leftovers
 
+    /// Another bottle's prefix on its way into this one.
+    static let seedingPrefix = ".seeding-"
+
+    private static func isWorkingFolder(_ name: String, _ prefix: String) -> Bool {
+        name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+    }
+
     /// Removes the working folders that a quit or crash left in a bottle:
-    /// half-copied games in Program Files, half-made restore points and the
-    /// copies donor exports are made from. They are hidden, so nothing else
-    /// shows the space they take. Only ones older than `cutoff`, and never a
-    /// `.prefix-…` folder: that can be the bottle's only Windows folder.
+    /// half-copied games in Program Files, half-made restore points, half-made
+    /// copies of another bottle's prefix and the copies donor exports are made
+    /// from. They are hidden, so nothing else shows the space they take. Only
+    /// ones older than `cutoff`, and never a `.prefix-…` or `.undo-…` folder:
+    /// that can hold the bottle's only prefix.
     static func removeLeftovers(bottleDirectory: URL, olderThan cutoff: Date) {
         let fm = FileManager.default
         let places = [
-            (bottleDirectory, [".restore-point-", ".donor-export-"]),
+            (bottleDirectory, [".restore-point-", ".donor-export-", seedingPrefix]),
             (bottleDirectory.appending(path: "prefix/drive_c/Program Files", directoryHint: .isDirectory),
              [".importing-", ".extracting-"]),
         ]
         for (folder, prefixes) in places {
             for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] {
-                guard let prefix = prefixes.first(where: name.hasPrefix),
-                      UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
+                guard prefixes.contains(where: { isWorkingFolder(name, $0) }),
                       let attributes = try? fm.attributesOfItem(atPath: folder.appending(path: name).path),
                       let created = attributes[.creationDate] as? Date,
                       let modified = attributes[.modificationDate] as? Date,
@@ -206,6 +341,8 @@ enum RestorePoints {
 
 enum RestorePointError: LocalizedError, Equatable {
     case none
+    /// Files are missing from it, or its settings can't be read.
+    case damaged
     /// The restore point holds what the last Undo put aside, and replacing it
     /// would delete that for good. Ask, then repeat with `replacingUndo`.
     case wouldLoseUndoneState(date: Date, games: [String])
@@ -214,6 +351,8 @@ enum RestorePointError: LocalizedError, Equatable {
         switch self {
         case .none:
             L10n.string("restore.error.none")
+        case .damaged:
+            L10n.string("restore.error.damaged")
         case .wouldLoseUndoneState(let date, let games):
             L10n.string("restore.replace.message", date.formatted(date: .abbreviated, time: .shortened))
                 + (games.isEmpty ? "" : "\n\n" + L10n.string("restore.replace.lost", games.joined(separator: ", ")))

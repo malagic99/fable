@@ -182,12 +182,7 @@ final class SettingsManager: ObservableObject {
             // Missing or unreadable config: start fresh with defaults. An
             // unreadable one is kept aside first (private, like the config),
             // since the first save overwrites it.
-            if data != nil {
-                let aside = configURL.appendingPathExtension("unreadable")
-                try? FileManager.default.removeItem(at: aside)
-                try? FileManager.default.copyItem(at: configURL, to: aside)
-                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: aside.path)
-            }
+            if data != nil { SavedFile.keepAside(configURL) }
             settings = AppSettings()
         }
     }

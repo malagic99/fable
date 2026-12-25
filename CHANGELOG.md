@@ -13,9 +13,21 @@ a full quality check of Fable.
 - **Undo either works or changes nothing.** If it fails halfway, the bottle
   goes back to how it was. Fable asks before it deletes the state that your
   last Undo kept.
+- **Closing Fable, a crash or a full disk halfway leaves nothing broken.** An
+  Undo that was cut off is finished or taken back at the next start. A
+  half-made copy of a bottle, restore point or engine is never used, and is
+  cleaned up later, as is the hidden unfinished file of an export. When the
+  disk is full, Fable says so.
+- **Undo checks its restore point first.** If files are missing from it,
+  nothing changes. A damaged one is shown in the Engine section, where you can
+  delete it.
+- **Removing unused engines is careful.** An engine that a program still runs
+  from stays, and none is offered while a bottle's settings can't be read.
+- **One unreadable entry no longer empties your play time and notes,** or the
+  list of Mac games. The old file is kept beside the new one.
 - **A bottle can't change while it's in use.** It can't be deleted or changed
-  while something is being installed into it, copied into it or exported. If
-  you quit during a copy or an export, Fable asks first.
+  while something is being installed into it, copied into it or exported, or
+  while Undo puts it back. If you quit during a copy or an export, Fable asks first.
 - **Adding games copies everything.** Empty folders and linked files come
   along, and games copied from a disc can save their settings.
 - **Installers that hand over to a second window are waited for.** Finish Now
@@ -63,7 +75,9 @@ a full quality check of Fable.
 Not tested: real games. Starting and stopping was checked with small Windows
 programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT. Game runs from a terminal
 were tried with such programs and one real game; nobody has judged how it looks,
-sounds or plays there.
+sounds or plays there. Being cut off halfway was tested with small made-up
+bottles and engines, not with a real one. See
+[docs/FAULT-TESTS.md](docs/FAULT-TESTS.md).
 
 ## v1.4.5 — 2026-12-23
 

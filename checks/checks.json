@@ -253,6 +253,28 @@
       }
     },
     {
+      "id": "live-faults",
+      "title": "A disk that is full, and a Fable that is killed in the middle of its work",
+      "command": ["swift", "test", "--filter", "FaultTests"],
+      "needs": [],
+      "usualSeconds": 40,
+      "touches": "small disk images and folders of its own in the temporary folder",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Components/ComponentManager.swift",
+        "Sources/Fable/Components/RestorePoint.swift",
+        "Sources/Fable/Utilities/BottleArchive.swift",
+        "Sources/Fable/Utilities/DiskFull.swift",
+        "Sources/Fable/Utilities/FolderSwap.swift",
+        "Sources/Fable/Utilities/InstallLeftovers.swift",
+        "Sources/Fable/ViewModels/BottleManager.swift",
+        "Tests/FableTests/FaultLiveTests.swift"
+      ],
+      "variables": {
+        "FABLE_FAULT_TESTS": "1. The tests set it themselves for the process they kill"
+      }
+    },
+    {
       "id": "live-steam-deletions",
       "title": "Which games of a real bottle count as deleted in Steam",
       "command": ["swift", "test", "--filter", "LiveSteamDeletions"],

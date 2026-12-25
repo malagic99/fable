@@ -284,7 +284,8 @@ extension CommandMode {
         let file = folder.appending(path: name)
         guard FileAccess.of(file) != .missing else { return nil }
         // Fable writes play time with plain dates and test results with ISO ones.
-        for strategy in [JSONDecoder.DateDecodingStrategy.iso8601, .deferredToDate] {
+        // Plain ones first: play time read with the others only loses its dates.
+        for strategy in [JSONDecoder.DateDecodingStrategy.deferredToDate, .iso8601] {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = strategy
             if let data = try? Data(contentsOf: file), let value = try? decoder.decode(type, from: data) { return value }

@@ -11,10 +11,10 @@ final class NativeGamesStore: ObservableObject {
 
     init(fileURL: URL = AppPaths.applicationSupport.appending(path: "native-games.json")) {
         self.fileURL = fileURL
-        if let data = try? Data(contentsOf: fileURL),
-           let loaded = try? JSONDecoder().decode([NativeGame].self, from: data) {
-            games = loaded
-        }
+        games = SavedFile.read([Readable<NativeGame>].self, at: fileURL) { entries in
+            let readable = entries.compactMap(\.value)
+            return (readable, readable.count == entries.count)
+        } ?? []
     }
 
     // MARK: Import

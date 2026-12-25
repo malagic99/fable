@@ -116,7 +116,9 @@ final class Sikarugir11Manager: ObservableObject {
             throw Sikarugir11Error.rendererMissing(templateRoot.path)
         }
         try await Self.assemble(engineRoot: engineRoot, templateApp: app)
-        try? Data(template.version.utf8).write(to: engineRoot.appending(path: Self.assembledMarker))
+        // Without it the engine doesn't count as installed, so a full disk
+        // has to be said here.
+        try Data(template.version.utf8).write(to: engineRoot.appending(path: Self.assembledMarker))
         await RuntimeIntegrity.recordDetached(
             root: engineRoot, componentID: Self.engineComponentID, version: engine.version,
             origin: .installed,

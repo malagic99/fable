@@ -421,6 +421,7 @@ struct CommandModeTests {
         try lab.write(try JSONEncoder().encode(stats), "game-stats.json")
         #expect(try await evidence()["code"] as? String == "played")
         #expect(try await run(lab, "game", "show", id).object["secondsPlayed"] as? Double == 3600)
+        #expect(try await run(lab, "game", "show", id).object["lastPlayedAt"] != nil)
 
         // "Verified" on a shared file's word has to show it.
         let recipe = GameRecipe(name: "Shared", executables: ["zz-test-game.exe"], backend: .sikarugir11,
