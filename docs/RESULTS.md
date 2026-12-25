@@ -1,6 +1,6 @@
 # Results, cases and comparisons
 
-Every check gives its result in one format: Fable's engine test, its benchmark, a Windows program of your own, the Swift tests and the packaging. This page describes the three kinds of file. [CLI.md](CLI.md) has the commands, [AGENT-PROTOCOL.md](AGENT-PROTOCOL.md) the way to work with them.
+Every check gives its result in one format: Fable's engine test, its benchmark, a Windows program of your own, a game, the Swift tests and the packaging. This page describes the three kinds of file. [CLI.md](CLI.md) has the commands, [AGENT-PROTOCOL.md](AGENT-PROTOCOL.md) the way to work with them.
 
 All are JSON. Every file names its `format` and `schemaVersion`. Dates are in UTC. A field without a value is left out. When reading a result, ignore fields you don't know: later versions can add some.
 
@@ -8,7 +8,7 @@ The values in the examples are made up, and the hashes are shortened. Real ones 
 
 ## Result
 
-`result.json`, and the `data` of the answer to `engine test`, `case run`, `scripts/check.py run` and `results show`, which adds the run's `folder`.
+`result.json`, and the `data` of the answer to `engine test`, `game run`, `case run`, `scripts/check.py run` and `results show`, which adds the run's `folder`.
 
 ```json
 {
@@ -58,28 +58,30 @@ The values in the examples are made up, and the hashes are shortened. Real ones 
 
 | Field | Meaning |
 |---|---|
-| `check` | `engine.test`, `engine.benchmark`, `program` (one of your own), or the ID of a check of `scripts/check.py`, such as `unit` |
-| `caseSHA256` | A hash of the `case.json` beside the result, without its `title` and `observed`. A repeat on the same engine has the same one. The case file you gave can have another, because the run fills in the exact engine |
+| `check` | `engine.test`, `engine.benchmark`, `program` (one of your own), `game.run`, or the ID of a check of `scripts/check.py`, such as `unit` |
+| `caseSHA256` | A hash of the `case.json` beside the result, without its `title` and `observed`. A repeat on the same engine, and for a game from the same state of its bottle, has the same one. The case file you gave can have another, because the run fills in what was left open |
 | `status` | The verdict, see below. Read this, not `exitCode` |
-| `ending` | How the program ended, which isn't a verdict: `exited`, `timedOut`, `couldNotStart` or `interrupted` |
-| `exitCode` | The program's own. Left out when a signal ended Wine. For `scripts/check.py`: of the first program that failed |
+| `ending` | How the program ended, which isn't a verdict: `exited`, `timedOut`, `couldNotStart`, `interrupted`, or for a game `watched`: Fable ended it because the time was over |
+| `exitCode` | The program's own. Left out when a signal ended Wine, and for a game that Fable ended. For `scripts/check.py`: of the first program that failed |
 | `steps` | What was checked, in order |
 | `counts` | Steps by status. For the Swift tests: the tests, also those that passed |
-| `measurements` | Timings of a [benchmark](#steps) |
-| `matchesObserved` | Whether every step ended as the case file says it did before. Left out when the case says nothing, when a different engine was allowed, and when the run was interrupted or never started |
-| `findings` | Known problems that Fable Doctor saw in what Wine printed. Hints that never change `status`. They can come from Wine setting up the throwaway prefix, and have nothing to do with the program |
+| `measurements` | Timings of a [benchmark](#steps), or numbers about a [game](#steps-of-a-game) |
+| `matchesObserved` | Whether every step ended as the case file says it did before. Left out when the case says nothing, when a different engine or bottle was allowed, and when the run was interrupted or never started |
+| `findings` | Known problems that Fable Doctor saw in what Wine printed. Hints that never change `status`. They can come from Wine setting up the throwaway prefix, and have nothing to do with the program. For a game, `game.needsSteam` can be among them: it has Steam's library or came from Steam, which can't sign in inside a lab |
 | `filesID` | A hash over all of the engine's files, taken just before the run: don't change the engine during one. Change one file and it is another ID. `sikarugir-template` has none: it is already part of the engine's files. In a DXMT run `sikarugir11` has none either: DXMT runs on the copy of it in its own folder, and `dxmt`'s ID covers that |
 | `matchesRecord` | Whether those files are the ones Fable recorded when it set the engine up. Left out when there is no record |
 | `commit`, `dirty` | The source Fable was built from, and whether it had uncommitted changes. Left out when unknown, as in a build you started yourself: `scripts/check.py` records them |
-| `variables` | Only those the case file set |
+| `bottle` | Only for a game: the bottle's `id` and `name`, its `stateID` before the run, and the version of `windows` it reports |
+| `variables` | Only those the case file set. Always empty for a game |
+| `variableNames` | Only for a game: the names of its variables, without the values, which can be private |
 | `droppedVariables` | Names of Wine and renderer variables that were set in the shell and left out of the run |
-| `notRecorded` | What could matter and isn't known. A run in a lab always names `locale` (the language and time zone), `rosetta`, `shaderCache` and `systemLoad`. It adds the name of a file it couldn't keep, or `engines.ID.filesID`. The Swift tests add `seal` when macOS didn't apply their limits, and `testEventStream` when this Swift reports only at the end |
+| `notRecorded` | What could matter and isn't known. A run in a lab always names `locale` (the language and time zone), `rosetta`, `shaderCache` and `systemLoad`. It adds the name of a file it couldn't keep, or `engines.ID.filesID`. A game's run adds `controllers`, `picture` and `sound`, which nobody judged. The Swift tests add `seal` when macOS didn't apply their limits, and `testEventStream` when this Swift reports only at the end |
 | `artifacts` | The other files in the run's folder |
 | `repeatCommand` | How to do the run again. `DIR` is the lab, and the case file's path starts there. A program of your own is named without its folder |
 
-A run in a lab also leaves `stderr.txt` (what Wine printed), `output.txt` (what the program reported) and `launch.txt` (the exact command, engine versions and variables). Of more than 2 MB, the first and last megabyte are kept. They are missing when nothing was started.
+A run in a lab also leaves `stderr.txt` (what Wine printed), `output.txt` (what the program reported) and `launch.txt` (the exact command, engine versions, and the variables for Wine and the renderers). A game's run adds [`watch.json`](#steps-of-a-game). Of more than 2 MB, the first and last megabyte are kept. They are missing when nothing was started.
 
-Of your shell's variables, a program in a lab gets only the usual ones: `HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `SHELL`, `LANG`, those that start with `LC_`, and two that macOS uses to find the home folder and the text encoding. So a secret in your shell doesn't end up in `output.txt`. Anything else, such as `TZ`, has to be in the case.
+Of your shell's variables, a program in a lab gets only the usual ones: `HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `SHELL`, `LANG`, those that start with `LC_`, and two that macOS uses to find the home folder and the text encoding. So a secret in your shell doesn't end up in `output.txt`. Anything else, such as `TZ`, has to be in the case. For a game, `HOME` is its bottle's own home folder.
 
 ### Status
 
@@ -97,7 +99,7 @@ The status of the whole run comes from its required steps, by the first of these
 2. A required step `failed`: `failed`.
 3. A required step is `inconclusive`: `inconclusive`.
 4. A required step is `skipped` or `unsupported`: that status.
-5. The program ended by itself and at least one step passed: `passed`.
+5. The program ended by itself, or Fable watched a game to the end, and at least one step passed: `passed`.
 6. Anything else, such as no steps at all: `inconclusive`.
 
 A step with `required: false` is counted, but never keeps a run from passing.
@@ -129,15 +131,50 @@ Both get one more step, `programEnded`, only when every step passed and the prog
 
 **The Swift tests** have `build`, `tests` and `tests-own-limits` (the tests of the lab's limits, which can't run inside others), then every test that didn't pass. A skipped test is `required` only when `--filter` names it. The other checks of `scripts/check.py` have a step for each program they run.
 
+### Steps of a game
+
+Fable starts the game as the app would, and looks at it from outside twice a second: its programs, their windows and memory, and how much the graphics chip works for them. It takes no picture and reads no window title.
+
+| Step | Passed when |
+|---|---|
+| `programStarted` | A program of the game was seen |
+| `keptRunning` | One was still there when the time was over. The time starts when the game first has a window of at least 640×360 points on the screen |
+| `windowOpened` | It had such a window at the end |
+| `usedGraphics` | The graphics chip worked for it at least 1% of the last quarter of the time |
+| `noCrashReported` | Wine reported no crash. Not required: a helper can crash while the game goes on |
+
+**Passed means that it started, stayed, had a window and used the graphics chip. Nothing more:** nobody has judged the picture, the sound or the controls, or whether the game can be played.
+
+- If no window of that size comes within `--timeout`, the watching ends there, and `windowOpened` says what was seen instead. `ending` is `watched` then too.
+- A launcher can end and its game go on. The game has ended when none of its programs has been there for two seconds. Wine's own helpers don't count, nor does what already ran in the bottle, such as a service that an installer left.
+- A launcher's window or a start picture of that size starts the time as well. If the game takes long to come after it, give more `--seconds`.
+- The first run on a new copy of an engine is slower, because Rosetta translates its files.
+
+| Measurement | Means |
+|---|---|
+| `watched` | Seconds from the first such window to the end. 0 without one |
+| `window.after` | Seconds from the game's first program to that window. Left out without one |
+| `gpu.busy` | How much of the last quarter of the time the graphics chip worked for the game, in percent |
+| `memory.peak` | The most memory its programs used together, in MB |
+
+`watch.json` shows how it went: an entry for each change of programs or windows, and otherwise one about every five seconds. `windows` has the sizes of those on the screen, `consoleWindows` those of text programs, and `gpuMilliseconds` counts from the first entry.
+
+```
+{ "format": "fable.watch", "schemaVersion": 1, "entries": [
+{ "seconds": 0, "programs": ["game.exe"], "windows": [], "gpuMilliseconds": 0, "memoryMB": 12 },
+{ "seconds": 1.6, "programs": ["game.exe"], "windows": ["1280x720"], "gpuMilliseconds": 210, "memoryMB": 480 }
+] }
+```
+
 ## Step codes
 
 `code` says why a step didn't pass. Decide by it, never by `detail`.
 
 | Code | Meaning |
 |---|---|
-| `run.timedOut` | The time limit was reached. `inconclusive` if the engine wasn't ready yet, or if Fable's test program hadn't reported anything |
-| `run.crashed` | The program, Wine or the Swift tests crashed |
-| `run.couldNotStart` | The program never got to run, or the engine's files couldn't be compared with the case. `inconclusive` |
+| `run.timedOut` | The time limit was reached. `inconclusive` if the engine wasn't ready yet, if Fable's test program hadn't reported anything, or if no program of the game was there |
+| `run.crashed` | The program, Wine or the Swift tests crashed. For a game: Wine reported a crash, see `detail` |
+| `run.couldNotStart` | The program never got to run, or the engine's files couldn't be compared with the case. For a game also: its bottle can't be read, or something still runs in it. `inconclusive`, but `failed` when the game's program isn't in the bottle |
 | `run.interrupted` | Someone stopped the run. Always `inconclusive` |
 | `run.endedEarly` | The program ended before it reported this step, or the Swift tests before all of them were done |
 | `rosetta.missing` | Rosetta isn't installed, and the engines need it. `inconclusive` |
@@ -151,6 +188,14 @@ Both get one more step, `programEnded`, only when every step passed and the prog
 | `present.failed` | No frame could be shown in a window. In the benchmark also: no window or swap chain |
 | `program.exitCode` | Your program ended with another exit code than the case expects |
 | `program.differs` | The program isn't the one the case names. Nothing ran, so it is only in `problems` and there is no result. A program that was changed just before it would have run does leave one, `inconclusive` |
+| `bottle.differs` | The game's bottle or program isn't as in the case, so nothing ran. `inconclusive`. `--allow-different-bottle` runs it anyway |
+| `game.neverSeen` | Wine ended, and no program of the game was ever seen |
+| `game.endedEarly` | None of the game's programs was left before the time was over |
+| `window.none` | The game had no window on the screen at the end, or only the console window of a text program |
+| `window.small` | Its largest window was smaller than 640×360 points, as a message box is |
+| `window.hidden` | It has a window of a game's size, but at the end that was hidden, minimised or on another desktop. `inconclusive` |
+| `graphics.idle` | The graphics chip did next to nothing for the game: a still picture, or a frozen game. `inconclusive` |
+| `graphics.unknown` | macOS didn't say how much the graphics chip was used. `inconclusive` |
 | `build.failed` | The source, or `Fable.app`, didn't build |
 | `test.failed` | A Swift test failed, or a step of another check of `scripts/check.py` |
 | `test.neverFinished` | A Swift test started and never ended. `inconclusive` |
@@ -199,13 +244,32 @@ One about a program of your own, as `case new` starts it. You can add `arguments
 }
 ```
 
-- `kind` is `engineTest`, `benchmark` or `file`. Only `file` has a `name`, `arguments` and `expectedExitCode`.
+A game's, as `game run` writes it, has these fields besides:
+
+```
+"program": { "kind": "game", "name": "game.exe", "sha256": "c3d9…" },
+"game": {
+  "bottleID": "2F6E1C52-7A0D-4E57-9B1C-5D2A7C1E0B44",
+  "gameID": "91B7D0A3-3C55-4F0E-8D7B-0E4B6A2F9C10",
+  "name": "Game",
+  "programPath": "Games/Game/game.exe",
+  "arguments": "-windowed",
+  "stateID": "16d0…",
+  "inBottle": false,
+  "watchSeconds": 60
+}
+```
+
+- `kind` is `engineTest`, `benchmark`, `file` or `game`. Only `file` has `arguments` and `expectedExitCode` in `program`.
+- `game` needs `bottleID`, `gameID` and `programPath`, which starts in the bottle's `drive_c`. Without `arguments` the bottle's are used. Without `environment` the game gets no variables of its own, because a case holds all of them. `watchSeconds` is what `--seconds` sets.
+- `stateID` stands for the state of the bottle before the run: the names, sizes and times of its files, and the settings that change how a game starts. It says nothing about what is in the files. When the bottle has another one, or the program another hash, nothing runs, and the code is `bottle.differs`. Left out, any state will do.
+- A game runs in a copy of its bottle, so every run starts from the same state. With `inBottle` it runs in the bottle itself, and what it changes there gives the bottle another `stateID`.
 - `expectedExitCode` is from 0 to 255, and 0 if left out.
-- `timeoutSeconds` is from 1 to 3600. Left out, it is 150, or 180 for the benchmark. Sikarugir 11 gets the same time once more, to be made ready before the program starts.
-- Without `engines`, or without a `filesID` there, a case means the engine that is installed. The ones in `cases/` are like that, so they work on any Mac.
+- `timeoutSeconds` is from 1 to 3600. Left out, it is 150, or 180 for the benchmark. Sikarugir 11 gets the same time once more, to be made ready before the program starts. For a game it is how long getting the engine ready may take, and then as long again until there is a window: 120 if left out.
+- Without `engines`, or without a `filesID` there, a case means the engine that is installed, or for a game the versions its bottle is pinned to. The ones in `cases/` are like that, so they work on any Mac.
 - Only an engine whose files a run hashes can have a `filesID`: not `sikarugir-template`, nor `sikarugir11` in a DXMT case. Those files count as part of `sikarugir11` and `dxmt`.
 - Another version, or with a `filesID` other files, stops the run with `engine.differs`. `--allow-different-engine` runs it anyway.
-- A mistake is an error, and nothing runs: a field Fable doesn't know, another `schemaVersion`, a folder in `name`, a program with another hash, or a variable that could make Wine load a file of someone's choosing (such as `DYLD_…`, `WINEPREFIX`, or any name ending in `PATH`).
+- A mistake is an error, and nothing runs: a field Fable doesn't know, another `schemaVersion`, a folder in `name`, a program of your own with another hash, or a variable that could make Wine load a file of someone's choosing (such as `DYLD_…`, `WINEPREFIX`, or any name ending in `PATH`).
 - A case has no field for a web address, a path on this Mac or a shell command. What you write in `arguments` and `environment` is passed on as it is.
 
 ## Comparison
@@ -229,16 +293,20 @@ The `data` of the answer to `results compare`.
 
 - `verdict` is `same`, `differs` or `notComparable`. `same` means the same statuses and codes, not the same error number: when a step failed in both, compare its `detail` yourself. `notComparable` comes with a `reason`: the two ran different checks or programs, or the Swift tests with different filters, or one of them has no verdict.
 - `cause` says how much of what was recorded changed: `oneChange`, `severalChanges` or `noRecordedChange`. `oneChange` doesn't prove that it was the cause: look at `unknown` too.
-- These count as one change: an engine's version, files and template; Fable's version and commit; another backend and the engine it brings.
+- These count as one change: an engine's version, files and template; Fable's version and commit; another backend and the engine it brings; a game's bottle: which one, its state, its version of Windows and the game's program file.
 - `environment` can also name what changed in the case: `program.name`, `program.arguments`, `program.expectedExitCode`, `timeoutSeconds`, `variables.NAME`, or `caseSHA256` when a `case.json` beside a result is missing or was changed.
+- For a game also `bottle.id`, `bottle.stateID`, `bottle.windows`, `program.sha256`, `game.programPath`, `game.inBottle`, `game.watchSeconds`, `game.arguments` and `variables.NAME`. The last two come without `before` and `after`: the values can be private, and only the `case.json` of each run has them.
 - `steps` gives each step's status, or its code when only that changed. It can also name `ending`, `exitCode` and, for the Swift tests, `counts.STATUS`.
 - `unknown` names what wasn't recorded on at least one side. `dirty` there means that the source had uncommitted changes on one side, so the commit doesn't say all.
-- Timings are compared only on the same Mac and with the same program; otherwise they are in `unknown`. A difference of up to 15% for `draws` or 5% for `shade` counts as the same, because repeated runs vary that much.
+- Timings are compared only on the same Mac and with the same program; otherwise they are in `unknown`. A difference of up to 15% for `draws` or 5% for `shade` counts as the same, because repeated runs vary that much. A game's measurements are never compared, and are in `unknown`: nobody knows yet how much they vary. So `same` doesn't mean that a game ran as fast.
 
 ## What is never recorded
 
 - The values of variables that were left out or refused, only their names
 - Your home folder's path in `result.json` and in answers: it is written as `~`
-- Anything about your bottles, games or settings: a run in a lab can't see the real ones
+- Pictures of the screen, and the titles of windows
+- Anything about your real bottles, games or settings, except what `game copy` took into the lab
 
-`stderr.txt`, `output.txt` and `launch.txt` are the raw files, with full paths. `case.json` repeats the case's arguments and variables exactly as they were given, so a path or a secret in them stays there. Read them all before you share them. The same goes for the raw output beside a result of `scripts/check.py`.
+A game's `result.json` and the answers have the names of the game, its bottle, its programs and its variables. They don't have its arguments or the variables' values.
+
+`stderr.txt`, `output.txt` and `launch.txt` are the raw files, with full paths. `launch.txt` has the arguments, and the variables for Wine and the renderers. `case.json` has the arguments and all variables exactly as they were given, for a game those from its settings, so a path or a secret in them stays there. Read them all before you share them. The same goes for the raw output beside a result of `scripts/check.py`.

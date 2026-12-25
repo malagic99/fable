@@ -4,7 +4,8 @@ import Foundation
 ///
 ///     .fable-lab          marker and record
 ///     .fable-lab.lock     one run at a time
-///     data/               Fable's data folder while a command uses the lab
+///     data/               Fable's data folder while a command uses the lab.
+///                         A bottle in it has a home folder of its own (`BottleHome`)
 ///     work/RUNID/         throwaway prefix and its bottle.json
 ///     results/RUNID/      result.json, case.json and what the run printed
 ///     records/ID/         VERSION.json: every file of an engine, as it was copied
@@ -165,7 +166,7 @@ struct Lab: Sendable {
                 try fm.createDirectory(at: lab.root.appending(path: folder), withIntermediateDirectories: true)
             }
             let missing = engines.filter { kind(of: lab.place(of: $0.component, $0.version)) == nil }
-            try lab.checkRoom(for: missing)
+            try lab.checkRoom(for: missing.map(\.folder), size: size)
             for engine in missing {
                 progress("Copying \(engine.component) \(engine.version)")
                 try await lab.copy(engine, protected: [source, AppPaths.realApplicationSupport], stop: stop)
@@ -239,16 +240,16 @@ struct Lab: Sendable {
 
     /// On the same APFS disk the copies share their contents with the
     /// originals, until one is changed.
-    private func checkRoom(for engines: [EngineFolder]) throws {
+    func checkRoom(for folders: [URL], size: (URL) throws -> Int64) throws {
         let disk = try root.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeSupportsFileCloningKey])
         guard let free = disk.volumeAvailableCapacity else {
             throw CommandMode.Problem(code: "lab.noRoom", message: "It can't be told how much room there is on the disk.")
         }
         // A run's throwaway prefix, and some to spare.
         var needed: Int64 = 1 << 30
-        for engine in engines
-        where disk.volumeSupportsFileCloning != true || Self.information(on: engine.folder)?.st_dev != Self.information(on: root)?.st_dev {
-            needed += try Self.size(of: engine.folder)
+        for folder in folders
+        where disk.volumeSupportsFileCloning != true || Self.information(on: folder)?.st_dev != Self.information(on: root)?.st_dev {
+            needed += try size(folder)
         }
         guard Int64(free) >= needed else {
             throw CommandMode.Problem(
@@ -258,7 +259,7 @@ struct Lab: Sendable {
     }
 
     /// Hidden files included, which `BottleDiskUsage` leaves out.
-    private static func size(of folder: URL) throws -> Int64 {
+    static func size(of folder: URL) throws -> Int64 {
         var total: Int64 = 0
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
         guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys)) else {

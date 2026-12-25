@@ -2,7 +2,7 @@
 
 For a coding agent, or a developer, who has never seen Fable. It takes you from a fresh checkout to a change with proof. [CLAUDE.md](../CLAUDE.md) has the rules of the repository, [CLI.md](CLI.md) every command, [RESULTS.md](RESULTS.md) every field and code.
 
-Fable runs Windows games on a Mac. An **engine** is a build of Wine with a graphics translator. A **bottle** is a Windows folder with games in it. A **lab** is a throwaway folder with copies of the engines, where you can break things.
+Fable runs Windows games on a Mac. An **engine** is a build of Wine with a graphics translator. A **bottle** is a Windows folder with games in it. A **lab** is a throwaway folder with copies of the engines and bottles of its own, where you can break things.
 
 Run everything from the repository's folder.
 
@@ -14,7 +14,7 @@ swift build
 .build/debug/Fable --cli lab show --lab .build/fable-lab
 ```
 
-The lab copies the engines that Fable has installed on this Mac (17 seconds for all, on the Mac this was tried on). If there are none, engine checks answer `skipped`; everything else still works. Engines are installed in the app, by a person.
+The lab copies the engines that Fable has installed on this Mac (about 20 seconds for all, on the Mac this was tried on). If there are none, engine checks answer `skipped`; everything else still works. Engines are installed in the app, by a person.
 
 Then look around:
 
@@ -114,27 +114,72 @@ To change the engine that DXMT runs on, edit the copy in the `engine` folder ins
 
 When you are done, `lab delete` removes the lab with all its results, so keep what you want to hand in.
 
-## 4. What you may do
+## 4. Try a game
+
+An engine test says nothing about games. To see how one starts, put it into a bottle of the lab and run it there.
+
+**Make a bottle.** An older lab needs `lab create --engines wine` first.
+
+```bash
+.build/debug/Fable --cli bottle create Test --backend sikarugir11 --lab .build/fable-lab
+```
+
+**Put a game in it.** Either a folder of your own, such as a small program that shows the problem:
+
+```bash
+.build/debug/Fable --cli game add games/repro --program repro.exe --bottle Test --lab .build/fable-lab
+```
+
+Or one of the owner's games. **Ask first, for each game,** and say what is taken: the game's own folder, with any saves and settings in it, its launch arguments, and its environment variables with their values. They stay in the lab until you delete it. The original isn't changed, and has to be closed. ID is from `games list` without `--lab`.
+
+```bash
+.build/debug/Fable --cli game copy ID --bottle Test --lab .build/fable-lab
+```
+
+Read `notCopied` in the answer: the game may need what it lists. If `needsSteam` is true, it may not start, because there is no Steam sign-in in a lab. Don't try to add one.
+
+**Run it.** GAME is the `id` in that answer, or the game's name.
+
+```bash
+.build/debug/Fable --cli game run GAME --lab .build/fable-lab
+```
+
+The game opens on the owner's screen, where it can fill it and play sound, for a minute or more. Leave its window alone: a click changes the run. Read [the steps](RESULTS.md#steps-of-a-game) and `measurements`, then `stderr.txt` and `watch.json`.
+
+**Change one thing.** For another backend, `game run GAME --backend dxmt` is enough. For a variable in `environment` or the `arguments` in `game`, copy the run's `case.json` to `.build/fable-lab/changed.json` and change it there. Leave the rest, so that the game starts from the same state. Then run it and compare:
+
+```bash
+.build/debug/Fable --cli case run .build/fable-lab/changed.json --lab .build/fable-lab
+.build/debug/Fable --cli results compare BEFORE AFTER --lab .build/fable-lab
+```
+
+`case.json` holds the game's arguments and variables as they are, so read it before you hand it in.
+
+- To change the bottle itself, for an installer or a game's first start, use `game run --in-bottle`. Runs from before then answer `bottle.differs` when you repeat them, unless you add `--allow-different-bottle`.
+- In a bottle that another engine made or used last, each run first converts its copy. That took 3 to 18 seconds on the Mac this was tried on. One run with `--in-bottle` on the engine you want ends that.
+- A run without a verdict can't be compared. `graphics.idle` can be a menu that stands still: more `--seconds` may get past it.
+
+## 5. What you may do
 
 `check.py list` gives each check one of these (none is `ownerOnly` so far). They hold for everything else too.
 
 | Permission | Means | Examples |
 |---|---|---|
-| `free` | Go ahead | Reading with `--cli`, building, anything that changes only `.build`, the lab, and `Fable.app` in the repository |
-| `askFirst` | Ask the owner, for each one | Anything with real bottles or games, downloads and other network use, the opt-in live tests, installing something |
+| `free` | Go ahead | Reading with `--cli`, building, anything that changes only `.build`, the lab, and `Fable.app` in the repository. Commands with `--lab`, except as the next row says |
+| `askFirst` | Ask the owner, for each one | Anything with real bottles or games, `game copy` and `game add` of a game of the owner's included, downloads and other network use, the opt-in live tests, installing something |
 | `ownerOnly` | Leave it to the owner | Signing identities, accounts, passwords, publishing |
 
 Never `free`: a change to `~/Library/Application Support/Fable`, commits, pushes, merges and releases. The lab's limits hold only for Fable's own commands. Nothing stops your shell from changing real bottles, so that part is up to you.
 
 Close only programs you started, and don't click around on the owner's screen.
 
-## 5. Known issues
+## 6. Known issues
 
 [known-issues.json](known-issues.json) lists problems that cost someone time before. Each entry has the `symptom`, what it `applies` to, a `status` (`open`, `workaround` or `fixed`), the `evidence`, the `date` it was last checked, and `checkedBy`: `owner` means a person saw it, `agent` that an AI measured it. `branch` names work that isn't merged; you may not have that branch.
 
 Add an entry only with evidence, and only with what you know. Update the entry when you fix the problem.
 
-## 6. Done means
+## 7. Done means
 
 - Every check that `scripts/check.py for` names for your changed files has run after your last change. Name each one that hasn't, and why.
 - A check that already failed before your change is still not a pass. Hand in both runs and their comparison, which has to say `same`, and name its entry in [known-issues.json](known-issues.json). If there is none, report it as a new problem. `engine-gptk` is one: see `gptk-engine-test-fails`.
@@ -144,12 +189,14 @@ Add an entry only with evidence, and only with what you know. Update the entry w
 - You say what a person still has to look at.
 - The documents agree with the change, `CHANGELOG.md` included.
 
-## 7. What this can't show
+## 8. What this can't show
 
-- **Real games.** A passed engine test means that a small program drew a frame. Games still fail for many reasons of their own.
+- **Whether a game can be played.** A passed engine test means that a small program drew a frame. A passed `game run` means that a game started, stayed, had a window and used the graphics chip. A wrong picture can pass too.
 - Whether the picture looks right, or whether there is sound.
+- Games that need Steam, a sign-in or the internet: a lab has none of them.
+- How the game does in the owner's own bottle. The lab's is a new one, and `game run` [leaves out](CLI.md#bottles-and-games-in-a-lab) some of what the app does.
 - Whether a controller works in a game. That Fable sees the controller proves nothing about it.
-- How fast a game runs. The benchmark compares engines on one Mac.
+- How fast a game runs. The benchmark compares engines on one Mac, and `gpu.busy` isn't a frame rate.
 - Another Mac: engine files are put together on each Mac, so exact repeats are only promised on the same one.
 
 Only a person who plays the game can confirm these. Say so instead of guessing.

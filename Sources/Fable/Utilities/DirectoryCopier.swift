@@ -7,17 +7,27 @@ enum DirectoryCopier {
     /// `destination`, empty folders included. If it's a file, copies it to
     /// destination/<filename>. Links are replaced by what they lead to, so
     /// the copy is complete on its own; one that leads nowhere is an error.
+    /// So is one that leads out of `source` when `staysInside` is given.
+    ///
+    /// With `stopsInsideFiles`, cancelling ends the copy within a large file,
+    /// not only after it. `beforeCopying` gets the size of it all in bytes,
+    /// before anything is written.
     static func copy(
         _ source: URL,
         to destination: URL,
+        staysInside: Bool = false,
+        stopsInsideFiles: Bool = false,
+        beforeCopying: @escaping @Sendable (Int64) throws -> Void = { _ in },
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws {
         // A detached task doesn't hear about its caller's cancellation: pass
         // it on, or Cancel lets the copy run to the end.
         let work = Task.detached(priority: .userInitiated) {
             let fm = FileManager.default
-            let files = try collectFiles(at: source)
+            let files = try collectFiles(at: source, staysInside: staysInside)
             let totalBytes = max(files.reduce(0) { $0 + $1.size }, 1)
+            try beforeCopying(totalBytes)
+            try Task.checkCancellation()
 
             try fm.createDirectory(at: destination, withIntermediateDirectories: true)
 
@@ -33,7 +43,7 @@ enum DirectoryCopier {
                     at: target.deletingLastPathComponent(),
                     withIntermediateDirectories: true
                 )
-                try fm.copyItem(at: file.url, to: target)
+                if stopsInsideFiles { try copyFile(file.url, to: target) } else { try fm.copyItem(at: file.url, to: target) }
                 // Files from a disc are read-only, and a game has to be able
                 // to write its own settings and saves.
                 var info = stat()
@@ -49,6 +59,28 @@ enum DirectoryCopier {
         // caller must not go on to install it.
         try Task.checkCancellation()
     }
+
+    /// Copies one file as `copyItem` does, as a clone where the disk can. But
+    /// it looks at the task's cancellation after each block.
+    static func copyFile(_ file: URL, to target: URL) throws {
+        guard let state = copyfile_state_alloc() else { throw POSIXError(.ENOMEM) }
+        defer { copyfile_state_free(state) }
+        // Called on this thread, so it sees this task.
+        let onBlock: copyfile_callback_t = { _, stage, _, _, _, _ in
+            DirectoryCopier.goesOn(at: stage, isCancelled: Task.isCancelled) ? COPYFILE_CONTINUE : COPYFILE_QUIT
+        }
+        guard copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), unsafeBitCast(onBlock, to: UnsafeRawPointer.self)) == 0,
+              copyfile(file.path, target.path, state, copyfile_flags_t(COPYFILE_CLONE)) == 0
+        else {
+            let reason = errno
+            try Task.checkCancellation()
+            throw POSIXError(POSIXErrorCode(rawValue: reason) ?? .EIO)
+        }
+    }
+
+    /// After an error, going on means trying the same write again: on a full
+    /// disk that never ends.
+    static func goesOn(at stage: Int32, isCancelled: Bool) -> Bool { stage != COPYFILE_ERR && !isCancelled }
 
     /// `folder` if nothing has that name, else the first of "name 2",
     /// "name 3"… that is free. A link counts even when its target is gone.
@@ -76,7 +108,7 @@ enum DirectoryCopier {
         var isFolder = false
     }
 
-    private static func collectFiles(at source: URL) throws -> [FileEntry] {
+    private static func collectFiles(at source: URL, staysInside: Bool = false) throws -> [FileEntry] {
         // Only a resolved path tells a link that leads back into its own folder.
         let real = source.resolvingSymlinksInPath()
         var isDirectory: ObjCBool = false
@@ -88,7 +120,7 @@ enum DirectoryCopier {
             return [FileEntry(url: real, relativePath: source.lastPathComponent, size: Int64(size))]
         }
         var entries: [FileEntry] = []
-        try collect(real, at: "", inside: [real.pathComponents], into: &entries)
+        try collect(real, at: "", inside: [real.pathComponents], staysIn: staysInside ? real.pathComponents : nil, into: &entries)
         return entries
     }
 
@@ -97,9 +129,10 @@ enum DirectoryCopier {
     ]
 
     /// Adds the contents of `folder` to `entries`, under `relativePath`.
-    /// `inside` is every folder being collected, this one included.
+    /// `inside` is every folder being collected, this one included. No link
+    /// may lead out of `staysIn`.
     private static func collect(
-        _ folder: URL, at relativePath: String, inside: [[String]], into entries: inout [FileEntry]
+        _ folder: URL, at relativePath: String, inside: [[String]], staysIn: [String]?, into entries: inout [FileEntry]
     ) throws {
         try Task.checkCancellation()
         let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey, .fileSizeKey]
@@ -117,13 +150,14 @@ enum DirectoryCopier {
                 guard FileManager.default.fileExists(atPath: real.path) else {
                     throw DirectoryCopyError.brokenLink(path)
                 }
+                if let staysIn, !real.pathComponents.starts(with: staysIn) { throw DirectoryCopyError.linkOutside(path) }
                 // A link back to a folder it is in would never end.
                 if inside.contains(where: { $0.starts(with: real.pathComponents) }) { continue }
                 values = try real.resourceValues(forKeys: keys)
             }
             if values.isDirectory == true {
                 entries.append(FileEntry(url: real, relativePath: path, isFolder: true))
-                try collect(real, at: path + "/", inside: inside + [real.pathComponents], into: &entries)
+                try collect(real, at: path + "/", inside: inside + [real.pathComponents], staysIn: staysIn, into: &entries)
             } else if values.isRegularFile == true {
                 entries.append(FileEntry(url: real, relativePath: path, size: Int64(values.fileSize ?? 0)))
             }
@@ -134,10 +168,13 @@ enum DirectoryCopier {
 enum DirectoryCopyError: LocalizedError, Equatable {
     /// A link in the folder whose target is gone, by its path in the folder.
     case brokenLink(String)
+    /// One that leads out of the folder. Only commands ask for this.
+    case linkOutside(String)
 
     var errorDescription: String? {
         switch self {
         case .brokenLink(let path): L10n.string("install.error.broken_link", path)
+        case .linkOutside(let path): "“\(path)” is a link that leads out of the folder."
         }
     }
 }

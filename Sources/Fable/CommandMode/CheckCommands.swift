@@ -21,6 +21,19 @@ enum CheckCommands {
             effect: .runsWine, needsLab: true,
             example: ["engine", "test", "sikarugir11", "--lab", ".build/fable-lab"]), run: engineTest),
         Command(spec: CommandSpec(
+            path: ["game", "run"], summary: "Start a game of the lab's as Fable would, and watch it",
+            arguments: [
+                .init(name: "GAME", kind: .value, required: true, help: "Its ID, or its name if only one game has it"),
+                .init(name: "--seconds", kind: .option, value: "N", help: "How long it has to stay once it has a window, from 5 to 3600. Without it: 60"),
+                .init(name: "--backend", kind: .option, value: "BACKEND", allowed: backends,
+                      help: "Instead of its own. crossover and dxvk answer “unsupported”"),
+                .init(name: "--in-bottle", kind: .flag, help: "Run in the bottle itself, so that changes stay. Without it: in a copy"),
+                .init(name: "--keep", kind: .flag, help: "Leave the copy in the lab’s work folder for debugging, until the next run or “lab clean”"),
+                .init(name: "--timeout", kind: .option, value: "SECONDS", help: "How long it may take until there is a window, up to 3600. Without it: 120"),
+            ],
+            effect: .runsWine, needsLab: true,
+            example: ["game", "run", "7C0E3B52-2F0B-4B0C-9C57-0C8B2C1E9A11", "--seconds", "30", "--lab", ".build/fable-lab"]), run: gameRun),
+        Command(spec: CommandSpec(
             path: ["case", "check"], summary: "Check a case file without running it",
             arguments: [.init(name: "FILE", kind: .value, required: true, help: "A case file")],
             example: ["case", "check", "cases/sikarugir11-engine-test.json"]), run: caseCheck),
@@ -30,6 +43,7 @@ enum CheckCommands {
                 .init(name: "FILE", kind: .value, required: true, help: "A case file, such as a run's case.json"),
                 .init(name: "--program", kind: .option, value: "EXE", help: "The program, when the case is about one of your own"),
                 .init(name: "--allow-different-engine", kind: .flag, help: "Run even when the engine's files aren't the ones in the case"),
+                .init(name: "--allow-different-bottle", kind: .flag, help: "Run a game even when its bottle isn't as in the case"),
                 keep,
             ],
             effect: .runsWine, needsLab: true,
@@ -64,17 +78,46 @@ enum CheckCommands {
 
     private static func engineTest(_ mode: CommandMode, _ given: ParsedArguments) async throws -> CommandMode.Finding {
         let backend = try backend(given), isBenchmark = given.flags.contains("--benchmark")
-        let timeout = try given.options["--timeout"].map { text in
-            guard let seconds = Double(text), (1...CaseFile.longestTimeout).contains(seconds) else {
-                throw CommandMode.UsageError(message: "--timeout has to be from 1 to \(Int(CaseFile.longestTimeout)) seconds")
-            }
-            return seconds
-        }
+        let timeout = try seconds("--timeout", 1...CaseFile.longestTimeout, given)
         let value = CheckCase(
             id: "\(backend.rawValue)-\(isBenchmark ? "benchmark" : "engine-test")",
             title: "\(isBenchmark ? "Benchmark" : "Engine test") on \(backend.shortName)",
             backend: backend, program: .init(kind: isBenchmark ? .benchmark : .engineTest), timeoutSeconds: timeout)
         return try await judging { try await run(value, mode, given) }
+    }
+
+    private static func seconds(_ option: String, _ allowed: ClosedRange<Double>, _ given: ParsedArguments) throws -> Double? {
+        try given.options[option].map { text in
+            guard let seconds = Double(text), allowed.contains(seconds) else {
+                throw CommandMode.UsageError(message: "\(option) has to be from \(Int(allowed.lowerBound)) to \(Int(allowed.upperBound)) seconds")
+            }
+            return seconds
+        }
+    }
+
+    private static func gameRun(_ mode: CommandMode, _ given: ParsedArguments) async throws -> CommandMode.Finding {
+        let watchSeconds = try seconds("--seconds", CaseFile.watchTimes, given)
+        let timeout = try seconds("--timeout", 1...CaseFile.longestTimeout, given)
+        return try await judging {
+            let found = try LabGame.find(given.values[0], in: try lab(mode)), game = found.game
+            let backend = given.options["--backend"].flatMap { GraphicsBackend(rawValue: $0) }
+                ?? game.graphicsBackend ?? found.bottle.graphicsBackend
+            // A case can't hold the ones Fable doesn't let anyone set.
+            let variables = WineEnv.screenedOverrides(game.environment)
+            var value = CheckCase(
+                id: CaseFile.name(from: game.name), title: "\(game.name) on \(backend.shortName)", backend: backend,
+                program: .init(kind: .game),
+                game: .init(
+                    bottleID: found.bottle.id, gameID: game.id, name: game.name,
+                    programPath: game.executablePath.replacingOccurrences(of: "\\", with: "/"),
+                    arguments: game.arguments, inBottle: given.flags.contains("--in-bottle"), watchSeconds: watchSeconds),
+                environment: variables.applied, timeoutSeconds: timeout)
+            if variables.applied.isEmpty { value.environment = nil }
+            for name in variables.refused {
+                CaseRunner.report(["stage": "reading", "problem": "Fable lets no game set \(name), so it is left out."], to: mode.progress)
+            }
+            return try await run(value, mode, given)
+        }
     }
 
     private static func caseRun(_ mode: CommandMode, _ given: ParsedArguments) async throws -> CommandMode.Finding {
@@ -105,6 +148,7 @@ enum CheckCommands {
         return finding(of: try await runner.run(
             value, program: given.options["--program"].map { URL(filePath: $0) },
             allowsDifferentEngine: given.flags.contains("--allow-different-engine"),
+            allowsDifferentBottle: given.flags.contains("--allow-different-bottle"),
             keepsPrefix: given.flags.contains("--keep"), stop: mode.stop, progress: mode.progress))
     }
 

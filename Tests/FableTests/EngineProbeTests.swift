@@ -92,12 +92,67 @@ struct EngineProbeTests {
             try String(contentsOf: files.appending(path: name), encoding: .utf8)
         }
 
+        var serverLines: [String] {
+            get throws { try String(contentsOf: serverLog, encoding: .utf8).split(separator: "\n").map(String.init) }
+        }
+
         /// Wine was told to end, and waited for, in this request's prefix.
         func stoppedWine(of request: EngineProbeRequest) throws -> Bool {
             let prefix = "/\(request.workFolder.lastPathComponent)/prefix"
             let calls = try String(contentsOf: serverLog, encoding: .utf8).split(separator: "\n")
                 .filter { $0.hasSuffix(prefix) }.map { $0.prefix(2) }
             return calls.suffix(2) == ["-k", "-w"]
+        }
+
+        // MARK: A lab's bottle
+
+        /// While this is there, a program of the game's runs, with a window.
+        var playing: URL { root.appending(path: "playing") }
+
+        /// The stand-in for a game: `first`, once Wine is ready. Then its
+        /// window is there, which ends the shorter runs, and `then` follows.
+        func game(_ first: String = "", then: String = "exec sleep 60") -> String {
+            "case \"$*\" in *'/c exit'*) echo ready >> '\(root.path)/setup.log'; exit 0;; esac\n\(first)\ntouch '\(playing.path)'\n\(then)"
+        }
+
+        /// A program that waits for as many seconds as it is told. Built here:
+        /// macOS hides the variables of its own programs, and macOS 15 ends a
+        /// copy of one that was signed again.
+        func addProgram(_ name: String) throws -> URL {
+            let file = root.appending(path: "programs/\(name)")
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let source = file.appendingPathExtension("c")
+            defer { try? FileManager.default.removeItem(at: source) }
+            try Data("#include <stdlib.h>\n#include <unistd.h>\nint main(int n, char **a) { sleep(n > 1 ? atoi(a[1]) : 0); }".utf8).write(to: source)
+            let build = try Process.run(URL(filePath: "/usr/bin/clang"), arguments: ["-o", file.path, source.path])
+            build.waitUntilExit()
+            try #require(build.terminationStatus == 0)
+            return file
+        }
+
+        func bottle() throws -> LabGame {
+            let folder = root.appending(path: "Bottles/one", directoryHint: .isDirectory)
+            let game = Game(name: "Game", executablePath: "Games/Game/game.exe", arguments: "-windowed", environment: ["MINE": "1"])
+            let source = LabGame(folder: folder, bottle: Bottle(name: "One"), game: game)
+            for place in [source.driveC.appending(path: "Games/Game"), source.home.appending(path: "Documents")] {
+                try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            }
+            try Data("MZ".utf8).write(to: source.driveC.appending(path: "Games/Game/game.exe"))
+            return source
+        }
+
+        func gameRequest(watching seconds: Double = 0.2, startLimit: Double = 60) throws -> GameProbeRequest {
+            var request = GameProbeRequest(
+                source: try bottle(), backend: .sikarugir, watchSeconds: seconds, startLimit: startLimit,
+                workFolder: work.appending(path: UUID().uuidString), filesFolder: files)
+            let playing = playing.path
+            request.programs = { _ in [] }
+            request.look = { _, _ in
+                guard FileManager.default.fileExists(atPath: playing) else { return .init() }
+                return .init(programs: [.init(pid: 1, name: "game.exe")], windows: [.init(id: 1, width: 1280, height: 720)])
+            }
+            request.grace = 0
+            return request
         }
 
         var leftInWork: [String] { (try? FileManager.default.contentsOfDirectory(atPath: work.path)) ?? [] }
@@ -435,5 +490,185 @@ struct EngineProbeTests {
         #expect(String(decoding: try EngineCanary.ends(of: file, limit: 8), as: UTF8.self) == "start middle end")
         #expect(String(decoding: try EngineCanary.ends(of: file, limit: 5), as: UTF8.self)
                 == "start\nfable: 6 bytes left out\ne end")
+    }
+
+    // MARK: Games
+
+    @Test
+    func aGameRunsInACopyOfItsBottle() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        try bench.addSikarugir(wine: bench.game("""
+            echo "$HOME"; echo "$MINE"; echo saved > "$WINEPREFIX/drive_c/save"; echo saved > "$HOME/Documents/save"
+            """))
+        let request = try bench.gameRequest()
+        let before = try request.source.stateID()
+
+        let run = await EngineProbe.run(request, on: bench.runtime, stop: nil)
+        let watch = try #require(run.watch)
+        #expect(watch.end == .timeOver)
+        #expect(run.exit == .timedOut && run.failureCode == nil && !run.interrupted && run.problems.isEmpty)
+        #expect(try bench.file("output.txt") == "\(request.workFolder.path)/home\n1\n")
+        #expect(try bench.file("launch.txt").contains("/prefix/drive_c/Games/Game/game.exe -windowed\n"))
+        #expect(try bench.file("watch.json").contains("game.exe"))
+        // Wine was made ready first, once.
+        #expect(try String(contentsOf: bench.root.appending(path: "setup.log"), encoding: .utf8) == "ready\n")
+        #expect(try bench.serverLines.suffix(2) == ["-k \(request.workFolder.path)/prefix", "-w \(request.workFolder.path)/prefix"])
+        #expect(try request.source.stateID() == before)
+        #expect(bench.leftInWork.isEmpty)
+    }
+
+    /// Removing the run's folder then removes links, not the bottle.
+    @Test
+    func aGameCanRunInItsBottleItself() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        try bench.addSikarugir(wine: bench.game(#"echo "$HOME"; echo saved > "$WINEPREFIX/drive_c/save""#))
+        var request = try bench.gameRequest()
+        request.runsInBottle = true
+        let before = try request.source.stateID()
+        let run = await EngineProbe.run(request, on: bench.runtime, stop: nil)
+        #expect(run.watch?.end == .timeOver)
+        #expect(try bench.file("output.txt") == "\(request.source.home.path)\n")
+        #expect(fm.fileExists(atPath: request.source.driveC.appending(path: "save").path))
+        #expect(fm.fileExists(atPath: request.source.driveC.appending(path: "Games/Game/game.exe").path))
+        #expect(try request.source.stateID() != before)
+        #expect(bench.leftInWork.isEmpty)
+    }
+
+    /// Gone only once Fable knows how it ended, which it learns a moment later.
+    @Test
+    func aGameThatEndsIsSeenWithItsCrash() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        // It stays until it was seen.
+        try bench.addSikarugir(wine: bench.game(then: """
+            while [ ! -e '\(bench.root.path)/seen' ]; do sleep 0.1; done
+            echo 'wine: Unhandled page fault' >&2; exit 5
+            """))
+        var request = try bench.gameRequest(watching: 3600)
+        let look = request.look, started = request.started
+        let seen = bench.root.appending(path: "seen").path, over = bench.root.appending(path: "over").path
+        request.look = { prefix, strangers in
+            let fm = FileManager.default
+            if fm.fileExists(atPath: over) { return .init() }
+            let now = look(prefix, strangers)
+            if !now.programs.isEmpty { fm.createFile(atPath: seen, contents: nil) }
+            if started.exit != nil { fm.createFile(atPath: over, contents: nil) }
+            return now
+        }
+        let run = await EngineProbe.run(request, on: bench.runtime, stop: nil)
+        #expect(run.watch?.end == .programsGone)
+        #expect(run.watch?.crash == "wine: Unhandled page fault")
+        #expect(run.exit == .exited(5))
+        #expect(bench.leftInWork.isEmpty)
+    }
+
+    /// What an installer left to start with Windows is there before the game.
+    @Test
+    func whatRanBeforeTheGameIsLeftOut() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        try bench.addSikarugir(wine: bench.game())
+        var request = try bench.gameRequest()
+        let service = #"c:\program files\updater\update.exe"#, setup = bench.root.appending(path: "setup.log").path
+        request.programs = { prefix in
+            // Starting Wine started it.
+            guard FileManager.default.fileExists(atPath: setup) else { return [] }
+            return [service, #"c:\games\game\server.exe"#].map { .init(pid: 1, prefix: prefix, path: $0, engine: "wine") }
+        }
+        let look = request.look, given = bench.root.appending(path: "given")
+        request.look = { prefix, strangers in
+            try? Data(strangers.joined(separator: "\n").utf8).write(to: given)
+            return look(prefix, strangers)
+        }
+        _ = await EngineProbe.run(request, on: bench.runtime, stop: nil)
+        #expect(try String(contentsOf: given, encoding: .utf8) == service)
+    }
+
+    /// The stand-in wineserver ends nothing, and says that it did. Ending the
+    /// program that Fable started reaches this one as well, so it ignores that.
+    @Test
+    func aGameThatStillRunsIsNeverCalledStopped() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        let program = try bench.addProgram("wine-game"), note = bench.root.appending(path: "pid")
+        try bench.addSikarugir(wine: bench.game("(trap '' TERM; exec '\(program.path)' 600) & echo $! > '\(note.path)'"))
+        func pid() throws -> pid_t {
+            try #require(pid_t(String(contentsOf: note, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+
+        let request = try bench.gameRequest()
+        let run = await EngineProbe.run(request, on: bench.runtime, stop: nil)
+        let left = try pid()
+        #expect(kill(left, 0) == 0)
+        #expect(run.problems.count == 1)
+        #expect(bench.leftInWork == [request.workFolder.lastPathComponent])
+        // Without its folder nothing could find it later, so it is ended.
+        try fm.removeItem(at: request.workFolder)
+        #expect(await EngineProbe.stopWine(in: .init(root: request.workFolder), on: bench.runtime))
+        #expect(kill(left, 0) != 0)
+
+        // The same when the folder goes while the game runs.
+        try fm.removeItem(at: bench.playing)
+        var other = try bench.gameRequest()
+        let look = other.look, folder = other.workFolder
+        other.look = { prefix, strangers in
+            let now = look(prefix, strangers)
+            if !now.programs.isEmpty { try? FileManager.default.removeItem(at: folder) }
+            return now
+        }
+        _ = await EngineProbe.run(other, on: bench.runtime, stop: nil)
+        #expect(try pid() != left)
+        #expect(try kill(pid(), 0) != 0)
+    }
+
+    /// A run in the bottle itself has a path of its own to it.
+    @Test
+    func aProgramThatReachesTheBottleByAnotherPathIsSeen() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        try bench.addSikarugir(wine: bench.game())
+        let request = try bench.gameRequest(), link = bench.root.appending(path: "other")
+        try fm.createSymbolicLink(at: link, withDestinationURL: request.source.prefix)
+        let program = Process()
+        program.executableURL = URL(filePath: "/bin/bash")
+        program.arguments = ["-c", #"exec -a 'c:\old\old.exe' "$0" 600"#, try bench.addProgram("wine").path]
+        program.environment = ["WINEPREFIX": link.path]
+        try program.run()
+        defer { program.terminate() }
+        while program.isRunning, !WineProgram.running().contains(where: { $0.pid == program.processIdentifier }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let run = await EngineProbe.run(request, on: bench.runtime, stop: nil)
+        #expect(run.exit == .couldNotStart("old.exe still runs in this bottle."))
+        #expect(run.watch == nil)
+        #expect(bench.leftInWork.isEmpty)
+    }
+
+    @Test
+    func stopEndsAWatchedGame() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        try bench.addSikarugir(wine: bench.game("touch '\(bench.waiting.path)'"))
+        let stop = StopSignal(), request = try bench.gameRequest(watching: 3600)
+        async let run = EngineProbe.run(request, on: bench.runtime, stop: stop)
+        try await bench.stopWhenWaiting(stop)
+        let ended = await run
+        #expect(ended.interrupted)
+        #expect(ended.watch?.end == .interrupted)
+        #expect(bench.leftInWork.isEmpty)
+    }
+
+    /// An engine that is new to a bottle converts it first, which can hang.
+    @Test
+    func theTimeForAStartIncludesGettingReady() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        try bench.addSikarugir(wine: "exec sleep 60")
+        let run = await EngineProbe.run(try bench.gameRequest(startLimit: 0.5), on: bench.runtime, stop: nil)
+        #expect(run.failureCode == StepCode.runTimedOut.rawValue)
+        #expect(run.watch == nil)
+        #expect(bench.leftInWork.isEmpty)
     }
 }

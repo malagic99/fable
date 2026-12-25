@@ -56,6 +56,24 @@ enum WineProcesses {
         }
     }
 
+    /// True while anything of Wine's runs in `prefix`, its server included.
+    static func isAnythingRunning(inPrefix prefix: URL) -> Bool {
+        let key = "WINEPREFIX="
+        return processIDs().contains { pid in
+            arguments(of: pid)?.contains { $0.hasPrefix(key) && isPrefix(String($0.dropFirst(key.count)), at: prefix) } == true
+        }
+    }
+
+    /// Whether `given`, a program's `WINEPREFIX`, is the folder `prefix`. A
+    /// run in a lab's own bottle reaches it through a link, so the folders
+    /// are compared, not only their names. One that is gone has only its name.
+    static func isPrefix(_ given: String, at prefix: URL) -> Bool {
+        if given == prefix.path { return true }
+        var one = stat(), other = stat()
+        guard given.hasPrefix("/"), stat(given, &one) == 0, stat(prefix.path, &other) == 0 else { return false }
+        return one.st_dev == other.st_dev && one.st_ino == other.st_ino
+    }
+
     static func all() -> [Program] {
         processIDs().compactMap { arguments(of: $0).flatMap(program(fromArguments:)) }
     }

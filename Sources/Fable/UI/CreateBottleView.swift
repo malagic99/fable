@@ -239,24 +239,21 @@ struct CreateBottleView: View {
         let chosenTemplate = template
         provisionTask = Task {
             do {
-                try await wineManager.ensureWineInstalled()
-                phase = .creatingPrefix
-                try await wineManager.createPrefix(
-                    at: bottleManager.prefixDirectory(for: bottle),
-                    windowsVersion: windowsVersion
-                )
-
-                try await applyTemplate(chosenTemplate, to: bottle)
-
-                try bottleManager.setStatus(.ready, for: bottle.id)
+                try await BottleProvisioning.finish(
+                    bottle, bottleManager: bottleManager, wineManager: wineManager,
+                    prepareWine: {
+                        try await wineManager.ensureWineInstalled()
+                        phase = .creatingPrefix
+                    },
+                    setUp: { try await applyTemplate(chosenTemplate, to: bottle) },
+                    discard: { _ = try? bottleManager.deleteBottle(bottle.id) })
                 if !verbFailures.isEmpty {
                     toastCenter.error(L10n.string("toast.bottle.optional_setup_failed", verbFailures.joined(separator: ", ")))
                 }
                 dismiss()
             } catch is CancellationError {
-                try? bottleManager.deleteBottle(bottle.id)
+                // The sheet is closed already.
             } catch {
-                try? bottleManager.deleteBottle(bottle.id)
                 phase = .failed(error.localizedDescription)
             }
         }
@@ -284,34 +281,22 @@ struct CreateBottleView: View {
         switch template.graphicsBackend {
         case .dxmt:
             try await dxmtManager.ensureInstalled()
-            try dxmtManager.enable(
-                in: bottle, bottleManager: bottleManager, wineManager: wineManager
-            )
-            try bottleManager.setGraphics(
-                backend: .dxmt,
-                config: settingsManager.settings.defaultDXMTConfig,
-                for: bottle.id
-            )
+            try setGraphics(.dxmt, config: settingsManager.settings.defaultDXMTConfig, for: bottle)
         case .gptk:
             try await gptkManager.ensureInstalled()
-            try bottleManager.setGraphics(backend: .gptk, for: bottle.id)
+            try setGraphics(.gptk, for: bottle)
         case .dxvk, .crossover, .sikarugir, .sikarugir11:
             // Templates can request these but the per-game setup
             // (DXVK install; CrossOver/Sikarugir discovery) happens on
             // first launch. Just persist the choice here.
-            try bottleManager.setGraphics(backend: template.graphicsBackend, for: bottle.id)
+            try setGraphics(template.graphicsBackend, for: bottle)
         case .off:
             // Vanilla / classic preset honors the global default if user
             // had defaultDXMTEnabled on. Otherwise keep .off.
             let defaults = settingsManager.settings
             if template.isVanilla && defaults.defaultDXMTEnabled {
                 try await dxmtManager.ensureInstalled()
-                try dxmtManager.enable(
-                    in: bottle, bottleManager: bottleManager, wineManager: wineManager
-                )
-                try bottleManager.setGraphics(
-                    backend: .dxmt, config: defaults.defaultDXMTConfig, for: bottle.id
-                )
+                try setGraphics(.dxmt, config: defaults.defaultDXMTConfig, for: bottle)
             }
         }
 
@@ -349,6 +334,12 @@ struct CreateBottleView: View {
 
         bottleManager.applyRecommendedPerformanceIfDefault(for: bottle.id)
         registerTemplateGames(template, in: bottle)
+    }
+
+    private func setGraphics(_ backend: GraphicsBackend, config: DXMTConfig? = nil, for bottle: Bottle) throws {
+        try BottleProvisioning.setGraphics(
+            backend, config: config, for: bottle,
+            bottleManager: bottleManager, wineManager: wineManager, dxmtManager: dxmtManager)
     }
 
     /// Walks `gamesToRegister` and adds each one whose executable

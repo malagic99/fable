@@ -2,9 +2,9 @@ import Foundation
 
 @MainActor
 enum LabCommands {
-    /// What the engine test needs.
+    /// What the engine test needs, and the default Wine, which makes bottles.
     private static let usual = [
-        SikarugirManager.componentID, Sikarugir11Manager.templateComponentID, Sikarugir11Manager.engineComponentID,
+        WineManager.componentID, SikarugirManager.componentID, Sikarugir11Manager.templateComponentID, Sikarugir11Manager.engineComponentID,
         DXMTManager.componentID, GPTKManager.componentID,
     ]
     private static let known = usual + RuntimeIntegrity.engineComponentIDs.filter { !usual.contains($0) }
@@ -14,7 +14,7 @@ enum LabCommands {
             path: ["lab", "create"], summary: "Make a lab and copy the installed engines into it",
             arguments: [.init(name: "--engines", kind: .option, value: "ID,ID",
                               help: "Which engines to copy. Without it: \(usual.joined(separator: ", ")), where installed. A lab that is already there gets the ones it lacks")],
-            effect: .writesLab, needsLab: true, createsLab: true,
+            effect: .writesLab, needsLab: true, createsLab: true, readsRealData: true,
             example: ["lab", "create", "--lab", ".build/fable-lab"]), run: create),
         Command(spec: CommandSpec(
             path: ["lab", "show"], summary: "The lab's engines, which of their files were changed, and its runs",
@@ -95,6 +95,8 @@ enum LabCommands {
         let removedRuns: [String]
         /// Killed before they had a result. `delete` removes every result.
         var removedResults: [String]?
+        /// Bottles whose `bottle create` was killed. `delete` removes every one.
+        var removedBottles: [String]?
     }
 
     private static func create(_ mode: CommandMode, _ arguments: ParsedArguments) async throws -> CommandMode.Finding {
@@ -172,8 +174,10 @@ enum LabCommands {
     private static func clean(_ mode: CommandMode, _ arguments: ParsedArguments) async throws -> CommandMode.Finding {
         guard let lab = mode.lab else { throw LabError.notALab }
         let removed = try await lab.exclusively {
-            RemovedInfo(folder: lab.root.path, removedRuns: try await removeRuns(in: lab, mode),
-                        removedResults: try removeUnfinishedResults(in: lab))
+            let runs = try await removeRuns(in: lab, mode)
+            let bottles = try await LabBottles(lab: lab, runtime: try mode.engineRuntime()).removeUnfinished()
+            return RemovedInfo(folder: lab.root.path, removedRuns: runs,
+                               removedResults: try removeUnfinishedResults(in: lab), removedBottles: bottles)
         }
         return CommandMode.Finding(data: removed)
     }
@@ -186,6 +190,7 @@ enum LabCommands {
         }
         let runs = try await lab.exclusively {
             let runs = try await removeRuns(in: lab, mode)
+            try await LabBottles(lab: lab, runtime: try mode.engineRuntime()).stopAll()
             try await Task.detached { try lab.remove() }.value
             return runs
         }

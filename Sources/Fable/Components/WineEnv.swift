@@ -111,6 +111,9 @@ enum WineEnv {
         }
         env.merge(playstationControllers) { _, new in new }
         env.merge(dotnetCoreOnWine) { _, new in new }
+        // Only a lab's bottle has one: its games mustn't write to the user's
+        // Documents, which the lab's limits refuse.
+        if let home = BottleHome.of(prefix: prefixURL) { env["HOME"] = home.path }
         return env
     }
 

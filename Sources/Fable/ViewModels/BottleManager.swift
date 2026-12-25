@@ -201,8 +201,10 @@ final class BottleManager: ObservableObject {
     /// Deletes a bottle. The folder is first renamed aside, which is instant
     /// and all-or-nothing, so a failure can't leave a half-deleted bottle;
     /// the (possibly many-GB) removal then runs off the main thread, and an
-    /// interrupted one is finished at the next launch.
-    func deleteBottle(_ id: Bottle.ID) throws {
+    /// interrupted one is finished at the next launch. The task ends when the
+    /// files are gone, with false when they couldn't be removed.
+    @discardableResult
+    func deleteBottle(_ id: Bottle.ID) throws -> Task<Bool, Never> {
         guard let index = bottles.firstIndex(where: { $0.id == id }) else {
             throw BottleError.notFound
         }
@@ -211,11 +213,12 @@ final class BottleManager: ObservableObject {
             path: Self.trashPrefix + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.moveItem(at: directory(for: bottles[index]), to: trash)
         bottles.remove(at: index)
-        Self.removeInBackground(trash)
+        return Self.removeInBackground(trash)
     }
 
-    private nonisolated static func removeInBackground(_ url: URL) {
-        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: url) }
+    @discardableResult
+    private nonisolated static func removeInBackground(_ url: URL) -> Task<Bool, Never> {
+        Task.detached(priority: .utility) { (try? FileManager.default.removeItem(at: url)) != nil }
     }
 
     private func contentsIncludingHidden(of dir: URL) -> [URL] {

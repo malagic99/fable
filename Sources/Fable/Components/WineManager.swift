@@ -129,20 +129,20 @@ final class WineManager: ObservableObject {
     /// full window when Retina is on — so this is a per-bottle choice, off by
     /// default. `enabled == false` writes `n`/96 to revert cleanly. Takes
     /// effect when the prefix's processes next cold-start. Idempotent.
-    func setRetinaMode(_ enabled: Bool, at prefix: URL) async throws {
+    func setRetinaMode(_ enabled: Bool, at prefix: URL, inherited: [String: String]? = nil) async throws {
         let wine = try wineBinary(forPrefix: prefix)
         let env = environment(forPrefix: prefix)
-        _ = try await ProcessRunner.run(
+        _ = try await Self.run(
             wine,
             arguments: ["reg", "add", #"HKCU\Software\Wine\Mac Driver"#,
                         "/v", "RetinaMode", "/t", "REG_SZ", "/d", enabled ? "y" : "n", "/f"],
-            environment: env
+            environment: env, inherited: inherited
         )
-        _ = try await ProcessRunner.run(
+        _ = try await Self.run(
             wine,
             arguments: ["reg", "add", #"HKCU\Control Panel\Desktop"#,
                         "/v", "LogPixels", "/t", "REG_DWORD", "/d", enabled ? "192" : "96", "/f"],
-            environment: env
+            environment: env, inherited: inherited
         )
     }
 
@@ -253,7 +253,11 @@ final class WineManager: ObservableObject {
     }
 
     /// Initializes a fresh Wine prefix and pins its Windows version.
-    func createPrefix(at prefix: URL, windowsVersion: WindowsVersion) async throws {
+    ///
+    /// The app lets it run to its end. A command gives `inherited`, all that
+    /// Wine gets of the shell's variables: cancelling then ends the step that
+    /// is running, and the caller has to stop the Wine it started.
+    func createPrefix(at prefix: URL, windowsVersion: WindowsVersion, inherited: [String: String]? = nil) async throws {
         let wine = try wineBinary(forPrefix: prefix)
         // Prefix init runs unattended — use the provisioning env, which also
         // suppresses the Mono dialog (launch deliberately does not, so .NET
@@ -261,15 +265,15 @@ final class WineManager: ObservableObject {
         let env = WineEnv.provisioning(prefix: prefix, layout: layout)
         try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: true)
 
-        let boot = try await ProcessRunner.run(wine, arguments: ["wineboot", "--init"], environment: env)
+        let boot = try await Self.run(wine, arguments: ["wineboot", "--init"], environment: env, inherited: inherited)
         guard boot.succeeded else {
             throw WineError.prefixCreationFailed(boot.standardError.isEmpty ? "wineboot exited with \(boot.exitCode)" : boot.standardError)
         }
 
-        let setVersion = try await ProcessRunner.run(
+        let setVersion = try await Self.run(
             wine,
             arguments: ["winecfg", "-v", windowsVersion.rawValue],
-            environment: env
+            environment: env, inherited: inherited
         )
         guard setVersion.succeeded else {
             throw WineError.prefixCreationFailed("couldn't set Windows version: \(setVersion.standardError)")
@@ -277,10 +281,10 @@ final class WineManager: ObservableObject {
 
         // Default Retina OFF: it crisps launcher/CEF UI but breaks many
         // non-HiDPI games. A per-bottle toggle opts in (see Bottle.retinaMode).
-        try await setRetinaMode(false, at: prefix)
+        try await setRetinaMode(false, at: prefix, inherited: inherited)
 
         // Wait for wineserver to finish flushing the new prefix.
-        _ = try await ProcessRunner.run(try wineserverBinary(forPrefix: prefix), arguments: ["-w"], environment: env)
+        _ = try await Self.run(try wineserverBinary(forPrefix: prefix), arguments: ["-w"], environment: env, inherited: inherited)
 
         // Repair the keyboard layout if the host locale left Wine's invalid
         // 0x1000 placeholder (crashes WPF apps). Safe now: server drained.
@@ -293,6 +297,36 @@ final class WineManager: ObservableObject {
         }
 
         reconcileDrives(at: prefix)
+    }
+
+    /// Runs one program of an engine to its end. For a command, `inherited`
+    /// stands in for the shell's variables, there is no input, and cancelling
+    /// ends the program, by force if it has to be. What it prints goes to a
+    /// file: a pipe stays open for as long as anything it started lives.
+    private static func run(
+        _ program: URL, arguments: [String], environment: [String: String], inherited: [String: String]?
+    ) async throws -> ProcessResult {
+        guard let inherited else { return try await ProcessRunner.run(program, arguments: arguments, environment: environment) }
+        try Task.checkCancellation()
+        let log = FileManager.default.temporaryDirectory.appending(path: "fable-\(UUID().uuidString).txt"), stop = StopSignal()
+        let errors = try EngineCanary.newFile(log)
+        defer {
+            try? errors.close()
+            try? FileManager.default.removeItem(at: log)
+        }
+        let exit = await withTaskCancellationHandler {
+            await EngineCanary.runToEnd(
+                program, arguments: arguments, environment: inherited.merging(environment) { _, new in new },
+                output: .nullDevice, errors: errors, timeout: .infinity, stop: stop)
+        } onCancel: { stop.stop() }
+        try Task.checkCancellation()
+        switch exit {
+        case .exited(let code), .signalled(let code):
+            let printed = (try? EngineCanary.ends(of: log)) ?? Data()
+            return ProcessResult(exitCode: code, standardOutput: "", standardError: String(decoding: printed, as: UTF8.self))
+        case .couldNotStart(let reason): throw ProcessRunnerError.launchFailed(executable: program.lastPathComponent, underlying: reason)
+        case .timedOut: throw CancellationError()
+        }
     }
 
     /// Wine's placeholder for a keyboard layout it can't map to a real

@@ -27,8 +27,11 @@ struct CommandSpec: Encodable, Sendable {
     var arguments: [Argument] = []
     var effect: Effect = .reads
     var needsLab = false
-    /// The lab isn't there yet, and the engines come from the real data folder.
+    /// The lab isn't there yet.
     var createsLab = false
+    /// It copies from the real data folder, which other commands with a lab
+    /// can't even read. It can't write there.
+    var readsRealData = false
     /// What follows `--cli`.
     var example: [String]
 
@@ -77,7 +80,7 @@ struct Command {
 
 @MainActor
 enum CommandRegistry {
-    static let all: [Command] = (reading + LabCommands.all + CheckCommands.all).map { Command(spec: $0.spec.withLab, run: $0.run) }
+    static let all: [Command] = (reading + LabCommands.all + BottleCommands.all + CheckCommands.all).map { Command(spec: $0.spec.withLab, run: $0.run) }
 
     /// The command and what it was given. Throws a `UsageError`.
     static func parse(_ arguments: [String]) throws -> (command: Command, given: ParsedArguments) {
