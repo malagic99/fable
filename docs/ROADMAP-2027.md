@@ -36,7 +36,7 @@ The established architectural direction includes **FRICL — Fable Runtime Integ
 | Export deleted the old archive before writing (scan Medium #5) | **Done** — export writes `.partial`, then renames |
 | Other 2026-12-04 scan Highs/Mediums | Fixed in PRs 164–165, 167–169; verify any not listed here |
 | Installer-engine 32-bit check | **Built** 2026-12-22, for the release after v1.4.3; what it can't prove is in [ROADMAP.md](ROADMAP.md) |
-| DXVK / CrossOver engine tests | Recheck |
+| DXVK engine test | Recheck (CrossOver's was dropped: it becomes a legacy option, see May) |
 | Per-game controller routing | **Done** — PR #170, shipped in v1.4.2 |
 | Steam's black window on Wine 11 | **Worked around** — Open Steam Window (PR #177), shipped in v1.4.3; the engine bug is open |
 | Shared game IDs after cloning; two Fable instances on the same data | **Done** — PR #173 (after v1.4.2) |
@@ -98,7 +98,7 @@ The established architectural direction includes **FRICL — Fable Runtime Integ
 Work:
 1. Reconcile the remaining v1.4 backlog with the current branch (see §2 table).
 2. ~~Complete the installer-engine 32-bit check if still outstanding.~~ Built 2026-12-22.
-3. Complete DXVK and CrossOver engine tests if still outstanding.
+3. Complete the DXVK engine test if still outstanding. CrossOver gets none: it becomes a legacy option (see May).
 4. Review engine installation, update, replacement and removal.
 5. Review bottle operations for interrupted writes and partial completion.
 6. Verify restore-point creation, retention and recovery.
@@ -252,6 +252,12 @@ Work:
 7. Document installation, troubleshooting, logs and recovery.
 8. Validate release packaging independently from the development checkout.
 9. End the Keychain password prompt after every update (stable signing identity; see the 2026-12-04 scan, item 15).
+10. **Move CrossOver to the advanced settings as a legacy option** (decided 2026-12-24). Fable now installs the engines it needs by itself. CrossOver is a separate paid app, so Fable can neither pin its version nor test it.
+    - Only people who have CrossOver installed and turn on Advanced Mode can choose it.
+    - Fable stops suggesting it or picking it by itself (`CompatibilityScanner`, Smart Bottle).
+    - Its description in Fable is brought up to date.
+    - Bottles and games already set to CrossOver keep working and keep showing it, also with Advanced Mode off.
+    - The installer engine built from CrossOver 24's published source is something else, and stays.
 
 Principles:
 - Do not require Homebrew or Terminal for ordinary installation and use.
@@ -349,7 +355,7 @@ These ideas are deferred, not permanently rejected.
 1. **Reconcile the roadmap with the repository.** Inspect `CHANGELOG.md`, the roadmap doc in `docs/` if present, open issues and current code. Mark completed items rather than reimplementing them. (§2 table is the starting point.)
 2. **Run the Rosetta / macOS 28 check** and record it.
 3. ~~Open and review the `controller-mode` PR.~~ Done (#170).
-4. **Close the remaining v1.4 backlog.** The installer-engine 32-bit check is built; the DXVK and CrossOver engine tests are left.
+4. **Close the remaining v1.4 backlog.** The installer-engine 32-bit check is built; the DXVK engine test is left. CrossOver's is dropped.
 5. **Audit critical data-safety paths.** The two known bugs (shared game IDs after cloning, concurrent Fable instances) are done (#173); continue with the scenarios in January's list.
 6. **Build the February evidence slice** for one real game.
 7. **Run the external friend test** while FRICL is developed.
