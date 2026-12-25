@@ -243,30 +243,31 @@ struct CommandModeTests {
 
     // MARK: Can't be read isn't empty
 
+    private func nothingIsReadable(in lab: Lab) async throws {
+        for command in [["bottles", "list"], ["games", "list"], ["engines", "list"], ["engines", "tests"],
+                        ["game", "show", lab.game.id.uuidString], ["doctor", "--game", lab.game.id.uuidString],
+                        ["engines", "verify", "wine"]] {
+            let answer = await CommandMode(folder: lab.folder).run(command)
+            #expect(answer.exitCode == .problemFound)
+            #expect(answer.output?.contains("data.unreadableFolder") == true)
+            #expect(answer.output?.contains(#""data" :"#) == false)
+        }
+        let version = try await run(lab, "version")
+        #expect(version.code == .problemFound)
+        #expect(version.object["version"] != nil)
+        #expect(version.object["fableIsOpen"] == nil)
+    }
+
     @Test
     func aDataFolderThatCantBeOpenedIsNeverEmptyOrFine() async throws {
         let lab = try Lab()
-        func check() async throws {
-            for command in [["bottles", "list"], ["games", "list"], ["engines", "list"], ["engines", "tests"],
-                            ["game", "show", lab.game.id.uuidString], ["doctor", "--game", lab.game.id.uuidString],
-                            ["engines", "verify", "wine"]] {
-                let answer = await CommandMode(folder: lab.folder).run(command)
-                #expect(answer.exitCode == .problemFound)
-                #expect(answer.output?.contains("data.unreadableFolder") == true)
-                #expect(answer.output?.contains(#""data" :"#) == false)
-            }
-            let version = try await run(lab, "version")
-            #expect(version.code == .problemFound)
-            #expect(version.object["version"] != nil)
-            #expect(version.object["fableIsOpen"] == nil)
-        }
-        try await lab.locked("", check)
+        try await lab.locked("") { try await nothingIsReadable(in: lab) }
         // On a drive that isn't connected.
         let elsewhere = lab.folder.deletingLastPathComponent().appending(path: "\(lab.folder.lastPathComponent)-away")
         try FileManager.default.moveItem(at: lab.folder, to: elsewhere)
         defer { try? FileManager.default.removeItem(at: elsewhere) }
         try FileManager.default.createSymbolicLink(at: lab.folder, withDestinationURL: URL(filePath: "/Volumes/Not There/Fable"))
-        try await check()
+        try await nothingIsReadable(in: lab)
     }
 
     @Test
