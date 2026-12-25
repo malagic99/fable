@@ -35,6 +35,7 @@ In capitals: what you fill in. In brackets: what you can leave out. Every comman
 | `bottles list` | Every bottle: backend, pinned engines and whether they are installed, last launch |
 | `games list [--bottle ID\|NAME]` | Every game: backend, label, whether its files are there, whether it is running |
 | `game show ID` | One game: the evidence behind its label, play time, crashes, engine, controller mode |
+| `runs list [--game ID]` | The last runs of games started from Fable, newest first: [what ran, on what, and how it ended](RESULTS.md#run-records). At most 20 for each game |
 | `engines list` | Installed engines, their file record, and which bottles are pinned to them |
 | `engines verify COMPONENT [VERSION]` | Compares every file of an engine with its record (a few seconds). The newest version if none is given. COMPONENT is `wine`, `gptk`, `sikarugir`, `sikarugir11` or `installer-engine`: Fable keeps no record of `dxmt` and `sikarugir-template`, but `lab show` checks a lab's copies of them too |
 | `engines tests` | Engine tests and benchmarks the app has saved. It runs none, and doesn't show a lab's runs |
@@ -185,6 +186,7 @@ What to do about the codes of the lab, its bottles, games, cases and results. A 
 | `bottles.unreadableFolder`, `data.unreadableFolder` | The folder with the bottles, or Fable's whole data folder, can't be opened |
 | `run.timedOut` | From `bottle create`: it wasn't ready after ten minutes, and was removed |
 | `run.interrupted` | It was stopped with Ctrl-C. Start it again |
+| `run.unreadable`, `runs.unreadableFolder` | The record of one run is damaged or from a newer Fable; the others are shown. The second: none of the bottle's can be opened |
 | `case.invalid` | `subject` names the field that is wrong |
 | `case.unreadable`, `program.unreadable` | The file isn't there or can't be opened |
 | `case.notWritten` | The file is there already, or can't be written. Choose another name |
@@ -202,11 +204,11 @@ What to do about the codes of the lab, its bottles, games, cases and results. A 
 - `engines verify` says `notChecked`, with a problem, when an engine has no record. An `adopted` record was made from an engine that was already there, so it only shows changes since then.
 - A passed engine test shows that the engine draws a frame on this Mac. It says nothing about any game.
 - A passed `game run` shows that the game started, stayed, had a window and used the graphics chip. Nobody has judged its picture, sound or controls.
-- Games played in the app leave no result, so nothing here says how a game's last run there ended.
+- A run in `runs list` says how the program Fable started ended, not whether the game worked. `exitCode` isn't a verdict: some games end well with another one than 0. Games started inside Steam leave no record.
 
 ## Privacy
 
-Environment values, launch arguments, notes and the SteamGridDB key are never printed: only the names of a game's environment variables, and whether it has launch arguments. That holds for a lab's games too: `results compare` says that one changed, without the values. The one exception is a case file for an engine test or a program of your own. Its result repeats the variables, and a comparison the arguments, so never put a secret in one. The home folder is written as `~`. Bottle and game names are printed as they are, and test results can quote what an engine printed, so read an answer before sharing it. [What a run's files hold](RESULTS.md#what-is-never-recorded) is private in part, too.
+Environment values, launch arguments, notes and the SteamGridDB key are never printed: only the names of a game's environment variables, and whether it has launch arguments. That holds for a lab's games too: `results compare` says that one changed, without the values. The one exception is a case file for an engine test or a program of your own. Its result repeats the variables, and a comparison the arguments, so never put a secret in one. The home folder is written as `~`. Bottle and game names are printed as they are, except by `runs list`, whose records have [names of people taken out](RESULTS.md#run-records). Test results can quote what an engine printed, so read an answer before sharing it. [What a run's files hold](RESULTS.md#what-is-never-recorded) is private in part, too.
 
 ## Adding a command
 

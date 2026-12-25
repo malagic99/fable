@@ -744,7 +744,7 @@ struct CaseRunner {
     }
 
     /// "27.0 (26A5388g)", from "Version 27.0 (Build 26A5388g)".
-    private static var macOS: String {
+    static var macOS: String {
         ProcessInfo.processInfo.operatingSystemVersionString
             .replacingOccurrences(of: "Version ", with: "").replacingOccurrences(of: "Build ", with: "")
     }

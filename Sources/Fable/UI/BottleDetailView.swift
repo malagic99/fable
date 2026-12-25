@@ -542,6 +542,7 @@ struct BottleDetailView: View {
     // MARK: Troubleshooting
 
     private func forceKill(_ bottle: Bottle) {
+        gameLauncher.runs?.stopRequested(in: bottle.id)
         Task {
             do {
                 try await wineManager.forceKillPrefix(

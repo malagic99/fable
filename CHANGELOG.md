@@ -32,6 +32,14 @@ a full quality check of Fable.
   gets, why, and what to do if something is wrong. Checked by playing 007 First
   Light over Bluetooth and Jackbox; other games may still need the mode set by
   hand.
+- **Fable remembers how your games ended.** Each game started from Fable leaves
+  a small record, the last 20 for each game. "Diagnose Last Run…" now also works
+  after you restart Fable.
+- **"Save Problem Report…" is new in a game's menu.** It shows what ran, on
+  what, how it ended and what the Doctor found, and saves it as a file for
+  someone who helps you. Names, passwords and account numbers are taken out, but
+  read it before you share it. Fable sends nothing. Only checked with small test
+  programs so far, not with a real game.
 - **DOS and 16-bit Windows games are refused with a reason.** They can't run
   here, and used to be added and then hang without a window.
 - **An engine test that couldn't start is no longer a failed engine,** and

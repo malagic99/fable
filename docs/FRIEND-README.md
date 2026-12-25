@@ -59,7 +59,8 @@ Double-click any `.fablerecipe` in the Recipes folder, or import them in
 - **Steam's own window is a bit sluggish.** Normal: it's drawn in software
   here. Games aren't; they render through Metal.
 - **A game misbehaves?** Its page → Diagnose Last Run — Fable reads the log
-  and tells you what's wrong in plain language.
+  and tells you what's wrong in plain language. To ask someone for help, choose
+  Save Problem Report… there, read it, and send them the file.
 - **Found a bug?** Settings → About → Send Feedback — it opens a pre-filled
   GitHub issue; nothing is sent without you seeing it.
 - Spanish and Portuguese: Settings (Ajustes) → Appearance → Language.

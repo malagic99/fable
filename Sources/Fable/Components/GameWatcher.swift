@@ -35,7 +35,7 @@ enum GameWatcher {
     /// Wine's own `start`, with which Fable starts games. It has no path, so it
     /// seems to lie in the folder it works in, where a game can have a program
     /// of this name too.
-    private static func isStarter(_ program: WineProgram) -> Bool {
+    static func isStarter(_ program: WineProgram) -> Bool {
         guard program.name == "start.exe", program.path.hasPrefix(#"c:\"#) else { return false }
         let file = "\(program.prefix)/drive_c/" + program.path.dropFirst(3).replacingOccurrences(of: "\\", with: "/")
         return !FileManager.default.fileExists(atPath: file)

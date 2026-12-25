@@ -183,6 +183,12 @@ enum CommandRegistry {
             mode.fromDataFolder(mode.gameShow(try gameID(given.values[0])))
         },
         Command(spec: CommandSpec(
+            path: ["runs", "list"], summary: "The last runs of games started from Fable, and how they ended",
+            arguments: [.init(name: "--game", kind: .option, value: "ID", help: "Only this game, as “games list” shows it")],
+            example: ["runs", "list"])) { mode, given in
+            mode.fromDataFolder(mode.runsList(ofGame: try given.options["--game"].map { try gameID($0) }))
+        },
+        Command(spec: CommandSpec(
             path: ["engines", "list"], summary: "Installed engines", example: ["engines", "list"])) { mode, _ in
             mode.fromDataFolder(mode.enginesList())
         },

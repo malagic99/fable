@@ -11,12 +11,16 @@ struct GameLauncherView: View {
     @EnvironmentObject private var metricsStore: RunningGameMetricsStore
     @EnvironmentObject private var activityMonitor: ActivityMonitor
     @EnvironmentObject private var gameStats: GameStatsStore
+    @EnvironmentObject private var runRecorder: RunRecorder
 
     @State private var launchError: String?
     @State private var isShowingSettings = false
     @State private var logToView: PickedExecutable?
     @State private var isShowingDoctor = false
     @State private var doctorFindings: [CompatibilityFinding] = []
+    @State private var isShowingReport = false
+    /// The last run's log from before Fable was restarted, if it's still there.
+    @State private var savedLog: URL?
     @State private var icon: NSImage?
 
     private var isRunning: Bool {
@@ -67,24 +71,21 @@ struct GameLauncherView: View {
                 Button("Game Settings…") { isShowingSettings = true }
                 Button("Create Desktop Shortcut") { createShortcut() }
                     .help("A double-clickable app on your Desktop that launches this game directly")
-                if let log = gameLauncher.lastLog[game.id] {
+                let log = gameLauncher.lastLog[game.id] ?? savedLog
+                let lastRun = runRecorder.last[game.id]
+                if let log {
                     Button("View Last Log") { logToView = PickedExecutable(url: log) }
+                }
+                if log != nil || lastRun?.findings != nil {
                     Button("Diagnose Last Run…") {
-                        doctorFindings = GameDoctor.diagnose(logFile: log)
-                        // The strongest diagnosis first: identical crash on
-                        // two backends usually means the game, not the setup.
-                        if let cross = gameStats.crossBackendCrash(game.id) {
-                            doctorFindings.insert(
-                                GameDoctor.crossBackendFinding(
-                                    signature: cross.signature,
-                                    backends: cross.backends.map { GraphicsBackend(rawValue: $0)?.shortName ?? $0 }
-                                ),
-                                at: 0
-                            )
-                        }
+                        doctorFindings = ProblemReport.findings(of: lastRun, log: log, extra: crossBackendFindings) ?? []
                         isShowingDoctor = true
                     }
                         .help("Fable Doctor reads the log and explains what went wrong")
+                }
+                if lastRun != nil {
+                    Button("Save Problem Report…") { isShowingReport = true }
+                        .help("Shows what ran, on what, and how it ended. You can save it as a file for someone who helps you")
                 }
                 Button("Reveal in Finder") {
                     let exe = bottleManager.driveCDirectory(for: bottle)
@@ -116,6 +117,13 @@ struct GameLauncherView: View {
         .sheet(isPresented: $isShowingDoctor) {
             DoctorSheet(gameName: game.name, findings: doctorFindings)
         }
+        .sheet(isPresented: $isShowingReport) {
+            ProblemReportSheet(game: game, bottle: bottle, extra: crossBackendFindings)
+        }
+        .task(id: runRecorder.last[game.id]?.runID) {
+            guard let run = runRecorder.last[game.id] else { return savedLog = nil }
+            savedLog = await Task.detached(priority: .utility) { ProblemReport.log(of: run, in: AppPaths.logs) }.value
+        }
         .task(id: game.executablePath) {
             let exe = bottleManager.driveCDirectory(for: bottle)
                 .appending(path: game.executablePath)
@@ -135,6 +143,16 @@ struct GameLauncherView: View {
         } message: {
             Text(launchError ?? "")
         }
+    }
+
+    /// The strongest diagnosis first: an identical crash on two backends
+    /// usually means the game, not the setup.
+    private var crossBackendFindings: [CompatibilityFinding] {
+        gameStats.crossBackendCrash(game.id).map { cross in
+            [GameDoctor.crossBackendFinding(
+                signature: cross.signature,
+                backends: cross.backends.map { GraphicsBackend(rawValue: $0)?.shortName ?? $0 })]
+        } ?? []
     }
 
     @ViewBuilder

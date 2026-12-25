@@ -13,6 +13,9 @@ working minimum.
 - **Fable's per-launch log:** `~/Library/Application Support/Fable/Logs/<Bottle>-<Game>-<date>.log`.
   Look for `wine: Unhandled page fault`, `err:module`, `failed to initialize`,
   `winediag`. Ignore the `hid` and MoltenVK extension lists.
+- **The game's last runs:** `Fable --cli runs list --game ID`, or
+  **Save Problem Report…** in the game's menu, say how they ended, on which
+  engine versions, and what the Doctor found ([RESULTS.md](RESULTS.md#run-records)).
 - **Fable Doctor** (the game's banner) already matches known signatures —
   check it first.
 - **Unreal games** write their own crash report:
