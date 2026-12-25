@@ -10,6 +10,9 @@ enum BottleError: LocalizedError, Equatable {
     case busyUndoing(String)
     /// An Undo that was cut off could be neither finished nor taken back.
     case undoUnfinished(String)
+    /// The same, because the bottle got a new Windows folder meanwhile. Only
+    /// the user can say which one counts.
+    case twoWindowsFolders(String, folder: String)
 
     var errorDescription: String? {
         switch self {
@@ -29,6 +32,8 @@ enum BottleError: LocalizedError, Equatable {
             L10n.string("bottle.error.undoing", name)
         case .undoUnfinished(let name):
             L10n.string("bottle.error.undo_unfinished", name)
+        case .twoWindowsFolders(let name, let folder):
+            L10n.string("bottle.error.two_windows_folders", name, folder)
         }
     }
 }
@@ -94,8 +99,15 @@ final class BottleManager: ObservableObject {
     @Published private(set) var unfinishedUndos: Set<Bottle.ID> = []
 
     func refuseWhileUndoing(_ bottle: Bottle) throws {
-        guard !unfinishedUndos.contains(bottle.id) else { throw BottleError.undoUnfinished(bottle.name) }
+        guard !unfinishedUndos.contains(bottle.id) else { throw unfinishedUndo(of: bottle) }
         guard !undoingBottles.contains(bottle.id) else { throw BottleError.busyUndoing(bottle.name) }
+    }
+
+    /// Why a bottle in `unfinishedUndos` can't be used, and what helps.
+    func unfinishedUndo(of bottle: Bottle) -> BottleError {
+        let folder = directory(for: bottle)
+        return RestorePoints.hasTwoPrefixes(bottleDirectory: folder)
+            ? .twoWindowsFolders(bottle.name, folder: folder.path) : .undoUnfinished(bottle.name)
     }
 
     /// For what writes into the bottle: not while an export reads it or an
@@ -121,6 +133,15 @@ final class BottleManager: ObservableObject {
         guard let index = bottles.firstIndex(where: { $0.id == id }) else { throw BottleError.notFound }
         try refuseWhileUndoing(bottles[index])
         return index
+    }
+
+    /// Changes a bottle's settings: first the file, then what Fable shows and
+    /// uses. A change that can't be saved, on a full disk above all, would
+    /// otherwise count until Fable is closed.
+    private func change(at index: Int, _ edit: (inout Bottle) -> Void) throws {
+        var bottle = bottles[index]
+        edit(&bottle)
+        bottles[index] = try save(bottle)
     }
 
     /// For what reads or replaces the whole bottle.
@@ -298,8 +319,7 @@ final class BottleManager: ObservableObject {
             throw BottleError.duplicateName(trimmed)
         }
 
-        bottles[index].name = trimmed
-        try save(bottles[index])
+        try change(at: index) { $0.name = trimmed }
     }
 
     /// Deletes a bottle. The folder is first renamed aside, which is instant
@@ -797,9 +817,7 @@ final class BottleManager: ObservableObject {
     }
 
     func addGame(_ game: Game, to id: Bottle.ID) throws {
-        let index = try place(toChange: id)
-        bottles[index].games.append(game)
-        try save(bottles[index])
+        try change(at: place(toChange: id)) { $0.games.append(game) }
     }
 
     /// Registers a game downloaded for the native Steam bridge into
@@ -823,12 +841,13 @@ final class BottleManager: ObservableObject {
         game.arguments = info.windowsArguments
         game.graphicsBackend = .sikarugir
         game.steamAppID = info.appID
-        if let existing = bottles[index].games.firstIndex(where: { $0.id == game.id }) {
-            bottles[index].games[existing] = game
-        } else {
-            bottles[index].games.append(game)
+        try change(at: index) { bottle in
+            if let existing = bottle.games.firstIndex(where: { $0.id == game.id }) {
+                bottle.games[existing] = game
+            } else {
+                bottle.games.append(game)
+            }
         }
-        try save(bottles[index])
         return game
     }
 
@@ -923,18 +942,15 @@ final class BottleManager: ObservableObject {
         guard let gameIndex = bottles[bottleIndex].games.firstIndex(where: { $0.id == game.id }) else {
             throw BottleError.notFound
         }
-        bottles[bottleIndex].games[gameIndex] = game
-        // A choice made here replaces an unknown one for good.
-        if game.graphicsBackend != nil {
-            bottles[bottleIndex].games[gameIndex].kept.settle(Game.CodingKeys.graphicsBackend)
+        try change(at: bottleIndex) { bottle in
+            bottle.games[gameIndex] = game
+            // A choice made here replaces an unknown one for good.
+            if game.graphicsBackend != nil { bottle.games[gameIndex].kept.settle(Game.CodingKeys.graphicsBackend) }
         }
-        try save(bottles[bottleIndex])
     }
 
     func removeGame(_ gameID: Game.ID, from id: Bottle.ID) throws {
-        let index = try place(toChange: id)
-        bottles[index].games.removeAll { $0.id == gameID }
-        try save(bottles[index])
+        try change(at: place(toChange: id)) { $0.games.removeAll { $0.id == gameID } }
         let runs = RunStore(bottles: bottlesDirectory)
         RunStore.queue.async { runs.remove(game: gameID, from: id) }
     }
@@ -966,37 +982,28 @@ final class BottleManager: ObservableObject {
         let index = try place(toChange: id)
         graphicsQueue[id] = nil
         graphicsRequests[id] = nil   // settled: one still downloading no longer counts
-        bottles[index].graphicsBackend = backend
-        // Also when it is the one shown in place of an unknown one.
-        bottles[index].kept.settle(Bottle.CodingKeys.graphicsBackend)
-        if let config {
-            bottles[index].dxmtConfig = config
+        try change(at: index) { bottle in
+            bottle.graphicsBackend = backend
+            // Also when it is the one shown in place of an unknown one.
+            bottle.kept.settle(Bottle.CodingKeys.graphicsBackend)
+            if let config { bottle.dxmtConfig = config }
         }
-        try save(bottles[index])
     }
 
     func setTriggerProfile(_ profile: TriggerProfile, for id: Bottle.ID) throws {
-        let index = try place(toChange: id)
-        bottles[index].triggerProfile = profile
-        try save(bottles[index])
+        try change(at: place(toChange: id)) { $0.triggerProfile = profile }
     }
 
     func setRetinaMode(_ enabled: Bool, for id: Bottle.ID) throws {
-        let index = try place(toChange: id)
-        bottles[index].retinaMode = enabled
-        try save(bottles[index])
+        try change(at: place(toChange: id)) { $0.retinaMode = enabled }
     }
 
     func setPlayStationPadsAsXInput(_ enabled: Bool, for id: Bottle.ID) throws {
-        let index = try place(toChange: id)
-        bottles[index].playStationPadsAsXInput = enabled
-        try save(bottles[index])
+        try change(at: place(toChange: id)) { $0.playStationPadsAsXInput = enabled }
     }
 
     func setPerformance(_ options: PerformanceOptions, for id: Bottle.ID) throws {
-        let index = try place(toChange: id)
-        bottles[index].performance = options
-        try save(bottles[index])
+        try change(at: place(toChange: id)) { $0.performance = options }
     }
 
     /// Applies a performance preset, but only if the user hasn't customized
@@ -1009,9 +1016,7 @@ final class BottleManager: ObservableObject {
               bottles[index].performance == PerformanceOptions(),
               !bottles[index].kept.holds(Bottle.CodingKeys.performance),
               options != PerformanceOptions() else { return false }
-        bottles[index].performance = options
-        try? save(bottles[index])
-        return true
+        return (try? change(at: index) { $0.performance = options }) != nil
     }
 
     /// Applies the bottle's current backend's recommended performance
@@ -1079,9 +1084,7 @@ final class BottleManager: ObservableObject {
     }
 
     func setWinetricksVerbInstalled(_ slug: String, for id: Bottle.ID) throws {
-        let index = try place(toChange: id)
-        bottles[index].installedWinetricksVerbs.insert(slug)
-        try save(bottles[index])
+        try change(at: place(toChange: id)) { $0.installedWinetricksVerbs.insert(slug) }
     }
 
     /// Re-reads the prefix's actual Windows version (winecfg may have
@@ -1094,16 +1097,16 @@ final class BottleManager: ObservableObject {
               ),
               actual != bottles[index].windowsVersion
         else { return }
-        bottles[index].windowsVersion = actual
-        try? save(bottles[index])
+        try? change(at: index) { $0.windowsVersion = actual }
     }
 
     func setRuntime(_ runtime: BottleRuntime?, for id: Bottle.ID) throws {
         let index = try place(toChange: id)
         guard bottles[index].runtime != runtime else { return }
-        bottles[index].runtime = runtime
-        bottles[index].kept.settle(Bottle.CodingKeys.runtime)
-        try save(bottles[index])
+        try change(at: index) {
+            $0.runtime = runtime
+            $0.kept.settle(Bottle.CodingKeys.runtime)
+        }
     }
 
     /// Moves a pinned bottle onto the newest installed engines, taking a
@@ -1111,13 +1114,16 @@ final class BottleManager: ObservableObject {
     /// newer build runs it, so the restore point is the only way back. Clears
     /// the pins; the next launch stamps whatever it runs on. Callers stop the
     /// bottle's Wine first (``GameLauncher/stopWine(in:)``). `replacingUndo`
-    /// as in ``takeRestorePoint(_:reason:replacingUndo:at:)``.
-    func moveToNewestEngines(_ id: Bottle.ID, replacingUndo: Bool = false) throws {
+    /// and the result as in ``takeRestorePoint(_:reason:replacingUndo:at:)``:
+    /// false when the way back is still the point from before an earlier move.
+    @discardableResult
+    func moveToNewestEngines(_ id: Bottle.ID, replacingUndo: Bool = false) throws -> Bool {
         guard let source = bottle(with: id) else { throw BottleError.notFound }
-        try takeRestorePoint(id, reason: .engineMove, replacingUndo: replacingUndo)
+        let saved = try takeRestorePoint(id, reason: .engineMove, replacingUndo: replacingUndo)
         var runtime = source.runtime ?? BottleRuntime()
         runtime.pins = [:]
         try setRuntime(runtime, for: id)
+        return saved
     }
 
     // MARK: Restore points
@@ -1149,10 +1155,30 @@ final class BottleManager: ObservableObject {
             if existing.reason.isOneWay { return false }
             if !replacingUndo, let loss = undoneStateLoss(for: id) { throw loss }
         }
+        try putInPlace(bottle)
         try RestorePoints.save(
             RestorePoint(date: date, reason: reason, bottle: bottle),
             prefix: prefixDirectory(for: bottle), bottleDirectory: directory(for: bottle))
         return true
+    }
+
+    /// What to say after ``takeRestorePoint(_:reason:replacingUndo:at:)``
+    /// returned `saved`. Why a newer Fable made the kept one isn't known here.
+    func restorePointMessage(for bottle: Bottle, saved: Bool) -> String {
+        if saved { return L10n.string("restore.saved", bottle.name) }
+        let isUnknown = if case .other = restorePoint(for: bottle.id)?.reason { true } else { false }
+        return L10n.string(isUnknown ? "restore.kept_unknown" : "restore.kept", bottle.name)
+    }
+
+    /// Does the last step of an Undo that couldn't be done then. Before
+    /// anything replaces, restores or deletes the state it kept.
+    private func putInPlace(_ bottle: Bottle) throws {
+        let folder = directory(for: bottle)
+        guard RestorePoints.isWaitingForItsPlace(bottleDirectory: folder) else { return }
+        do {
+            // Its settings are in use already.
+            try RestorePoints.finishInterruptedUndo(prefix: prefixDirectory(for: bottle), bottleDirectory: folder) { _ in }
+        } catch { throw RestorePointError.notInPlace(error.localizedDescription) }
     }
 
     /// What a new restore point would delete for good, when the bottle's
@@ -1196,6 +1222,7 @@ final class BottleManager: ObservableObject {
         try await Task.detached(priority: .userInitiated) { try RestorePoints.check(bottleDirectory: folder) }.value
         try await stoppingWine()
         // No await from here to the end of the renames.
+        try putInPlace(bottle)
         guard !WineProcesses.isAnythingRunning(inPrefix: prefix) else {
             throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name)
         }
@@ -1203,6 +1230,11 @@ final class BottleManager: ObservableObject {
             prefix: prefix, bottleDirectory: folder,
             current: RestorePoint(date: date, reason: .undo, bottle: bottle)
         ) { try takeSettings(of: $0, into: id) }
+        // Not even the note that all but the last step is done could be made:
+        // the next start has to see to it, and until then nothing may run.
+        guard !RestorePoints.isUndoUnfinished(prefix: prefix, bottleDirectory: folder) else {
+            throw BottleError.undoUnfinished(bottle.name)
+        }
         // A program that got in between the look and the renames goes on in the
         // state that was kept. What it deletes there later mustn't make that
         // look damaged, so then it stays uncounted, like an older point.
@@ -1238,13 +1270,12 @@ final class BottleManager: ObservableObject {
     func deleteRestorePoint(_ id: Bottle.ID) throws {
         guard let bottle = bottle(with: id) else { throw BottleError.notFound }
         try refuseWhileUndoing(bottle)
+        try putInPlace(bottle)
         try RestorePoints.delete(bottleDirectory: directory(for: bottle))
     }
 
     func setStatus(_ status: BottleStatus, for id: Bottle.ID) throws {
-        let index = try place(toChange: id)
-        bottles[index].status = status
-        try save(bottles[index])
+        try change(at: place(toChange: id)) { $0.status = status }
     }
 
     /// Writes the bottle's settings, and returns them as the file has them now:

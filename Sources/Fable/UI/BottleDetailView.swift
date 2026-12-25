@@ -21,7 +21,7 @@ struct BottleDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     /// When off, the bottle page is a clean click-and-play view; when on,
-    /// the full backend/performance/storage/troubleshooting panels show.
+    /// the full backend/performance/storage panels show.
     private var advanced: Bool { settingsManager.settings.advancedMode }
 
     @State private var isShowingRename = false
@@ -338,19 +338,6 @@ struct BottleDetailView: View {
 
             BottleEngineSection(bottle: bottle, isBusy: isAnyGameRunning(in: bottle))
 
-            Section {
-                Button("Force Kill Wine Processes…", role: .destructive) {
-                    forceKill(bottle)
-                }
-                .disabled(bottle.status != .ready)
-            } header: {
-                Text("Troubleshooting")
-            } footer: {
-                Text("Runs wineserver -k against this bottle's prefix — the escape hatch when a hung game ignores Stop.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             Section("Details") {
                 LabeledContent("Windows Version", value: bottle.windowsVersion.displayName)
                 LabeledContent("Created") {
@@ -386,6 +373,21 @@ struct BottleDetailView: View {
             }
 
             }  // end advanced sections
+
+            // Always there: when something runs on in a bottle, the message that
+            // refuses sends people here.
+            Section {
+                Button("Force Kill Wine Processes…", role: .destructive) {
+                    forceKill(bottle)
+                }
+                .disabled(!bottle.status.allowsForceKill)
+            } header: {
+                Text("Troubleshooting")
+            } footer: {
+                Text("Runs wineserver -k against this bottle's prefix — the escape hatch when a hung game ignores Stop.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             if let errorMessage {
                 Section {
@@ -499,7 +501,7 @@ struct BottleDetailView: View {
         }
         .sheet(isPresented: $isShowingTriggers) {
             TriggerProfileSheet(title: "DualSense Triggers — \(bottle.name)", profile: bottle.triggerProfile) { profile in
-                try? bottleManager.setTriggerProfile(profile, for: bottle.id)
+                saving { try bottleManager.setTriggerProfile(profile, for: bottle.id) }
             }
         }
         .sheet(item: $installerExe) { exe in
@@ -963,29 +965,43 @@ struct BottleDetailView: View {
         }
     }
 
+    /// Runs a change to the bottle's settings and shows why it failed. It isn't
+    /// in use then, and the control goes back.
+    @discardableResult
+    private func saving(_ change: () throws -> Void) -> Bool {
+        do {
+            try change()
+            return true
+        } catch {
+            toastCenter.error(error.localizedDescription)
+            return false
+        }
+    }
+
     private func setFrameRateCap(_ cap: Int?, bottle: Bottle) {
         var perf = bottle.performance
         perf.frameRateCap = cap
-        try? bottleManager.setPerformance(perf, for: bottle.id)
+        saving { try bottleManager.setPerformance(perf, for: bottle.id) }
     }
 
     private func applyRockSolid(bottle: Bottle) {
-        try? bottleManager.setPerformance(
-            .rockSolid(for: bottle.graphicsBackend), for: bottle.id
-        )
+        let isSaved = saving {
+            try bottleManager.setPerformance(.rockSolid(for: bottle.graphicsBackend), for: bottle.id)
+        }
+        guard isSaved else { return }
         toastCenter.success(L10n.string(bottle.graphicsBackend.usesD3DMetal ? "toast.performance.rock_solid_metalfx" : "toast.performance.rock_solid"))
     }
 
     private func setMetalHUD(_ enabled: Bool, bottle: Bottle) {
         var perf = bottle.performance
         perf.metalHUD = enabled
-        try? bottleManager.setPerformance(perf, for: bottle.id)
+        saving { try bottleManager.setPerformance(perf, for: bottle.id) }
     }
 
     private func setMetalFXUpscaling(_ enabled: Bool, bottle: Bottle) {
         var perf = bottle.performance
         perf.metalFXUpscaling = enabled
-        try? bottleManager.setPerformance(perf, for: bottle.id)
+        saving { try bottleManager.setPerformance(perf, for: bottle.id) }
     }
 
     // MARK: Game actions

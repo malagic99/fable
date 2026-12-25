@@ -229,10 +229,11 @@ struct MovedBottle {
         let root = try faultFolder()
         defer { try? fm.removeItem(at: root) }
         let bottle = try MovedBottle(in: root)
-        // Locked in Finder: it can't be deleted.
-        let old = bottle.point.appending(path: RestorePoints.metadataName)
-        try fm.setAttributes([.immutable: true], ofItemAtPath: old.path)
+        // Locked in Finder, right after the settings were saved.
+        let old = bottle.point
+        let sink = bottle.manager.$bottles.dropFirst().sink { _ in lock(old) }
         try await bottle.manager.undoToRestorePoint(bottle.id)
+        sink.cancel()
         #expect(names(in: bottle.folder).contains { $0.hasPrefix(RestorePoints.undoPrefix) })
         try bottle.manager.setRetinaMode(true, for: bottle.id)
 

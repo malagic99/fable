@@ -197,6 +197,10 @@ enum BottleStatus: String, Codable, Sendable {
     case ready
     /// Provisioning was interrupted (app quit mid-setup). Repairable.
     case broken
+
+    /// Not under the setup itself. But a program that an interrupted one left
+    /// running keeps the bottle from being repaired or deleted.
+    var allowsForceKill: Bool { self != .provisioning }
 }
 
 /// A game that was deleted in Steam, with everything the user had set for it.

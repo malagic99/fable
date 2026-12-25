@@ -21,6 +21,18 @@ a full quality check of Fable.
   half-made copy of a bottle, restore point or engine is never used, and is
   cleaned up later, as is the hidden unfinished file of an export. When the
   disk is full, Fable says so.
+- **Fable says it when there is no new way back.** Moving a bottle to a newer
+  engine a second time keeps the first restore point, the only way back to the
+  older Wine. Fable now says so before and after. It also waits until Wine has
+  ended before it saves a restore point or exports a bottle, and refuses if it
+  doesn't end.
+- **A bottle whose setup was cut off isn't stuck.** Force Kill works there too,
+  so a leftover setup program no longer blocks Repair and Delete. The button is
+  on every bottle's page now, also without Advanced Mode.
+- **A change that can't be saved isn't used either.** Before, a bottle could run
+  with settings that were gone after the next start.
+- **Cancel in a game's settings cancels.** Fable could still save them if it was
+  waiting for Wine to end.
 - **A bottle can't change while it's in use.** Fable doesn't delete, copy,
   export or undo it while something is being installed or copied into it. While
   it is exported, or Undo puts it back, Fable also starts nothing there and

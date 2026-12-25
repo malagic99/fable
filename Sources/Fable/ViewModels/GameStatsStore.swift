@@ -46,11 +46,11 @@ final class GameStatsStore: ObservableObject {
 
     @Published private(set) var stats: [UUID: Stats] = [:]
     private var activeSessions: [UUID: (start: Date, engineKey: String?)] = [:]
-    private let fileURL: URL
+    private var file: SavedFile
 
     init(fileURL: URL = AppPaths.applicationSupport.appending(path: "game-stats.json")) {
-        self.fileURL = fileURL
-        stats = SavedFile.read([UUID: Readable<Stats>].self, at: fileURL) { entries in
+        file = SavedFile(fileURL)
+        stats = file.read([UUID: Readable<Stats>].self) { entries in
             let readable = entries.compactMapValues(\.value)
             return (readable, readable.count == entries.count)
         } ?? [:]
@@ -192,10 +192,7 @@ final class GameStatsStore: ObservableObject {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(stats) else { return }
-        try? FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        try? data.write(to: fileURL, options: .atomic)
+        do { try file.write(data) } catch { NSLog("Fable: couldn't save the play time: %@", "\(error)") }
     }
 }
 

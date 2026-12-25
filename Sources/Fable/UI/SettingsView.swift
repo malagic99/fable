@@ -95,7 +95,7 @@ private struct AppearanceSettingsTab: View {
             } header: {
                 Text("Interface")
             } footer: {
-                Text("Gamer puts your games up front as a cover wall; Classic is the bottles-first utility. Advanced Mode reveals the backend, performance, storage, and troubleshooting panels on bottle pages. A language change applies on the next launch.")
+                Text("Gamer puts your games up front as a cover wall; Classic is the bottles-first utility. Advanced Mode reveals the backend, performance, and storage panels on bottle pages. A language change applies on the next launch.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

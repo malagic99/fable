@@ -6,6 +6,7 @@ struct GameLauncherView: View {
     let game: Game
     let bottle: Bottle
 
+    @EnvironmentObject private var toastCenter: ToastCenter
     @EnvironmentObject private var bottleManager: BottleManager
     @EnvironmentObject private var gameLauncher: GameLauncher
     @EnvironmentObject private var metricsStore: RunningGameMetricsStore
@@ -94,7 +95,9 @@ struct GameLauncherView: View {
                 }
                 Divider()
                 Button("Remove from Bottle", role: .destructive) {
-                    try? bottleManager.removeGame(game.id, from: bottle.id)
+                    do { try bottleManager.removeGame(game.id, from: bottle.id) } catch {
+                        toastCenter.error(error.localizedDescription)
+                    }
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
