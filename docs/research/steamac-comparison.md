@@ -2,6 +2,8 @@
 
 Research note, 2026-11-24. Read-only: nothing from SteaMac was built or run.
 
+**Since then:** Fable ships its own DXMT build with fixes by SteaMac's contributors, credited in [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md), and the notice now gives DXMT's licence as LGPL-2.1-or-later. This comparison had found that it wrongly said zlib.
+
 **Sources:**
 - Site: https://fxgl.github.io/steamac/
 - Repo: https://github.com/fxgl/steamac, shallow clone at commit `79aeadb` (2026-11-16). Paths below are relative to that repo.
@@ -15,7 +17,6 @@ Research note, 2026-11-24. Read-only: nothing from SteaMac was built or run.
 - **Their fix for the Steam black window is to avoid Windows Steam entirely.** There is no CEF flag, `steamwebhelper` patch or `-noverifyfiles` anywhere in the repo, because Steam never runs under Wine. Fable's version of this idea is the native Steam bridge (`docs/NATIVE-STEAM-BRIDGE.md`), not anything copyable from SteaMac.
 - **The most useful thing to take is their patched DXMT.** `host/dxmt/patches/` holds 23 functional commits on upstream `3Shain/dxmt` main. They are crash and hang fixes cherry-picked from about 8 forks (each reviewed in a ledger), plus useful `DXMT_CONFIG` options: `dxgi.maxFrameLatency`, `dxgi.customVideoMemory` and `d3d11.submitBeforePresent`. Fable ships stock DXMT v0.80 (April 2026). The licence is LGPL-2.1-or-later, so it is compatible with Fable.
 - **Second, how they edit Steam's config.** They edit it only while Steam is stopped, preserve every byte they don't change, let a user's edit win, and record what they wrote so they can undo it. They also gate per-title defaults on what the device can actually do (`guest/layer/usr/lib/steamac/steam-title-defaults`).
-- **Side finding (Fable bug):** `THIRD-PARTY-NOTICES.md:37` lists DXMT as **zlib**. Upstream `3Shain/dxmt/LICENSE` today says **LGPL-2.1-or-later**; the zlib text survives only as `LICENSE.OLD`. Fable downloads DXMT at runtime rather than redistributing it, so the impact is small, but the notice is wrong.
 
 ---
 
@@ -94,7 +95,7 @@ README and site; `host/launcher/Sources/steamac-vm/VM.swift` and `Supervisor.swi
 
 - **Runs everything Windows, not just Steam.** GOG, Heroic import, Inno/InstallShield installers, arbitrary EXEs, and native Mac games all live in one library.
 - **No VM tax:** no fixed RAM or GPU reservation, no 4.5 GB OS image or large sparse disk, and no virtio-gpu round trip per Vulkan call. Graphics is a single translation hop (D3D → Metal).
-- **D3DMetal / GPTK / CrossOver.** D3DMetal covers far more of D3D12 than vkd3d-proton on Venus, whose 12_0/11_0 ceiling means many UE5 titles won't start in SteaMac.
+- **D3DMetal / GPTK / CrossOver.** By default, SteaMac's D3D12 path reaches feature level 12_0 or 11_0 (their README), so titles that need 12_1 or SM 6.6 fail there. We didn't compare games.
 - **Multiple engines per bottle**, with an engine canary and benchmark, a runtime manifest, and `PrefixRuntimeGate`.
 - Game Doctor, recipes, anti-cheat database, ProtonDB hints, cross-backend crash signatures, donor/`.fbottle` sharing, DualSense adaptive triggers on the Mac side, and Authenticode-verified redistributables.
 - **Privacy:** no telemetry or crash upload by default. `FeedbackReport.swift` only pre-fills a GitHub issue.
@@ -121,7 +122,7 @@ Effort is S (≤1 day), M (a few days) or L (a week or more). Risk means the cha
 | 11 | **Self-test entry points** (`--selftest-*`) for the parts we can't unit-test, such as the launch-env assembly per backend and DXMT/DXVK DLL placement, run in CI. | `Tests/`, `ViewModels/GameLauncher.swift` | M | L |
 
 ### On the specific Steam-client questions
-- **Black window / CEF / `steamwebhelper`:** SteaMac has nothing here. Fable's existing answers are better informed than anything in their repo:
+- **Black window / CEF / `steamwebhelper`:** SteaMac needs no fix, because Steam doesn't run under Wine there. Fable's fixes are:
   - `-cef-disable-gpu-compositing` (`BottleTemplateCatalog.swift:101-116`)
   - Sikarugir's D3DMetal env (`GameLauncher.swift:305-315`)
   - the `steamwebhelper.exe` AppDefaults override that keeps D3DMetal out of CEF on Wine 11 (`Sikarugir11Manager.swift:337-346`)
@@ -143,5 +144,3 @@ Effort is S (≤1 day), M (a few days) or L (a week or more). Risk means the cha
 | Mesa / virglrenderer patches, Valve deckard-derived files | MIT | Yes | Keep the notices. |
 | Kernel patches and config | GPL-2.0-only | Not compatible with GPLv3 for combination | Irrelevant: Fable has no use for them. |
 | willfaust/dxmt (mentioned in their ledger) | GPL-3.0 | Compatible with Fable itself. Putting it into DXMT would make that DXMT build GPL-3.0. | SteaMac deliberately re-implemented two ideas from it instead of copying. |
-
-**Action item, independent of SteaMac:** fix `THIRD-PARTY-NOTICES.md:37`. DXMT is LGPL-2.1-or-later upstream (`3Shain/dxmt/LICENSE`; the old zlib text is `LICENSE.OLD`).

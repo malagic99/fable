@@ -6,7 +6,8 @@
 > [`CLAUDE.md`](../CLAUDE.md).
 > A themed plan, not a burndown. Real-game debugging *will* interrupt it —
 > that's fine, it has found every important bug so far.
-> Earlier versions of this page (the three "rocks" up to 1.0) are in git.
+> Earlier versions of this page (the three "rocks" up to 1.0) and the June 2026
+> day-by-day plans are in git.
 
 ## The governing goal
 
@@ -30,7 +31,7 @@ than that. The road there is the Runtime Integrity & Compatibility Lab
 (FRICL), the evidence layer underneath Fable. The month-by-month plan is in
 [ROADMAP-2027.md](ROADMAP-2027.md).
 
-## Where we are (v1.4.5, 900+ tests, CI required on main)
+## Where we are (v1.4.5, 1,200+ tests)
 
 - **Seven backends.** Flagship Sikarugir (Wine 10 + matched D3DMetal): Steam's
   client renders, AAA D3D12 plays. Sikarugir 11 (Wine 11) for newer Denuvo
@@ -242,9 +243,9 @@ They are not side quests; each is a later consumer or a source of evidence.
 - **Installer follow-ups.** The installer engine is a runtime like the
   others, and v1.3 should treat it as one: it gets a manifest, and it gets
   its own canary (a 32-bit program runs — the failure the engine exists to
-  avoid). The untested cases (old Inno Setup, repack unpackers) are
-  real-installer evidence and go in the compatibility record with a result
-  each, not into a "works" claim. The install-coalescing follow-up is done
+  avoid). The untested cases (old Inno Setup, installers with their own
+  unpacker) are real-installer evidence and go in the compatibility record with
+  a result each, not into a "works" claim. The install-coalescing follow-up is done
   for the Wine 10 and 11 engines; the developer-tools dependence is the gap
   above.
 - **History handbook.** The written record of how each hard failure was
@@ -350,10 +351,7 @@ already be done.*
   titlebar (same class fixed for Settings in v0.18.0). Finish the cleanup.
 - ~~**Website version badge**~~ — **done (2026-09-22).** Both version sites now
   carry `data-fable-version` and are refreshed from the GitHub releases API, so
-  a release no longer needs a hand-edit. Still open on the same page: the
-  Sikarugir-sourcing line is factually wrong, and it's a 2.7 MB single-file
-  bundle whose unpacker already errors in console (pre-existing; the page
-  renders anyway).
+  a release no longer needs a hand-edit.
 - **Doctor prose es/pt** — the one deliberate localization gap.
 - **Dependency detection is presence-only for everything except VC++.** The
   Visual C++ entries now check the registry key a real install writes, because
@@ -376,7 +374,7 @@ already be done.*
   decisive marker); otherwise leave a sane default rather than guessing from
   specs alone.
 - **Shrink the backend picker to what this Mac can use.** Six entries with names
-  like `DXVK + vkd3d` and `Apple GPTK (legacy, Wine 7.7)` are a wall the moment
+  like `DXVK` and `Apple GPTK (legacy, Wine 7.7)` are a wall the moment
   a non-technical user opens the menu — and even perfect auto-selection leaves
   that list sitting there. Hiding backends whose components aren't installed,
   or that this hardware can't benefit from, removes more confusion than smarter
@@ -401,15 +399,17 @@ already be done.*
 
 ## 🅿️ Parked (with reasons — don't chase)
 
-- **#82 newer Apple GPTK** (the EFT-launcher finish): blocked *externally* —
-  Apple must ship modern-wine-with-32-on-64; the free build path is dead
-  (source has no 32-on-64). Watch, don't build. **Second unlock discovered
+- **Newer Apple GPTK** (for .NET Framework launchers): waits for a build that
+  pairs a modern Wine with 32-on-64. The CrossOver 26.2 source we checked
+  offers only standard WoW64; older sources weren't checked. Watch, don't
+  build. **Second unlock discovered
   2026-08-04:** FEX translates 32-bit x86 and plugs into Wine's WoW64 as
   `libwow64fex.dll`, so a FEX-era backend retires this without Apple shipping
   anything — see [FEX-MIGRATION.md](FEX-MIGRATION.md) Phase 2.
 - **007 First Light recipe**, **Smart Doctor** (an optional local model
-  behind the Doctor), the **installer follow-ups** (old Inno Setup and repack
-  unpackers on the installer engine) — parked by the owner in November 2026.
+  behind the Doctor), the **installer follow-ups** (old Inno Setup, and
+  installers with their own unpacker, on the installer engine) — parked by the
+  owner in November 2026.
 - **Absolute Drift / Unity D3DMetal present bug**, **d9vk** — research-grade;
   only if a dull evening wants it.
 - **GOG Galaxy / Lutris importers**, **Steam-launched playtime** — additive.
@@ -422,13 +422,13 @@ already be done.*
   mode switch in a BioShock test). They run on Wine's own renderer,
   CPU-bound. Record it as a known limitation.
 - **True HDR**, **game-native triggers/haptics**, **Steam overlay**,
-  **anti-tamper titles** — honest non-goals (no lever / Wine-boundary /
-  CrossOver-level). The Doctor already delivers the streaming verdict for the
-  last one.
+  **protected games that no current engine runs** — honest non-goals (no lever /
+  Wine-boundary / CrossOver-level). For the last one, the Doctor suggests
+  streaming.
 
 ## How we work (keep)
 
-- Build fully — no TODOs. `swift build` + `swift test`; CI enforces both per PR.
+- Build fully — no TODOs. `swift build` + `swift test`; CI runs both on every PR.
 - New UI strings get es/pt entries or the localization gate fails the build.
 - New wine-spawning helpers MUST call `PrefixRuntimeGate` (one live Wine per
   prefix).

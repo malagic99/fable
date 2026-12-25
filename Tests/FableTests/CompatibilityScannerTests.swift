@@ -5,7 +5,7 @@ import Testing
 @Suite struct CompatibilityScannerTests {
     /// Build a fixture install directory with the given relative file
     /// paths created as empty placeholder files. The caller passes a
-    /// `subdir` to influence the install path (e.g. "voices38").
+    /// `subdir` to influence the install path (e.g. "codex").
     private func makeFixture(
         subdir: String = "Game",
         files: [String]
@@ -50,8 +50,7 @@ import Testing
         let findings = CompatibilityScanner.scan(gameDirectory: dir)
         let streamline = try #require(findings.first { $0.id == "streamline" })
         #expect(streamline.severity == .caveat)
-        #expect(streamline.suggestion.contains("Wine built-in") ||
-                streamline.suggestion.contains("Off"))
+        #expect(streamline.suggestion.contains("switch to Sikarugir"))
     }
 
     @Test
@@ -111,7 +110,7 @@ import Testing
         #expect(findings.contains { $0.id == "goldberg-emu" && $0.severity == .info })
         let caveat = try #require(findings.first { $0.id == "goldberg-no-interfaces" })
         #expect(caveat.severity == .caveat)
-        #expect(caveat.suggestion.contains("steam_interfaces.txt"))
+        #expect(caveat.suggestion.contains("Install the game through Steam"))
     }
 
     @Test
@@ -129,7 +128,7 @@ import Testing
 
     @Test
     func repackPathTriggersInfo() throws {
-        let dir = try makeFixture(subdir: "voices38/MyGame", files: ["game.exe"])
+        let dir = try makeFixture(subdir: "codex/MyGame", files: ["game.exe"])
         defer { try? FileManager.default.removeItem(at: dir.deletingLastPathComponent()) }
 
         let findings = CompatibilityScanner.scan(gameDirectory: dir)
@@ -161,10 +160,9 @@ import Testing
     }
 
     @Test
-    func compositeRealisticInstallShowsMultipleFindings() throws {
-        // Mirrors the actual 007 First Light install — combination of
-        // signals we saw in production. Each rule fires once.
-        let dir = try makeFixture(subdir: "voices38/007FirstLight/Retail", files: [
+    func compositeInstallShowsMultipleFindings() throws {
+        // One folder with several signals at once. Each rule fires once.
+        let dir = try makeFixture(subdir: "codex/SomeGame/Retail", files: [
             "sl.interposer.dll",
             "sl.dlss.dll",
             "sl.reflex.dll",

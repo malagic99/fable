@@ -10,9 +10,7 @@ import Foundation
 /// (GPTK/DXVK/DXMT/Sikarugir/CrossOver) layer their own renderer vars on top of
 /// this base; those stay with their backend since they're backend-specific.
 ///
-/// Deeper notes live in memory: `fable-msync-iocp-spin`, `rosetta-avx-flag`,
-/// `fable-retina-pixelation-fix`, `fable-cef-dwrite-trap`. See also
-/// `docs/wine-quirks.md` for the human-readable map.
+/// See `docs/wine-quirks.md` for the symptoms and fixes behind these.
 enum WineEnv {
 
     // MARK: - Variable names
@@ -33,7 +31,7 @@ enum WineEnv {
     /// logs **per frame** — one stable DEATHLOOP session wrote a 25 GB log.
     /// It's an `err`, so plain `fixme-all` doesn't stop it; the `-msync`
     /// disables that channel specifically. Any new msync-based Wine needs this
-    /// or it eats the disk. See memory: `fable-msync-iocp-spin`.
+    /// or it eats the disk. See docs/wine-quirks.md.
     static let debugDiagnostic = "fixme-all,-msync"
 
     // MARK: - Always-on base fixes
@@ -78,7 +76,7 @@ enum WineEnv {
     /// graphics bug. macOS 15+/26 supports this opt-in. Verified 2026-06-15
     /// (unset → AVX=0; =1 → AVX/AVX2/FMA/BMI2=1). Meaningless without Rosetta,
     /// so ``base(prefix:layout:)`` only sets it for a translated host.
-    /// See memory: `rosetta-avx-flag`.
+    /// See docs/wine-quirks.md.
     static let advertiseAVX = (key: "ROSETTA_ADVERTISE_AVX", value: "1")
 
     /// SDL's dedicated HIDAPI drivers for PlayStation pads (DualSense /

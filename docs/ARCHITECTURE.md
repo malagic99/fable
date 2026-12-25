@@ -11,11 +11,10 @@ mark when.
 A modern D3D12 game needs **two things at once**:
 
 1. **Modern Wine SEH** — MSVC C++ exceptions the game throws must unwind.
-   Wine 7.7 (Apple's GPTK base) can't → deterministic `int3` /
-   `EXCEPTION_BREAKPOINT` at the same game offset every run.
-2. **Real D3D12→Metal** — Apple's D3DMetal, the only production-quality
-   D3D12 translation on macOS (vkd3d-proton has no macOS port; DXVK-macOS
-   is D3D11-only).
+   Wine 7.7 (Apple's GPTK base) can't, so a game that relies on them crashes.
+2. **Real D3D12→Metal** — Apple's D3DMetal, which has worked best for D3D12
+   in our tests. The other path, vkd3d-proton over MoltenVK, has no production
+   macOS support, so Fable doesn't install it (`dxvk` covers D3D9–11).
 
 The catch: D3DMetal's *dispatch layer* ({d3d11,d3d12,dxgi,nvapi64}.dll +
 .so) is **ABI-locked to the exact Wine it was built against**. Apple ships it
@@ -31,8 +30,8 @@ recompiled against THAT wine.** Two products ship one:
   engine plus the newer template's renderer is a second pair
   (`Sikarugir11Manager`, the `sikarugir11` backend): a renderer is tied to
   one Wine generation, so each engine gets its own template.
-- **CrossOver** (paid): its own wine fork + D3DMetal licensed and rebuilt
-  against it.
+- **CrossOver** (CodeWeavers' commercial product): its own Wine with a
+  D3DMetal renderer that matches it.
 
 Only `D3DMetal.framework` itself is Apple's and **cannot be redistributed** —
 Fable never bundles it. It arrives inside Sikarugir's template, downloaded
@@ -56,7 +55,7 @@ game.exe (x86_64 Windows)
 
 `ROSETTA_ADVERTISE_AVX=1` on every launch under Rosetta (every engine Fable
 ships today; `WineLayout`): Rosetta hides AVX by default and games CPU-gate
-on it (`rosetta-avx-flag`). Sync primitive is **msync** (`WINEMSYNC=1`) on
+on it. Sync primitive is **msync** (`WINEMSYNC=1`) on
 both Sikarugir engines — see the WoW64 section for why esync is poison.
 
 ## The seven backends
@@ -84,7 +83,7 @@ move — like a switch to a backend on a newer Wine, or a DXVK install — first
 takes a **restore point** (`RestorePoints`): an APFS clone of the prefix plus
 the bottle's settings, one per bottle, which Undo swaps back.
 
-## The renderer-directory mechanism (validated against CrossOver 26.2)
+## The renderer-directory mechanism (compared with CrossOver 26.2)
 
 CrossOver, Sikarugir, and GPTK all share one architecture: each translation
 layer is a **self-contained directory of ABI-matched DLLs** overlaid into the
@@ -97,8 +96,10 @@ exports `CX_APPLEGPTK_LIBD3DSHARED_PATH` unconditionally, and maps
 Fable does the same thing with different plumbing: `SikarugirManager.overlay()`
 copies the renderer's matched DLLs, and `WINEDLLOVERRIDES=d3d11,d3d12,dxgi,
 nvapi64=b` forces the builtins. Same outcome: *the renderer's* d3d12 loads
-instead of wined3d. This teardown is why we trust the design — it's the
-commercial reference implementation's own shape.
+instead of wined3d. The comparison used CrossOver 26.2's bottle settings and
+launch script, which are plain text, and the source CodeWeavers publishes.
+Fable includes no files from the CrossOver app; its separate installer engine
+is Sikarugir's build of CrossOver 24.0.7's published Wine source.
 
 ## The ABI law (learned three times, don't learn it a fourth)
 
@@ -109,8 +110,8 @@ commercial reference implementation's own shape.
   vs `__wine_init_unix_lib` (old) → `c0000142` before `main()`.
 - CrossOver's winemac.drv dropped into upstream wine 11: killed the CEF GPU
   crash-loop but still black (and it's ABI-luck it loaded at all).
-- CrossOver's D3DMetal dispatch on our from-source CrossOver wine build:
-  `c0000005`.
+- In a local experiment, CrossOver's D3DMetal dispatch on a Wine we built from
+  CodeWeavers' published source: `c0000005`. None of those files are in Fable.
 
 Corollary: you never "just copy the driver" — you ship the matched pair or
 you build both from the same source.
@@ -136,13 +137,13 @@ upstream-Wine configuration. The investigation, in order:
    (no font lib → DirectWrite renders no text at all) and **libgnutls/libgmp**
    (no TLS → HTTPS dead → the login QR never loads). All productized in
    `SikarugirManager.launchEnvironment` + `backfillSupportLibs`.
-4. **Perf reality — do not re-litigate:** Steam's CEF GUI runs in **software
-   on every Wine-on-macOS stack, CrossOver included** (its own
-   `webhelper_gpu.txt` says `Disabling GPU acceleration: Disabled/CommandLine`).
-   There is no GPU Steam GUI to unlock; Fable is at parity with the paid
-   product here. GUI sluggishness = software Chromium + Rosetta tax. Real
-   levers: Steam Settings → disable smooth scrolling/animations, Library Low
-   Performance Mode. **Games** are unaffected — they render through D3DMetal.
+4. **Performance:** Steam's own window is drawn largely in software here,
+   partly because Fable starts it with `-cef-disable-gpu-compositing`. The
+   CrossOver install we compared also ran it without GPU acceleration (its
+   `webhelper_gpu.txt` said `Disabling GPU acceleration:
+   Disabled/CommandLine`). What helps: Steam Settings → disable smooth
+   scrolling/animations, Library Low Performance Mode. **Games** are
+   unaffected — they render through D3DMetal.
 
 ## WoW64 gaps (Steam installs, GOG installers)
 
@@ -161,16 +162,20 @@ processes run through a 64-bit compatibility layer, and two things break:
   Fable extracts them with bundled `innoextract` instead of running them.
   Gotcha: a quarantine xattr on the extracted payload also SIGKILLs.
 
-## Anti-tamper: the First Light rule
+## The same crash on several backends (the First Light rule)
 
-Some games (e.g. 007 First Light) hit an **identical `int3` in the game's own
-code on every backend** — GPTK, DXVK, Sikarugir, and CrossOver alike — while
-running perfectly on real Windows. That's a game-side anti-Wine/anti-tamper or
-Rosetta CPU-feature gate, not a graphics problem; **no backend choice fixes
-it**. Heuristic (worth surfacing in Smart Bottle/Doctor): *runs on Windows +
-same int3 across ≥2 macOS backends ⇒ stop switching backends; the honest
-answer is PC streaming (Moonlight/Sunshine/Steam Link).* Never fake a
-"verified" for these.
+In mid-2026 a copy of 007 First Light stopped at an identical `int3` in the
+game's own code on GPTK, DXVK, Sikarugir (Wine 10) and CrossOver, and we
+concluded that no engine could run it. That was too strong. The copy had
+modified files, so its crash says nothing about the official release, and the
+game has since run on Sikarugir 11 (Wine 11).
+
+What still holds: when two backends give the same crash, the graphics backend
+is probably not the cause, so stop switching between them. Check that the
+game's files are complete and unmodified, and try the Wine 11 engine once: Ace
+Combat 8, a newer Denuvo build, crashes on Wine 10 (in a different way) and
+runs on Wine 11. If that fails too, stream the game from a PC
+(Moonlight/Sunshine/Steam Link). Never fake a "verified" for these.
 
 ## Shader cache
 
@@ -203,12 +208,10 @@ purposes are dead:
 
 - **Steam CEF** (its original goal): superseded by the Sikarugir matched pair,
   and the build still black-squared Steam anyway.
-- **32-on-64 for .NET Framework launchers** (2026-07 goal): impossible — the
-  CrossOver LGPL source contains **zero** 32-on-64 code (verified: whole-tree
-  grep = 0; `configure.ac` knows only standard WoW64). The `x86_32on64-unix`
-  layer is Apple's proprietary GPTK addition, ABI-locked to wine-7.7, in no
-  buildable free source. See [DOTNET-FRAMEWORK-LAUNCHERS.md](DOTNET-FRAMEWORK-LAUNCHERS.md).
+- **32-on-64 for .NET Framework launchers** (2026-07 goal): dropped. The
+  CrossOver 26.2 source's `configure.ac` offers only standard WoW64, so
+  rebuilding that version wouldn't provide it. Older sources weren't checked.
+  See [DOTNET-FRAMEWORK-LAUNCHERS.md](DOTNET-FRAMEWORK-LAUNCHERS.md).
 
-To resurrect: re-fetch `crossover-sources-26.2.0.tar.gz` from
-`media.codeweavers.com/pub/crossover/source/` and rebuild per that doc's
-notes — but there's no reason to, given both goals are settled.
+The source came from CodeWeavers (`crossover-sources-26.2.0.tar.gz` at
+`media.codeweavers.com/pub/crossover/source/`). Neither goal needs it now.

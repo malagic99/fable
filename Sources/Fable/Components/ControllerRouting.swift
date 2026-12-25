@@ -148,7 +148,7 @@ enum ControllerRouting {
     /// library never attaches a pad (the game swallows the crash and just
     /// ignores the controller). Checked 2026-12-05 with a probe reading
     /// `gs:0x60` in the main thread and a new one: empty on Sikarugir 10;
-    /// set on Wine 11.10, GPTK 3, the CrossOver 24 engine and Sikarugir 11
+    /// set on Wine 11.10, GPTK 3, the installer engine and Sikarugir 11
     /// (DXMT runs on a copy of it). With 007 First Light's own
     /// `libScePad.dll`, a DualSense on USB read live on Sikarugir 11.
     ///

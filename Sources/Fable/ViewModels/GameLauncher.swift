@@ -341,7 +341,7 @@ final class GameLauncher: ObservableObject {
                 CrossOverManager.launchEnvironment(prefix: prefix, baseOverrides: baseOverrides)
             ) { _, new in new }
         case .sikarugir:
-            // Sikarugir's wine-10.0 + D3DMetal recompiled against it.
+            // Sikarugir's wine-10.0 + D3DMetal, with dispatch libraries built for it.
             // Forces the D3DMetal builtins so prefix natives don't shadow,
             // and points D3DMetal at its framework (the env that makes CEF
             // composite instead of black-squaring).
@@ -888,7 +888,7 @@ final class GameLauncher: ObservableObject {
             return
         }
         let resolver = deps.engines
-        // DXMT needs its package and its copy of the installer engine. A
+        // DXMT needs its package and its copy of Sikarugir's Wine 11 engine. A
         // bottle from before Fable built its own DXMT has upstream's package
         // (or none): fetch what's missing, as for a missing engine.
         let dxmtReady = EnginePins.$current.withValue(bottle.enginePins) {

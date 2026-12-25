@@ -4,22 +4,22 @@
 
 **Play Windows games on your Mac — for free, including Steam.** Fable is a
 native macOS app that manages Wine bottles with a choice of DirectX-to-Metal
-translation layers. It's a free, open alternative to CrossOver ($74 at its
-regular price): it renders Steam's login, installs games end-to-end, and plays
-modern DirectX 12 titles — no paid engine required. The name is the point:
-games are fables, stories you play — Fable's job is getting out of the way of
-them.
+translation layers. It's free and open source, and it downloads the engines it
+needs by itself. It renders Steam's login, installs games end-to-end, and plays
+modern DirectX 12 titles. If you have CrossOver installed, Fable can use that
+too. The name is the point: games are fables, stories you play — Fable's job is
+getting out of the way of them.
 
 > Tested on Apple Silicon (M-series), macOS 14+. Built with Command-Line-Tools
 > Swift — no Xcode required. English · Español · Português.
 
 ## Highlights
 
-- **Free Steam that actually works.** Steam's embedded Chromium (CEF) login
-  renders — text, QR code, the works — through the free Sikarugir + D3DMetal
-  path, with no CrossOver dependency. Games **download and install
-  end-to-end**, and installs that stall on Apple's WoW64 service gap are
-  **finished automatically** by Fable.
+- **Steam works.** Steam's embedded Chromium (CEF) login
+  renders — text, QR code, the works — through Sikarugir's Wine and Apple's
+  D3DMetal. Games **download and install
+  end-to-end**, and installs that stall on a gap in Wine's 32-bit support
+  (WoW64) are **finished automatically** by Fable.
 - **Plays modern games, including DirectX 12.** DEATHLOOP (30 GB D3D12 AAA),
   System Shock 2, Balatro and more run through Fable. Heavy titles auto-tune
   (60 fps cap + MetalFX) so they hold a steady frame rate.
@@ -33,10 +33,10 @@ them.
   even games with zero native support get resistive triggers. Per-bottle
   default, per-game override, live preview. Confirmed in real gameplay.
 - **Fable Doctor.** When a game misbehaves, one click reads its Wine log
-  against 32 known failure signatures and says what's wrong in plain language
-  — including the verdict nobody else gives you: *the identical crash on two
-  different backends means it's the game's anti-tamper; stop switching
-  backends and stream it.*
+  against 32 known failure signatures and says what's wrong in plain language.
+  If the same breakpoint crash shows up on two different backends, it tells
+  you: that usually points at the game's own protection or a CPU check, not at
+  the graphics backend.
 - **Hardware-aware.** Fable reads your chip, unified memory, and GPU cores at
   startup and tunes its recommendations to the machine it's actually on.
 - **Yours to skin and share.** Themes travel as `.fableskin` files, tested
@@ -62,11 +62,11 @@ Pick per bottle (or per game); Smart Bottle suggests the right one.
 |---|---|---|
 | **Built-in Wine** | wined3d (DirectX → OpenGL → Metal) | older DirectX 9–11 games |
 | **DXMT** | DirectX 10/11 → Metal, on its own copy of Sikarugir's Wine 11 | modern D3D11 games; needs macOS 15 |
-| **DXVK + vkd3d** | DirectX 9–12 → Vulkan → MoltenVK → Metal | Vulkan-friendly / D3D9 (e.g. NewDark) |
-| **Sikarugir** | Wine 10 + D3DMetal → Metal | **DirectX 12 and Steam's CEF — the free flagship** |
+| **DXVK** | DirectX 9–11 → Vulkan → MoltenVK → Metal | Vulkan-friendly / D3D9 (e.g. NewDark) |
+| **Sikarugir** | Wine 10 + D3DMetal → Metal | **DirectX 12 and Steam's CEF — the flagship** |
 | **Sikarugir 11** | Wine 11 + D3DMetal → Metal | games Wine 10 can't run, e.g. newer Denuvo builds |
 | **Apple GPTK** | Game Porting Toolkit + D3DMetal (Wine 7.7) | legacy fallback |
-| **CrossOver** | your installed CrossOver engine | optional, requires the paid app |
+| **CrossOver** | your installed CrossOver engine | optional; CrossOver is a separate paid app |
 
 ## What it does
 
@@ -79,8 +79,8 @@ Pick per bottle (or per game); Smart Bottle suggests the right one.
   from the grid, or generate a double-clickable desktop shortcut.
 - **Steam** — a one-click Steam bottle; CEF rendering via Sikarugir; download
   tuning (msync, which fixes the IOCP spin that throttles large downloads);
-  and self-healing installs that finish the commit step Apple's WoW64 service
-  can't.
+  and self-healing installs that finish the commit step Steam's 32-bit service
+  can't do under Wine's WoW64.
 - **Performance** — per-bottle frame-rate cap, MetalFX upscaling, and Apple's
   Metal HUD. Heavy D3DMetal titles get sensible defaults automatically.
 - **Dependencies** — one-click runtimes: Visual C++ 2015–2022, OpenAL,
@@ -118,7 +118,7 @@ Pick per bottle (or per game); Smart Bottle suggests the right one.
 
 ## Building from source
 
-Requires Swift 6.2 (Command Line Tools are enough — no Xcode):
+Requires Swift 6 (Command Line Tools are enough — no Xcode):
 
 ```sh
 git clone https://github.com/malagic99/fable.git
@@ -126,7 +126,7 @@ cd fable
 ./scripts/make-app.sh   # release build → ./Fable.app
 ```
 
-`swift run` works for development; `swift test` runs the suite (800+ tests,
+`swift run` works for development; `swift test` runs the suite (1,200+ tests,
 also run in CI on every PR; swift-testing is pulled as a pinned SwiftPM
 dependency because CLT ships neither XCTest nor swift-testing). `make-app.sh`
 embeds `innoextract` and `cabextract` if Homebrew's copies are present.
@@ -152,14 +152,15 @@ Pinned component versions and checksums live in
 The interesting bits: Steam's CEF renders by pointing D3DMetal at its framework
 (`D3DMETAL_FRAMEWORK_PATH`); large downloads use `WINEMSYNC` instead of esync to
 avoid a syscall-spin that pins the CPU and stalls transfers; and installs that
-Apple's 32-bit WoW64 service can't commit are completed by Fable moving the
+Steam's 32-bit service can't commit under Wine are completed by Fable moving the
 already-extracted files into place and writing the Steam manifest.
 
 ## Known limitations
 
-- **Anti-cheat & some DRM** — kernel anti-cheat (EAC/BattlEye/Vanguard) and a
-  few aggressive packers (certain Denuvo/repack titles) don't run under any
-  macOS Wine. Smart Bottle flags these before you waste time.
+- **Anti-cheat & some DRM** — games that need kernel anti-cheat (BattlEye,
+  Vanguard) don't run in Fable. With Easy Anti-Cheat, single-player often works
+  and online play doesn't. Some copy-protected games don't start, or need the
+  Wine 11 engine. Smart Bottle flags what it recognises before you waste time.
 - **Very large Steam downloads** (tens of GB, many depots) can be slow, since
   Steam's scheduler can starve the shared redistributables on the WoW64 stack.
 - **D3DMetal sourcing** — the Sikarugir backends get Apple's D3DMetal from
@@ -179,6 +180,8 @@ Everything Fable stands on, and what that implies, is inventoried in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) — Wine (LGPL), DXMT (LGPL),
 DXVK/vkd3d-proton, MoltenVK, Apple's Game Porting Toolkit (D3DMetal, never
 bundled), Sikarugir, innoextract (zlib), and the Gcenx packaging work.
+Thanks to CodeWeavers for their work on Wine and for the source they publish:
+Fable's installer engine is Sikarugir's build of CrossOver 24.0.7's Wine source.
 Respect the licenses of any games you run, and each store's terms for their
 installers. Sharing bottles? Use the **Donor** export — it strips installed
 games and your Steam login by design.

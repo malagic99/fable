@@ -2,12 +2,11 @@
   {
     "id": "007-first-light-bluetooth-controller",
     "symptom": "007 First Light gets no input from a DualSense over Bluetooth when PlayStation Pads is set to PlayStation (native), or to Automatic, which picks that.",
-    "applies": "007 First Light on Sikarugir 11, DualSense over Bluetooth",
+    "applies": "007 First Light on Sikarugir 11, DualSense over Bluetooth, in Fable 1.4.5 and older",
     "status": "workaround",
-    "evidence": "With controllers in Xbox mode, the controller works in the game. Set PlayStation Pads in the game's Tune sheet to Xbox (XInput): Automatic picks PlayStation (native) for this game. The mode applies when the bottle starts, so first quit everything in the bottle, Steam included, then start the game from Fable. An automatic rule that prefers Xbox mode exists only on the branch named here, which isn't merged or on GitHub.",
+    "evidence": "With controllers in Xbox mode, the controller works in the game. Set PlayStation Pads in the game's Tune sheet to Xbox (XInput): Automatic picks PlayStation (native) for this game. The mode applies when the bottle starts, so first quit everything in the bottle, Steam included, then start the game from Fable. A rule that makes Automatic prefer Xbox mode over Bluetooth for such games was merged on 2026-12-24 (#192) and isn't in a release yet.",
     "date": "2026-12-23",
-    "checkedBy": "owner",
-    "branch": "feat/controllers"
+    "checkedBy": "owner"
   },
   {
     "id": "sikarugir11-black-windows",

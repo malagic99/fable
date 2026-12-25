@@ -10,7 +10,7 @@ import Foundation
 /// step is the privileged move. This does that move and marks the manifest
 /// installed — the manual rescue, automated, so it self-heals.
 ///
-/// See [[fable-steam-install-wow64-gap]]. The caller MUST ensure Steam isn't
+/// See docs/wine-quirks.md. The caller MUST ensure Steam isn't
 /// running for the prefix (we mutate files Steam owns).
 enum SteamInstallCommitter {
     /// Walks `steamRoot/steamapps/downloading/` and commits every app that's

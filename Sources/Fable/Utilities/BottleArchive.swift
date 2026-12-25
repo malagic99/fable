@@ -8,9 +8,8 @@ import Foundation
 ///     bottle.json      — the bottle's metadata
 ///     prefix/          — the Wine prefix tree (drive_c, dosdevices, …)
 ///
-/// Day 22 ships pack/inspect/unpack — Day 23 layers on the import flow
-/// (path rewriting in system.reg, deduping name, registering with
-/// BottleManager).
+/// This file packs, inspects and unpacks. `BottleManager.importBottle` then
+/// registers the unpacked bottle under a fresh id and a free name.
 enum BottleArchive {
     /// File extension owned by the format.
     static let pathExtension = "fbottle"

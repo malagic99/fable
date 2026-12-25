@@ -88,7 +88,8 @@ enum BottleTemplateCatalog {
             id: "steam-ready",
             name: "Steam Ready",
             summary: "Steam client + Visual C++ + corefonts on Sikarugir (renders Steam's CEF, free).",
-            // Sikarugir is the only free backend that renders Steam's CEF login.
+            // Sikarugir (Wine 10) renders Steam's CEF login; Sikarugir 11 and
+            // DXMT draw it black.
             // The clone fast-path already inherits it; this fixes a from-scratch
             // Steam install landing on the wrong (DXMT) backend.
             graphicsBackend: .sikarugir,

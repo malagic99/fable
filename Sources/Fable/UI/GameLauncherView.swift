@@ -72,7 +72,7 @@ struct GameLauncherView: View {
                     Button("Diagnose Last Run…") {
                         doctorFindings = GameDoctor.diagnose(logFile: log)
                         // The strongest diagnosis first: identical crash on
-                        // two backends means it's the game, not the setup.
+                        // two backends usually means the game, not the setup.
                         if let cross = gameStats.crossBackendCrash(game.id) {
                             doctorFindings.insert(
                                 GameDoctor.crossBackendFinding(

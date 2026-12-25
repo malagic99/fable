@@ -1,13 +1,13 @@
 import Foundation
 
-/// DXVK + vkd3d-proton routing — the open-source DirectX→Vulkan→
-/// MoltenVK→Metal path for modern Wine.
+/// DXVK routing — the open-source DirectX 9–11→Vulkan→MoltenVK→Metal
+/// path for modern Wine.
 ///
-/// IMPORTANT: "DXVK" is shorthand here for the full stack. DXVK itself
-/// only handles D3D9/10/11 → Vulkan; D3D12 → Vulkan is the SEPARATE
+/// IMPORTANT: DXVK only handles D3D9/10/11 → Vulkan; D3D12 → Vulkan is the SEPARATE
 /// vkd3d-proton project. A D3D12 game (e.g. any modern UE5 title)
 /// needs vkd3d-proton's d3d12.dll + d3d12core.dll alongside DXVK's
-/// dxgi.dll. Both install into the prefix's system32/syswow64.
+/// dxgi.dll. Fable installs only DXVK: vkd3d-proton has no production
+/// macOS support, so D3D12 games need Sikarugir.
 /// A namespace, not an object: every member is static and nothing ever held an
 /// instance. It was an `ObservableObject` that no view observed and no root
 /// injected.

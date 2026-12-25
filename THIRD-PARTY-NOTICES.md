@@ -2,7 +2,10 @@
 
 Fable's own source is licensed under GPL-3.0-only (see [LICENSE](LICENSE));
 releases up to v1.1.0 were published under MIT. It stands on other
-people's work in two different ways, with different obligations:
+people's work in two different ways, with different obligations.
+
+Fable is an independent project. It is not affiliated with or endorsed by
+CodeWeavers, Apple or Valve.
 
 ## Redistributed inside Fable.app
 
@@ -50,12 +53,22 @@ copy directly:
 - **Wine** (LGPL-2.1) — Gcenx macOS builds
 - **DXVK / vkd3d** (zlib / LGPL), **MoltenVK** (Apache-2.0)
 - **winetricks** (LGPL-2.1)
-- **Sikarugir** (GPL) — its Wine engines and wrapper template, downloaded
+- **Sikarugir** (GPL; the Wine it builds is LGPL-2.1) — its Wine engines and wrapper template, downloaded
   from Sikarugir's own GitHub releases (the same files the Sikarugir app
   fetches); Fable assembles the engine and renderer locally
+- **Installer engine** (Wine, LGPL-2.1) — Sikarugir's build of the Wine source
+  that CodeWeavers publishes for CrossOver 24.0.7, downloaded from Sikarugir's
+  releases. It runs 32-bit Windows installers
+- **Game Porting Toolkit build** — Gcenx's package of Apple's toolkit (Wine
+  7.7 with D3DMetal), downloaded from Gcenx's releases when a bottle or game
+  uses the GPTK backend
 - **D3DMetal** (Apple, proprietary) — Fable never bundles or hosts it. It
-  arrives inside Sikarugir's template, downloaded from Sikarugir's releases,
-  or from a Game Porting Toolkit install already on your machine
+  arrives inside Sikarugir's template, inside Gcenx's Game Porting Toolkit
+  package, or from Apple's disk image if you import one
+- **For the experimental Steam bridge only** — Valve's `steamcmd`
+  (proprietary), the `lsteamclient` source from Valve's Proton (Steamworks SDK
+  licence) and the Wine 10.0 source (LGPL-2.1). They are fetched from Valve
+  and WineHQ, and the bridge is built on your Mac
 - **CrossOver** (commercial) — optional backend that drives your own
   licensed installation
 

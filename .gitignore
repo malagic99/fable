@@ -30,7 +30,6 @@ misc/
 *.xlsx
 *.JPG
 *.jpg
-Htz.eVisitor*
 /*.png
 /*.jpeg
 /*.webp
@@ -42,12 +41,8 @@ Friend-Kit-*
 # The engine canary is a Windows program Fable ships; it is built by
 # scripts/build-canary.sh and pinned by canary/SHA256SUMS.
 !Sources/Fable/Resources/canary/*.exe
-BsgLauncher*.exe
-NDP*.exe
 
 # Private (local only)
-BUSINESS_PLAN.md
-private-eft-kit/
 Temp/
 *.mcd
 

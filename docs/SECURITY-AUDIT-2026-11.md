@@ -47,9 +47,10 @@ passed vacuously (a `../` path only resolves through a directory that exists).
   that attaches or uploads them. Fable itself logs two `NSLog` lines (settings
   save, startup directory) with no personal data. The note #95 adds lists
   refused variable *names* only, never values.
-- **Steam credentials in code.** Fable's source handles no Steam passwords,
-  tokens or login flows. (The private EFT kit outside the repo does; out of
-  scope.)
+- **Steam credentials in code.** At the time of this audit, Fable's source
+  handled no Steam passwords, tokens or login flows. Since then the Steam
+  bridge starts Valve's steamcmd in Terminal, where the user signs in; see #14
+  in the [second scan](SECURITY-AUDIT-2026-11-20.md).
 - **Archive extraction.** `.fbottle` unpack uses `/usr/bin/tar` (bsdtar),
   which strips absolute paths and refuses `..` entries unless `-P` is passed;
   Fable doesn't pass it. Verified with a crafted tar: the `..` entry is

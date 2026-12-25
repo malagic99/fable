@@ -1,14 +1,13 @@
 import Foundation
 
 /// Walks a game's install directory and flags compatibility concerns:
-/// NVIDIA Streamline, DirectStorage, kernel anti-cheats, Goldberg
-/// Steam emulator misconfigurations, repack indicators. Pure
-/// filesystem inspection — no execution, no PE parsing yet.
+/// NVIDIA Streamline, DirectStorage, anti-cheats, replaced Steam
+/// libraries, repackaged copies. Pure filesystem inspection — no
+/// execution, no PE parsing yet.
 ///
-/// Why now: real-world test on 2026-06-14 ran 007 First Light through
-/// every backend permutation before discovering the install had
-/// Streamline plugins + Goldberg without steam_interfaces.txt — both
-/// detectable in seconds without launching anything.
+/// Why: some start-up crashes come from something visible in the game's
+/// folder, such as Streamline plugins, and can be named in seconds
+/// without launching anything.
 enum CompatibilityScanner {
     /// Scan a game's directory (one or more levels deep) and return
     /// every applicable Finding. Safe to call on directories that
@@ -37,10 +36,9 @@ enum CompatibilityScanner {
     /// configuration will help.
     ///
     /// The decision tree mirrors the doc-comment backend matrix on
-    /// GraphicsBackend itself. Crossover wins when present because
-    /// it's the highest-compatibility path; otherwise we prefer DXVK
-    /// for Streamline-bearing games (modern SEH) and GPTK when none
-    /// of the SEH-killer markers are present.
+    /// GraphicsBackend itself. Sikarugir comes first when it's installed,
+    /// then CrossOver. Without either, games with Streamline, DirectStorage
+    /// or anti-tamper markers get DXVK (modern SEH) and the rest get GPTK.
     static func recommendedBackend(
         for findings: [CompatibilityFinding],
         crossOverAvailable: Bool,
@@ -57,9 +55,8 @@ enum CompatibilityScanner {
         let hasDenuvo = ids.contains("denuvo-heuristic")
         let needsModernD3D12 = hasStreamline || hasDirectStorage || hasDenuvo
 
-        // Sikarugir is the best path for modern D3D12: free, modern-wine
-        // SEH + real D3DMetal (the matched pair GPTK lacks). Prefer it
-        // over CrossOver when both are present — same capability, no cost.
+        // Sikarugir is the path Fable downloads and tests for modern D3D12,
+        // so prefer it when both are present.
         if needsModernD3D12 {
             if sikarugirAvailable { return .sikarugir }
             if crossOverAvailable { return .crossover }
@@ -122,8 +119,8 @@ enum CompatibilityScanner {
             id: "streamline",
             severity: .caveat,
             title: "NVIDIA Streamline detected",
-            detail: "Found \(streamlineLeafs.count) sl.*.dll plugin(s). Streamline drives DLSS, Reflex, and PCL. On Apple Silicon the plugins may fail to validate and throw a C++ exception during init; Wine 7.7 (GPTK) can't unwind it cleanly. Wine 11+ usually does.",
-            suggestion: "If the game crashes with int3 right after startup, switch backend from GPTK to Off (Wine built-in) so wine-devel-11.10's SEH handles the unwind."
+            detail: "Found \(streamlineLeafs.count) sl.*.dll plugin(s). Streamline drives DLSS, Reflex, and PCL. On Apple Silicon the plugins may fail to validate and throw a C++ exception during init; Wine 7.7 (GPTK) can't unwind it cleanly. Newer Wine usually can.",
+            suggestion: "If the game crashes with int3 right after startup on GPTK, switch to Sikarugir, whose newer Wine can handle the exception."
         )]
     }
 
@@ -208,8 +205,8 @@ enum CompatibilityScanner {
             CompatibilityFinding(
                 id: "goldberg-emu",
                 severity: .info,
-                title: "Goldberg Steam Emulator detected",
-                detail: "This game uses Goldberg's emulator instead of the real Steam client. Most games work; some assert if Steam interface versions don't match what they expect.",
+                title: "Steam's library was replaced in this copy",
+                detail: "This copy uses a replacement for Steam's library (Goldberg) instead of the Steam client, so a crash may come from that rather than from Wine.",
                 suggestion: ""
             )
         ]
@@ -217,9 +214,9 @@ enum CompatibilityScanner {
             findings.append(CompatibilityFinding(
                 id: "goldberg-no-interfaces",
                 severity: .caveat,
-                title: "Goldberg is missing steam_interfaces.txt",
-                detail: "Without this file, Goldberg hands back broken Steam API interface pointers. Modern games (Steamworks SDK 1.55+) often int3 after init because of this.",
-                suggestion: "Generate steam_interfaces.txt by running Goldberg's generate_interfaces tool against the original Valve steam_api64.dll, then drop it next to the existing configs.*.ini."
+                title: "The replacement Steam library is incomplete",
+                detail: "The game may stop when it calls Steam.",
+                suggestion: "Install the game through Steam, or use a DRM-free version from a store that sells one."
             ))
         }
         return findings
@@ -236,16 +233,16 @@ enum CompatibilityScanner {
         return [CompatibilityFinding(
             id: "repack-install",
             severity: .info,
-            title: "Repacked / community install detected",
-            detail: "The install path contains a known repacker tag. Repacks sometimes modify game executables or skip dependencies; if behavior looks weird, the legit install path is the cleaner baseline.",
-            suggestion: ""
+            title: "This looks like a repackaged copy",
+            detail: "The folder name suggests a repackaged copy. Its files may differ from the store's, so Fable can't say how it should behave.",
+            suggestion: "Install the game from the store you bought it from."
         )]
     }
 
     nonisolated private static func denuvoFindings(inventory: Set<String>) -> [CompatibilityFinding] {
         // Denuvo doesn't ship visible DLLs but leaves traces in the
-        // exe's import table and section names. For Day 1 we keep the
-        // rule heuristic: a `core.exe` next to the main exe alongside
+        // exe's import table and section names. The rule is a
+        // heuristic: a `core.exe` next to the main exe alongside
         // VMP/Themida-style markers. Conservative — false-negatives
         // ok, false-positives not.
         let suspicious = inventory.filter {
@@ -257,8 +254,8 @@ enum CompatibilityScanner {
             id: "denuvo-heuristic",
             severity: .caveat,
             title: "Possible Denuvo / anti-tamper layer",
-            detail: "Detected a `core.exe` companion next to the main executable — a common Denuvo/VMProtect signature. Denuvo works in many cases on macOS Wine but can be slow on first launch (hours of compilation) and occasionally hits Wine timer/scheduler edge cases.",
-            suggestion: "If startup hangs for very long, leave it for 15–30 minutes once before declaring it broken — first-launch JIT is normal."
+            detail: "There is a `core.exe` next to the main program, which can mean copy protection such as Denuvo. The first start can take longer than usual.",
+            suggestion: "Give the first start some time. If the game crashes at startup, try the Sikarugir 11 backend."
         )]
     }
 }

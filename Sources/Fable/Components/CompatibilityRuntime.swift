@@ -19,8 +19,7 @@ struct CompatibilityRuntime: Sendable {
     /// Finds the runtime for 32-bit installers.
     ///
     /// Order matters. Fable's installer engine first: it's the one that was
-    /// measured, and Fable controls its version. Then an installed CrossOver
-    /// (its proprietary patches handle custom unpackers like ISDone best),
+    /// measured, and Fable controls its version. Then an installed CrossOver,
     /// then Fable's own GPTK component, and only then Wines borrowed from
     /// other apps. Those used to come first, which is how a leftover Whisky
     /// library (Wine 7.7, unmaintained) ended up running installers on a Mac
@@ -36,7 +35,7 @@ struct CompatibilityRuntime: Sendable {
 
         var candidates: [(String, URL)] = []
 
-        // CrossOver — has the WoW64 stack patches the others lack.
+        // CrossOver, when the user has it installed.
         candidates.append((
             "CrossOver",
             applications.appending(path: "CrossOver.app/Contents/SharedSupport/CrossOver")

@@ -22,7 +22,7 @@ final class InstallerEngineManager: ObservableObject {
     let catalog: VersionCatalog
 
     nonisolated static let componentID = "installer-engine"
-    nonisolated static let runtimeName = "Fable's installer engine (CrossOver 24)"
+    nonisolated static let runtimeName = "Fable's installer engine (Wine 9)"
     /// Written once the support libraries are in place.
     nonisolated static let assembledMarker = ".fable-assembled"
 

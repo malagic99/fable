@@ -37,7 +37,7 @@ enum GameDoctor {
              severity: .caveat,
              title: "Needs the .NET Framework runtime",
              detail: "The game tried to load the .NET Framework CLR. Wine ships Wine Mono — a free reimplementation that already provides .NET Framework 4.x — so this usually just works without installing anything.",
-             suggestion: "Do NOT run the winetricks `dotnet48`/`dotnet40` verbs: Microsoft's installer doesn't work under Wine (especially 64-bit), and those verbs delete Wine Mono first — a failed run leaves the bottle with no .NET at all. If .NET seems broken, use the bottle's Repair to restore Wine Mono. (For modern .NET 6/7/8 apps, that's a different runtime — see the other Doctor note.)"),
+             suggestion: "Do NOT run the winetricks `dotnet48`/`dotnet40` verbs: Microsoft's installer doesn't work on Fable's modern Wine engines (especially 64-bit), and those verbs delete Wine Mono first — a failed run leaves the bottle with no .NET at all. If .NET seems broken, use the bottle's Repair to restore Wine Mono. (For modern .NET 6/7/8 apps, that's a different runtime — see the other Doctor note.)"),
         Rule(id: "dwrite-cef",
              needles: ["dwrite", "c0000135"],
              severity: .caveat,
@@ -77,7 +77,7 @@ enum GameDoctor {
              severity: .caveat,
              title: "CPU fault at startup (int3 / illegal instruction)",
              detail: "Often a CPU-feature gate (AVX) or an anti-tamper fail-fast. Fable already advertises AVX via ROSETTA_ADVERTISE_AVX.",
-             suggestion: "If it persists across backends, the exe's protector likely rejects emulation — not fixable from Fable. A clean (un-repacked) copy may work."),
+             suggestion: "If it happens on several backends, the game's own protection may not accept this environment. Try the Sikarugir 11 backend once. If the game's files were changed, reinstall it from the store you bought it from."),
         Rule(id: "missing-dll",
              needles: ["err:module:import_dll", "library not found", "dll not found"],
              severity: .caveat,
@@ -143,10 +143,10 @@ enum GameDoctor {
              suggestion: "Lower texture/shadow quality, cap the frame rate, and close other apps. MetalFX (render lower, upscale) directly reduces memory pressure."),
         Rule(id: "denuvo",
              needles: ["denuvo"],
-             severity: .knownBlocker,
+             severity: .caveat,
              title: "Denuvo anti-tamper detected",
-             detail: "Denuvo-protected builds frequently refuse to run under Wine/Rosetta — and when they fail, they fail identically on every backend.",
-             suggestion: "If it crashes the same way on two backends, stop switching backends — it's the protector. Play via PC streaming, or wait for a build without Denuvo."),
+             detail: "The log names Denuvo. Newer Denuvo builds can crash on Wine 10 at their first check; Ace Combat 8 does, and it runs on Wine 11.",
+             suggestion: "Try the Sikarugir 11 backend. If the game crashes the same way there, play it on a Windows PC, directly or by streaming."),
         Rule(id: "xaudio",
              needles: ["xaudio2_", "xactengine"],
              severity: .caveat,
@@ -176,13 +176,13 @@ enum GameDoctor {
              severity: .knownBlocker,
              title: "Avalonia UI app can't create a window",
              detail: "An Avalonia (.NET) app started but couldn't get a renderable window surface — Wine's Mac driver has no WinUI compositor and MoltenVK exposes no win32 Vulkan surface — so it exits within a few seconds showing nothing. This is a class limitation, not a per-app bug.",
-             suggestion: "Avalonia desktop apps don't render under macOS Wine yet (a Wine/MoltenVK win32-surface gap). If the app is just a front-end for a background service or a downloadable payload, use that part directly; the GUI itself is a known wall until Wine gains a win32 Vulkan surface path."),
+             suggestion: "Avalonia desktop apps don't render under macOS Wine yet (a Wine/MoltenVK win32-surface gap). If the app is just a front-end for a background service, use that directly; the GUI itself is a known wall until Wine gains a win32 Vulkan surface path."),
         Rule(id: "mono-ipc-singleinstance",
              needles: ["ipcserverchannel", "must have a structlayout attribute", "singleinstance"],
              severity: .knownBlocker,
              title: "Launcher hits a Wine Mono IPC bug",
-             detail: "A .NET launcher's single-instance check (Microsoft.Shell.SingleInstance → .NET Remoting IpcServerChannel) throws MarshalDirectiveException on Wine Mono, which doesn't fully implement that channel. The real Microsoft .NET Framework handles it — but that won't install under Wine. Seen with Battlestate's Escape from Tarkov launcher, 2026-07-09.",
-             suggestion: "Wine Mono can't run this launcher and the real .NET Framework can't be installed on this stack. If you only need the launcher to fetch game files, get them from a Windows machine/VM and copy them into the bottle, then launch the game (or its offline/mod launcher) directly."),
+             detail: "A .NET launcher's single-instance check (Microsoft.Shell.SingleInstance → .NET Remoting IpcServerChannel) throws MarshalDirectiveException on Wine Mono, which doesn't fully implement that channel. Microsoft's own .NET Framework gets further, but of the engines we tried it only installed on the Game Porting Toolkit's Wine 7.7, and there the launcher stopped at a later check (docs/DOTNET-FRAMEWORK-LAUNCHERS.md). Seen with Battlestate's Escape from Tarkov launcher, 2026-07-09.",
+             suggestion: "There is no fix in Fable today. Play the game on a Windows PC, or stream it from one."),
         Rule(id: "wow64-callback-exception-storm",
              needles: ["dispatch_user_callback ignoring exception c0000005"],
              severity: .knownBlocker,
@@ -213,7 +213,7 @@ enum GameDoctor {
              severity: .caveat,
              title: "Engine couldn't initialize graphics",
              detail: "A Unity/engine title couldn't create its graphics device on this backend. Some engines white-screen on D3DMetal (audio and input work, nothing renders) or refuse to start on DXMT.",
-             suggestion: "Try a different backend for this game — for Unity titles, DXMT or built-in Wine often render where D3DMetal white-screens, and vice-versa. If every backend white-screens, it's a D3DMetal present bug (stream it or use CrossOver)."),
+             suggestion: "Try a different backend for this game — for Unity titles, DXMT or built-in Wine often render where D3DMetal white-screens, and vice-versa. If every backend shows a white screen, the cause isn't known: send feedback with the log."),
         Rule(id: "physx",
              needles: ["physxloader", "physx3", "apex_"],
              severity: .caveat,
@@ -266,17 +266,16 @@ enum GameDoctor {
     }
 
     /// The verdict when the same signature shows up on two different
-    /// backends: it's the game rejecting the environment, not a backend
-    /// problem — switching further is wasted evenings. Documented in
-    /// docs/ARCHITECTURE.md ("the First Light rule"); validated the hard way
-    /// (GPTK, DXVK, Sikarugir, AND CrossOver all hit the identical int3).
+    /// backends: it's usually the game reacting to its environment, not a
+    /// backend problem. Documented in docs/ARCHITECTURE.md ("the First Light
+    /// rule").
     static func crossBackendFinding(signature: String, backends: [String]) -> CompatibilityFinding {
         CompatibilityFinding(
             id: "doctor-cross-backend",
             severity: .knownBlocker,
             title: "Same crash on \(backends.count) different backends",
-            detail: "This game hit the identical failure (\(signature)) on \(backends.joined(separator: " and ")). When a crash doesn't change with the graphics backend, it's the game itself checking its environment (anti-tamper, or a CPU gate under Rosetta) — no backend switch will fix it.",
-            suggestion: "Stop switching backends. If you own a Windows PC that runs it, stream it (Moonlight/Sunshine/Steam Link); otherwise a cloud service. A clean, un-repacked copy is occasionally the difference."
+            detail: "This game hit the identical failure (\(signature)) on \(backends.joined(separator: " and ")). When a crash doesn't change with the graphics backend, it's usually the game itself checking its environment (anti-tamper, or a CPU gate under Rosetta), not the renderer.",
+            suggestion: "Stop switching backends, unless you haven't tried Sikarugir 11 yet: try that one once. Also check that the game's files are complete and unmodified. If neither helps, play the game on a Windows PC, stream it from one (Moonlight/Sunshine/Steam Link), or use a cloud service."
         )
     }
 

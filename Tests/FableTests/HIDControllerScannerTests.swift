@@ -14,7 +14,7 @@ struct HIDControllerScannerTests {
     @Test
     func steamControllerIsReportedButNotRouted() {
         let pad = HIDControllerScanner.Device(
-            name: "Steam Ctrl (BT) FXA9961600685",
+            name: "Steam Ctrl (BT) FXA0000000000",
             vendorID: 0x28DE, productID: 0x1303, presentsAsGamepad: false)
         #expect(!pad.presentsAsGamepad)
         #expect(pad.vendorID == 0x28DE)

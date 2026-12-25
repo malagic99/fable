@@ -335,7 +335,7 @@ struct GameSettingsView: View {
         case .gptk:
             return "Game Porting Toolkit Wine forced on. The other backends in this bottle won't run while this one is open."
         case .dxvk:
-            return "DXVK routing forced on. Needs `winetricks dxvk` run in the bottle once."
+            return "DXVK routing forced on, for DirectX 9–11 games. DXVK must be in this bottle: Fable installs it when you choose DXVK on the bottle's page."
         case .crossover:
             return "Routes through your installed CrossOver. Different wineserver — can't share the bottle with other backends running."
         case .sikarugir:

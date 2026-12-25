@@ -62,4 +62,4 @@ A question that could invalidate the plan (such as Rosetta's end in macOS 28) is
 
 ## When you finish
 
-Hand in the results that [docs/AGENT-PROTOCOL.md](docs/AGENT-PROTOCOL.md#6-done-means) asks for. Report what changed and why, the files and components affected, the commands run and their actual results (failures included), known limitations and unverified assumptions, follow-up work, and whether the roadmap needs updating. A task is done when implementation, tests, error handling and docs agree with the requested outcome, not when the code compiles.
+Hand in the results that [docs/AGENT-PROTOCOL.md](docs/AGENT-PROTOCOL.md#7-done-means) asks for. Report what changed and why, the files and components affected, the commands run and their actual results (failures included), known limitations and unverified assumptions, follow-up work, and whether the roadmap needs updating. A task is done when implementation, tests, error handling and docs agree with the requested outcome, not when the code compiles.

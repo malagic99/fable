@@ -23,7 +23,7 @@ import Testing
 
     @Test
     func legacyGameJSONDecodesWithoutBackend() throws {
-        // Games written before Day 17 had no `graphicsBackend` key.
+        // Older games had no `graphicsBackend` key.
         let legacyJSON = """
         {"id": "\(UUID().uuidString)", "name": "Legacy", "executablePath": "old.exe"}
         """

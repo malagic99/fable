@@ -780,15 +780,15 @@ struct BottleDetailView: View {
         case .dxmt:
             DXMTManager.isHeldBack
                 ? L10n.string("dxmt.held_back")
-                : "Best for DirectX 11/10 games. Runs on Sikarugir's Wine 11 engine (about 260 MB, downloaded on first use). D3D12-only games need Game Porting Toolkit or DXVK."
+                : "Best for DirectX 11/10 games. Runs on Sikarugir's Wine 11 engine (about 260 MB, downloaded on first use). DirectX 12-only games need Sikarugir."
         case .gptk:
             "Runs games on Apple's Game Porting Toolkit Wine with D3DMetal (D3D9–12). Downloads ~240 MB on first use. Wine 7.7 base — fails on modern UE5 SEH unwinding."
         case .dxvk:
-            "D3D11/12 → Vulkan → MoltenVK → Metal, on modern Wine (11.10). Best for 2024+ UE5 games that crash on GPTK. ~20-30% slower than D3DMetal but supports modern Wine SEH. Needs `winetricks dxvk` in the bottle."
+            "DirectX 9–11 → Vulkan → MoltenVK → Metal, on Wine 11.10. For DirectX 9–11 games, such as older ones Wine's built-in graphics can't draw. DirectX 12 games need Sikarugir. Fable installs DXVK in the bottle the first time."
         case .crossover:
-            "Routes through your installed CrossOver. Modern wine 9+ AND Apple-licensed D3DMetal — the highest-compatibility path. Requires CrossOver (codeweavers.com)."
+            "Runs games on your installed CrossOver, with its Wine and the D3DMetal it includes. Requires CrossOver (codeweavers.com)."
         case .sikarugir:
-            "Sikarugir's wine-10.0 + D3DMetal recompiled against it. The free matched pair — modern SEH AND real D3D12→Metal. Best for 2024+ D3D12 games. Requires Sikarugir installed."
+            "Sikarugir's wine-10.0 + D3DMetal, with connecting libraries built for that Wine. The free matched pair — modern SEH AND real D3D12→Metal. Best for 2024+ D3D12 games. Fable downloads it on first use (about 270 MB)."
         case .sikarugir11:
             "Sikarugir's Wine 11 engine + the D3DMetal renderer built for it, downloaded from Sikarugir's releases (~260 MB). For games Wine 10 can't start, like newer Denuvo builds. Running it upgrades this bottle to Wine 11, and the native Steam bridge doesn't support it yet."
         }
@@ -883,13 +883,13 @@ struct BottleDetailView: View {
     private func performanceFooter(for backend: GraphicsBackend) -> String {
         switch backend {
         case .off:
-            "Frame-rate cap and MetalFX upscaling need a translation backend (DXMT, DXVK, or GPTK)."
+            "The frame-rate cap needs DXMT, DXVK, Sikarugir or GPTK 4. MetalFX upscaling needs Sikarugir or GPTK."
         case .dxmt:
-            "Frame-rate cap is applied through DXMT. MetalFX upscaling needs the GPTK backend."
+            "Frame-rate cap is applied through DXMT. MetalFX upscaling needs Sikarugir or GPTK."
         case .gptk:
-            "All performance toggles are active. MetalFX is a D3DMetal 4 feature."
+            "Metal HUD and MetalFX run through D3DMetal. The frame-rate cap needs GPTK 4; GPTK 3 ignores it."
         case .dxvk:
-            "Frame-rate cap routed through DXVK_FRAME_RATE. MetalFX is GPTK-only."
+            "Frame-rate cap routed through DXVK_FRAME_RATE. MetalFX needs Sikarugir or GPTK."
         case .crossover:
             "CrossOver manages its own performance config — Metal HUD still works via MTL_HUD_ENABLED."
         case .sikarugir, .sikarugir11:

@@ -87,7 +87,7 @@ struct CompatibilityBanner: View {
     }
 
     /// The directory that holds the game install. We take the parent
-    /// of the registered exe; for repacks that's the "Retail" / "Bin"
+    /// of the registered exe; for some games that's a "Retail" / "Bin"
     /// folder, which is what users keep their config files in too.
     private func gameInstallDirectory(for game: Game) -> String {
         (game.executablePath as NSString).deletingLastPathComponent

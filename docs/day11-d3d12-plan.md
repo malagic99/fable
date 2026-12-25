@@ -1,5 +1,8 @@
 # Day 11 plan: D3D12 support via Game Porting Toolkit (D3DMetal)
 
+> Historical plan from June 2026. D3D12 now runs mainly through Sikarugir's
+> engine; see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 Goal: run D3D12-only games (UE5 era — STALKER 2, etc.) by integrating
 Apple's D3DMetal translation layer as a third runtime component
 alongside Wine and DXMT.
@@ -34,7 +37,7 @@ from Apple (requires a free developer account).
      `WINEDLLPATH`/`DYLD` handled by Wine's external lib lookup.
 4. **Wine build compatibility risk (research first):** GPTK's D3DMetal
    is built against Apple's GPTK Wine fork. Community evidence
-   (Whisky, Heroic's gptk toolkit, CXPatcher) shows it works on
+   (Whisky, Heroic's gptk toolkit) shows it works on
    Gcenx-style builds when the external lib path is set, but version
    pairs matter. Test matrix: wine-stable 11.0_1 + GPTK 3.x on a
    throwaway bottle before wiring UI.

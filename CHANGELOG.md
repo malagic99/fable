@@ -56,6 +56,9 @@ a full quality check of Fable.
   whether the game started, stayed, had a window and used the graphics chip.
   It can't tell whether the picture, the sound or the controls are right. Steam
   can't sign in there, so games that need it may not start.
+- **The Doctor and Smart Bottle explain problems more accurately.** For
+  example, the same crash on two engines no longer means that nothing can help,
+  and DXVK is described as DirectX 9 to 11.
 
 Not tested: real games. Starting and stopping was checked with small Windows
 programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT. Game runs from a terminal
@@ -675,11 +678,12 @@ website still points at v1.3.0; it is here for anyone who wants to try it.*
 
 **Fewer surprises — from a (simulated) user panel's sharpest notes.**
 
-- **Fable is now GPL-3.0.** The README said MIT but no licence file was ever
-  committed, so GitHub showed none. From this release on, Fable's code is
+- **Fable is now GPL-3.0.** It was MIT before (the licence file dates
+  from v0.22.0). From this release on, Fable's code is
   GPL-3.0-only: free to use, study, share and modify, and any distributed
   modified version must stay open under the same terms. Releases up to
-  v1.1.0 stay available under MIT.
+  v1.1.0 stay available under MIT. *Corrected 2026-12-24: this entry first said
+  that no licence file had ever been committed.*
 - **A debugging playbook** (`docs/DEBUGGING.md`): how to take a crash to a
   root cause — logs, crash reports, safe reproduction in a clone, Wine trace
   channels — with Ace Combat 8 as the worked example.
@@ -727,7 +731,7 @@ website still points at v1.3.0; it is here for anyone who wants to try it.*
   forever once the wizard has closed, makes Cancel end the whole installer,
   and refuses 16-bit setup programs up front — they can't run on Apple
   Silicon and used to hang without a window. Not yet re-tested on this
-  engine: old Inno Setup and repack unpackers.
+  engine: old Inno Setup installers and installers with their own unpacker.
 
 - **New backend: Sikarugir 11.** Sikarugir's Wine 11 engine with the D3DMetal
   renderer built for it, for games Wine 10 can't start. The first one is
@@ -928,9 +932,11 @@ built them:
   machine's build directory, so the app found its resources here and died with
   `SIGTRAP` before drawing a window anywhere else. Found by handing someone the
   app. Fixed in v0.23.4.
-- **The Sikarugir setup step pointed at a page with nothing on it** — Sikarugir
-  publishes no releases and no downloadable app; it exists only as a Homebrew
-  cask. Fable now runs the install itself. Fixed in v0.23.6.
+- **The Sikarugir setup step pointed at a page with nothing on it** — that
+  page had no app to download; the Sikarugir app is installed with a Homebrew
+  cask. Fable now runs the install itself. Fixed in v0.23.6. *Corrected
+  2026-12-24: this entry first said that Sikarugir publishes no releases; its
+  engines and templates are released on GitHub.*
 
 Neither was reachable by testing on the development machine, and a full green
 test suite had nothing to say about either. The lesson is written into
@@ -950,10 +956,12 @@ honest test.
 **Fable installs Sikarugir for you, and the site stops needing a hand-edit.**
 
 - **The Sikarugir setup step pointed at a page with nothing on it.** v0.23.5
-  sent people to the project's Releases tab — Sikarugir publishes no releases
-  and no downloadable app. It exists only as a Homebrew cask behind a
+  sent people to the project's Releases tab, which had no app to
+  download. The Sikarugir app is installed with a Homebrew cask, after a
   `brew trust` for its tap, so the real instructions were three terminal
   commands, which is a wall for exactly the person that step is for.
+  *Corrected 2026-12-24: this entry first said that Sikarugir publishes no
+  releases; its engines and templates are released on GitHub.*
 - **Fable now runs the install.** One button, with the commands shown on screen
   first and each one reported as it runs — this installs third-party software
   system-wide, and an opaque spinner isn't a fair way to do that. When the cask
@@ -1153,11 +1161,14 @@ changes ship here, with the defects found while validating them fixed.
 **Memory Diet, part two — VRAM honesty on DXVK, and two GPTK knobs that were
 silently doing nothing.**
 
-The hunt: Apple documents none of D3DMetal's knobs, so we strings-dumped
-every D3DMetal binary Fable routes (Sikarugir 1.x, GPTK 3.0, GPTK 4.0-heroic)
-looking for a way to cap the inflated VRAM report at the source. Verdict: no
-such knob exists — the report is hardwired to Metal's ~3/4-of-RAM working
-set. The full env-var inventory now lives in `docs/wine-quirks.md`.
+The hunt: we had no full list of D3DMetal's settings, so we listed the readable
+text in the D3DMetal libraries Fable uses (Sikarugir 1.x, GPTK 3.0, GPTK 4.0),
+looking for a way to cap the inflated VRAM report at the source. We found none;
+the report appears to follow Metal's ~3/4-of-RAM working set. The names we
+found are in `docs/wine-quirks.md`.
+
+*Corrected 2026-12-24: this entry first said that Apple documents none of these
+settings and that no such setting exists; the search can't show either.*
 
 - **DXVK backend: the diet now fixes the report itself.** Fable writes a
   hardware-sized `fable-dxvk.conf` into the prefix and wires it via
@@ -1168,7 +1179,7 @@ set. The full env-var inventory now lives in `docs/wine-quirks.md`.
   `DXVK_CONFIG_FILE` env override still wins.
 - **Fixed two no-op GPTK perf vars** (found by the same dump): the MetalFX
   toggle set `D3DM_USE_METALFX_UPSCALER` and the frame cap set
-  `D3DM_FRAME_RATE_LIMIT` — neither exists in any D3DMetal binary. Now
+  `D3DM_FRAME_RATE_LIMIT` — neither is in the D3DMetal libraries we checked. Now
   `D3DM_ENABLE_METALFX` and `D3DM_MAX_FPS` (the latter is honored by
   GPTK 4.0+; older D3DMetal ignores it, same as before).
 - 4 new tests (425 total green).
@@ -1215,12 +1226,13 @@ debugging.
   using `Microsoft.Shell.SingleInstance` (Escape from Tarkov's launcher)
   crash in `IpcServerChannel` on Wine Mono; the rule explains why and points
   at the honest path. (#63)
-- **Documented the GPTK + real .NET Framework 4.8 finding** and, crucially,
-  why the "modern wine + 32-on-64" build path is a dead end (Apple's
-  32-on-64 layer is in no free source). Saved a doomed multi-hour build by
-  checking first. New [DOTNET-FRAMEWORK-LAUNCHERS.md](docs/DOTNET-FRAMEWORK-LAUNCHERS.md). (#64)
-- Reclaimed 5.7 GB of dead `build/wine-crossover` artifacts (both its goals
-  settled); ARCHITECTURE.md updated.
+- **Documented the GPTK + real .NET Framework 4.8 finding**, and why Fable
+  isn't building a modern Wine with 32-on-64. The CrossOver 26.2 source offers
+  only the standard WoW64 build, so rebuilding that version wouldn't provide it;
+  older sources weren't checked. Checking first saved a build of several hours.
+  New [DOTNET-FRAMEWORK-LAUNCHERS.md](docs/DOTNET-FRAMEWORK-LAUNCHERS.md). (#64)
+  *Corrected 2026-12-24: this entry first said that the 32-on-64 layer is
+  Apple's and in no free source, which we hadn't shown.*
 
 ## v0.22.2 — 2026-07-09
 
@@ -1280,7 +1292,7 @@ Legal-hygiene release: the donor bottle is now clean by construction.
 
 ## v0.21.0 — 2026-07-06
 
-The kit's scariest moment made boring, and the moat learns to grow itself.
+Exporting a large bottle is now practical, and people can share setups that work.
 
 - **Bottle export now scales to the real donor.** The prefix is tarred IN
   PLACE and the checksum streams through a pipe — a 56 GB Steam bottle no
@@ -1295,8 +1307,9 @@ The kit's scariest moment made boring, and the moat learns to grow itself.
   in the repo; honest reports become built-in catalog entries.
 - **Playtime survives quitting Fable mid-game** — open sessions fold into
   their totals on app termination instead of vanishing.
-- ROADMAP.md rewritten to post-Friend-Kit reality: the 1.0 checklist, the
-  1.x menu, the 2.0 money gate, and the honest non-goals with receipts.
+- ROADMAP.md rewritten: the 1.0 checklist, ideas for after it, what needs a paid
+  Apple Developer ID (notarization and automatic updates), and what Fable won't
+  do.
 
 ## v0.20.0 — 2026-07-06
 
@@ -1309,6 +1322,9 @@ nothing forgets it.
   honest verdict: it's the game's anti-tamper or a Rosetta CPU gate — no
   backend switch will fix it, stream it instead. Ends backend roulette; the
   verdict persists across relaunches and clears itself after a clean run.
+  *Corrected 2026-12-24: this rule was too strong, because it came from a copy of
+  007 First Light with modified files, and the game has since run on Sikarugir
+  11.*
 - **Doctor names the culprit DLL.** `err:module:import_dll` lines are parsed
   and the missing DLLs named in the finding ("Wine couldn't resolve:
   XAPOFX1_5.dll, D3DX9_43.dll.") instead of sending you to read the log.
@@ -2039,18 +2055,18 @@ correction.
   startup and deliberately abort (int3) if AVX/AVX2 is missing — an
   invisible failure that looks like a graphics/Wine bug but is the CPU
   gate. This single env var flips AVX/AVX2/FMA/BMI2 on (verified on
-  macOS 26.5 / M4 Pro). CrossOver and GPTK do this internally; Fable now
-  matches them, for free, across every backend. No-op on native-arm64
-  Wine.
+  macOS 26.5 / M4 Pro). It applies to every backend. No-op on
+  native-arm64 Wine.
 
 ### New backend
 
 - **Sikarugir backend** — discovers a local Sikarugir install, extracts
-  its GPL wine-10.0 engine into Fable's components, and overlays the
-  d3dmetal renderer (D3DMetal recompiled against modern Wine). This is
+  its Wine 10.0 engine (LGPL) into Fable's components, and overlays the
+  d3dmetal renderer (Apple's own D3DMetal framework, with connecting
+  libraries that Sikarugir built for Wine 10). This is
   the free matched-pair recipe — modern SEH + real D3D12→Metal — that
-  Apple's wine-7.7 GPTK can't provide. Architecture verified identical
-  to CrossOver 26.2's commercial implementation.
+  Apple's wine-7.7 GPTK can't provide. Like CrossOver 26.2, it
+  keeps each renderer in its own folder of matching libraries.
 
 ### Fixes
 
@@ -2062,11 +2078,13 @@ correction.
 ### Notes
 
 - 174 tests across 47 suites, all passing.
-- Known limitation surfaced this cycle: games with packed/protected
-  exes whose anti-tamper rejects the emulated environment (e.g. certain
-  cracked repacks) abort identically on every backend including
-  CrossOver — no wrapper fixes those; use a clean release or stream from
-  a Windows PC. Smart Bottle's heuristics flag the telltale signs.
+- Known limitation: one game copy whose program file had been modified
+  stopped with the same crash on every backend we tried. That says nothing
+  about the official release or about any backend. Use the official release;
+  Smart Bottle flags some signs of a modified copy.
+
+*Corrected 2026-12-24: this section first made broader claims about CrossOver,
+GPTK, Sikarugir's D3DMetal and protected games than our tests supported.*
 
 ## v0.4.0 — 2026-06-14
 
@@ -2079,13 +2097,13 @@ binary (v0.1.0 had been shown in Settings since the initial sprint).
 - **Two new graphics backends** that bypass GPTK's wine-7.7 SEH wall:
   - `dxvk` — D3D11/12 → Vulkan → MoltenVK → Metal on Wine Devel
     11.10. Loses D3DMetal's optimization but supports modern Wine
-    SEH that GPTK fails on (the 007 First Light int3 wall).
+    SEH that GPTK fails on.
   - `crossover` — routes through the user's installed CrossOver.
     Modern wine + Apple-licensed D3DMetal in one stack. Auto-detected
     at `/Applications/CrossOver.app`.
 - **Smart Bottle** — `CompatibilityScanner` walks game install dirs
-  and flags Streamline, DirectStorage, EAC/BattlEye/Vanguard, Goldberg
-  with missing `steam_interfaces.txt`, repack tokens, Denuvo. Inline
+  and flags Streamline, DirectStorage, EAC/BattlEye/Vanguard, Denuvo,
+  and signs that a copy of a game was modified. Inline
   expandable banner under each game with severity + suggestion, plus
   a "💡 Try DXVK" / "Try CrossOver" recommendation chip when a better
   backend is detected.
@@ -2129,9 +2147,10 @@ binary (v0.1.0 had been shown in Settings since the initial sprint).
   — automation slated for a v0.4.x patch.
 - CrossOver detection assumes default `/Applications/CrossOver.app`
   install path; non-standard locations aren't supported yet.
-- 007 First Light still doesn't run because of platform-level
-  Streamline + Goldberg limitations — not a Fable bug, but Smart
-  Bottle now surfaces the cause pre-launch.
+- 007 First Light didn't run in our test. That copy had modified files, so
+  the result says nothing about the official release. *Corrected 2026-12-24:
+  this entry first blamed limits of the platform; the game has since run on
+  Sikarugir 11.*
 
 ## v0.3.0 — 2026-06-13
 
@@ -2150,8 +2169,9 @@ exercise the new wizard + Steam install flow in the real world.
   `CompatibilityRuntime.discover()` order was backwards in v0.2.0 —
   preferred Fable's bundled GPTK (wine 7.7 base, no WoW64 patches)
   over CrossOver (which has years of macOS-specific patches). Reordered:
-  CrossOver → WhiskyWine → Heroic GPTK → Fable GPTK. Substantially
-  improves the success rate on ISDone/FreeArc-packed installers.
+  CrossOver → WhiskyWine → Heroic GPTK → Fable GPTK. This is
+  meant to help installers with their own unpacker; the success rate wasn't
+  measured.
 - **Localization actually works now.** SwiftUI's `Text("foo")` /
   `Label("foo", systemImage:)` / `Button("foo", action:)` auto-resolve
   via `Bundle.main`, but v0.2.0 only put the .strings files in the
@@ -2166,12 +2186,15 @@ exercise the new wizard + Steam install flow in the real world.
   into a tar+zstd `.fbottle` archive; `inspect()` reads just the
   manifest; `unpack()` validates schema version and prefix SHA-256.
   No UI yet — that lands in v0.3.1 (export button) and v0.3.2
-  (drop-to-import). Use case: install in CrossOver where WoW64 works,
-  export, import into Fable for everyday play.
+  (drop-to-import).
 - **Roadmap docs** — `docs/roadmap-tier-1-3.md` (Days 21–58 day-by-day,
   three planned releases v0.3 → v0.5) and `docs/roadmap-tier-4-plus.md`
-  (gate-driven stages A–F up to v1.0.0). Both include a model-swap
-  protocol so session changes don't lose context.
+  (gate-driven stages A–F up to v1.0.0). Both have since been removed; they
+  are in git history.
+
+*Corrected 2026-12-24: this section first claimed a much better success rate with
+some installers, and suggested moving bottles over from CrossOver, which Fable's
+export doesn't do.*
 
 ### Bug fixes
 
@@ -2266,7 +2289,7 @@ performance toggles.
 
 - Update flow points users at the release page; in-place updates need
   an Apple Developer ID + Sparkle (deferred until that's available).
-- First Light installer still crashes the GPTK path at
+- One installer with its own unpacker still crashes the GPTK path at
   `alloc_pages_vprot`. The wine-11.10 upgrade did not fix it — needs a
   newer Wine base inside Apple's GPTK itself.
 

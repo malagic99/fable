@@ -18,15 +18,15 @@ Two independent pressures point the same way:
    Fable's use case, which is lucky. But a stack whose foundation is a
    compatibility carve-out is a stack with a clock on it. We're on macOS 27
    now: the last release with the full guarantee.
-2. **Rosetta has no 32-bit x86 translator, and never will.** That single fact
-   is the root cause of roadmap item **#82** being parked, of the
-   `wine32on64` dependency, and of the PE32 installer breakage in
-   [`PEInfo.swift`](../Sources/Fable/Utilities/PEInfo.swift). We've been
-   waiting on Apple to ship modern-Wine-with-32-on-64. Apple has no reason to.
+2. **32-bit Windows code is the weak spot.** macOS has no 32-bit runtime, so
+   these programs depend on Wine's own compatibility layer (WoW64 or
+   32-on-64). That can work under Rosetta, but several of our installer and
+   .NET Framework problems sit there; see
+   [`PEInfo.swift`](../Sources/Fable/Utilities/PEInfo.swift).
 
 **FEX** ([FEX-Emu](https://github.com/FEX-Emu/FEX)) is the open-source
-x86/x86-64 → ARM64 translator behind x86 gaming on Asahi Linux. Unlike Rosetta
-it translates **32-bit x86 too**, and it plugs into Wine's WoW64/ARM64EC
+x86/x86-64 → ARM64 translator behind x86 gaming on Asahi Linux. It translates
+**32-bit x86 as well as 64-bit**, and it plugs into Wine's WoW64/ARM64EC
 emulator interface as `libwow64fex.dll` / `libarm64ecfex.dll`. It is the
 technology that answers both pressures at once.
 
@@ -174,7 +174,7 @@ becomes a routing decision** — send this binary to the FEX-WoW64 bottle. That:
 
 - retires the compat-runtime workaround,
 - fixes the GOG/InnoSetup installer class of bugs at the root,
-- **unparks #82** without Apple shipping anything.
+- **unblocks the .NET Framework launcher work** without Apple shipping anything.
 
 ## Phase 3 — Doctor + recipes catch up
 
@@ -201,12 +201,10 @@ Concrete and watchable. Not an announcement, an artifact:
 
 ## Honest uncertainties
 
-- The CrossOver-pivot reporting that prompted this file, and the Valve /
-  Steam Frame reporting above, are **not independently verified here** — both
-  postdate the knowledge available to the author of this doc, and the Valve
-  article in question visibly confuses "Steam Deck" with "Steam Frame" in
-  several places, so treat its details as approximate. The technical plan
-  holds regardless; see the artifact triggers before spending Phase 1 hours.
+- The news reports behind this file (CrossOver's plans, Valve's Steam Frame)
+  weren't checked against the companies' own statements, so treat their details
+  as approximate. The technical plan doesn't depend on them; wait for the
+  artifact triggers above before spending Phase 1 hours.
 - FEX is generally **slower than Rosetta** on identical Apple hardware —
   Apple built silicon features specifically for Rosetta. Some of that gap
   closes because Wine's Unix half goes native, and some doesn't. Expect the

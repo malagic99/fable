@@ -442,7 +442,7 @@ html { scroll-snap-type: y mandatory; }
     ['Sikarugir', 'The flagship: Wine 10 with a matched D3DMetal. Every DirectX version, and Steam’s client.', '#2f4bff', '#f0582e', 1],
     ['Sikarugir 11', 'The same route on Wine 11, for games that newer anti-tamper stops on Wine 10.', '#2f4bff', '#f0582e', 1.15],
     ['DXMT', 'DirectX 10 and 11 straight to Metal, on its own copy of Sikarugir’s Wine 11. Needs macOS 15. Tested with one game so far.', '#6a5cff', '#ffb000', 1.35],
-    ['DXVK + vkd3d', 'An extra hop through Vulkan and MoltenVK. A dependable fallback.', '#2f4bff', '#c13cff', .8],
+    ['DXVK', 'DirectX 9 to 11 through Vulkan and MoltenVK. The tested route for System Shock 2.', '#2f4bff', '#c13cff', .8],
     ['Built-in Wine', 'Wine’s own Direct3D through OpenGL, for older and 2D games.', '#2f4bff', '#1f9d57', .65],
     ['Apple GPTK', 'D3DMetal on the legacy Wine 7.7, kept for older setups.', '#2f4bff', '#f0582e', .55],
     ['CrossOver', 'If you already own CrossOver, Fable can run games on its engine too.', '#2f4bff', '#d62f35', .9]
@@ -460,7 +460,7 @@ html { scroll-snap-type: y mandatory; }
   const Y = [110, 133, 156, 179], nodes = { dx9: ['DX 9', 70, Y[0]], dx10: ['DX 10', 70, Y[1]], dx11: ['DX 11', 70, Y[2]], dx12: ['DX 12', 70, Y[3]],
     d3dm: ['D3DMetal', 260, Y[0]], dxmt: ['DXMT', 260, Y[1]], vk: ['Vulkan', 260, Y[2]], gl: ['OpenGL', 260, Y[3]], metal: ['your GPU', 450, 148] };
   const all4 = ['dx9', 'dx10', 'dx11', 'dx12'];
-  const routes = [all4.map(d => [d, 'd3dm']), all4.map(d => [d, 'd3dm']), [['dx10', 'dxmt'], ['dx11', 'dxmt']], all4.map(d => [d, 'vk']),
+  const routes = [all4.map(d => [d, 'd3dm']), all4.map(d => [d, 'd3dm']), [['dx10', 'dxmt'], ['dx11', 'dxmt']], all4.slice(0, 3).map(d => [d, 'vk']),
     [['dx9', 'gl'], ['dx10', 'gl'], ['dx11', 'gl']], all4.map(d => [d, 'd3dm']), all4.map(d => [d, 'd3dm'])];
   const wire = {}, cur = (x1, y1, x2, y2) => { const m = (x1 + x2) / 2; return `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`; };
   const pairs = new Set(); routes.forEach(r => r.forEach(([a, b]) => pairs.add(a + '>' + b))); ['d3dm', 'dxmt', 'vk', 'gl'].forEach(t => pairs.add(t + '>metal'));

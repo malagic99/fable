@@ -15,8 +15,9 @@ Fable isn't notarized by Apple, so the **first** open needs one extra step —
 otherwise macOS says it's "damaged" or from an "unidentified developer":
 
 1. Unzip `Fable-<version>.zip` and drag **Fable.app** into `Applications`.
-2. **Right-click** Fable.app → **Open** → click **Open** in the dialog.
-   (Just double-clicking will NOT work the first time.)
+2. Open Fable.app. When macOS refuses, go to **System Settings → Privacy &
+   Security** and click **Open Anyway**. (On macOS 14: right-click Fable.app →
+   **Open** → **Open**.)
 
 If macOS still refuses, run this in Terminal and try again:
 
@@ -28,15 +29,14 @@ That's the only ritual. After the first open it behaves like any app.
 
 ## 2. First run
 
-Fable's setup wizard walks you through everything. Two things it will ask for:
+Fable's setup wizard walks you through everything. If your Mac doesn't have
+Apple's Rosetta yet, it offers to install that first. Then:
 
 - **Wine** — downloaded automatically (~190 MB) when you create your first
   bottle. Nothing to do.
-- **D3DMetal** (Apple's DirectX 12 graphics layer — the thing that makes
-  modern games fast): Apple doesn't allow it to be bundled, so the wizard
-  points you at **Sikarugir** (free): install it from
-  https://github.com/Sikarugir-App/Sikarugir, **open it once** so it
-  downloads its engine, and Fable finds everything itself. One-time.
+- **Graphics engine** (Sikarugir's Wine with Apple's D3DMetal, for DirectX 12
+  and Steam): press **Download Engine** in the wizard, about 270 MB. Fable
+  fetches it from Sikarugir's releases; there is nothing else to install.
 
 ## 3. Got a `.fbottle`? Import it and skip the slow part
 
@@ -56,9 +56,8 @@ Double-click any `.fablerecipe` in the Recipes folder, or import them in
 
 ## Good to know
 
-- **Steam's own window is a bit sluggish.** Normal — it's software-rendered
-  under translation on every Mac tool (paid ones too). Games are not: they
-  render through Metal at full speed.
+- **Steam's own window is a bit sluggish.** Normal: it's drawn in software
+  here. Games aren't; they render through Metal.
 - **A game misbehaves?** Its page → Diagnose Last Run — Fable reads the log
   and tells you what's wrong in plain language.
 - **Found a bug?** Settings → About → Send Feedback — it opens a pre-filled

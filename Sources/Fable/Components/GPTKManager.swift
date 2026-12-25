@@ -29,9 +29,9 @@ enum GPTKError: LocalizedError {
 }
 
 /// Owns the Game Porting Toolkit environment: a CrossOver-based Wine
-/// with Apple's D3DMetal (D3D9–12 → Metal). Serves two roles: graphics
-/// backend for D3D12 games, and the 32-bit installer compatibility
-/// runtime (CompatibilityRuntime discovers it first).
+/// with Apple's D3DMetal (D3D9–12 → Metal). Serves two roles: a graphics
+/// backend kept for older setups, and a fallback for 32-bit installers when
+/// neither Fable's installer engine nor CrossOver is there.
 @MainActor
 final class GPTKManager: ObservableObject {
     let componentManager: ComponentManager
