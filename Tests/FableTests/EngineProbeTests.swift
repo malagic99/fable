@@ -158,9 +158,11 @@ struct EngineProbeTests {
         var leftInWork: [String] { (try? FileManager.default.contentsOfDirectory(atPath: work.path)) ?? [] }
 
         /// Gives `stop` once a stand-in Wine waits.
+        /// Getting there has taken over 30 seconds on a busy Mac. Stopping
+        /// earlier would test something else.
         func stopWhenWaiting(_ stop: StopSignal) async throws {
             let begun = Date()
-            while !FileManager.default.fileExists(atPath: waiting.path), Date().timeIntervalSince(begun) < 30 {
+            while !FileManager.default.fileExists(atPath: waiting.path), Date().timeIntervalSince(begun) < 300 {
                 try await Task.sleep(for: .milliseconds(50))
             }
             stop.stop()

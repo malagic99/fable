@@ -55,6 +55,8 @@ enum ProcessRunner {
     /// Starts a process without waiting for it, redirecting stdout/stderr
     /// to `logFile` (created, parent directories included). `logHeader`, if
     /// given, is written to the fresh log before the process's own output.
+    /// The process writes to the log itself, also after Fable has quit;
+    /// `LogLimiter` keeps the log from growing without end.
     static func start(
         _ executable: URL,
         arguments: [String] = [],
@@ -62,6 +64,7 @@ enum ProcessRunner {
         currentDirectory: URL? = nil,
         redirectingOutputTo logFile: URL? = nil,
         logHeader: String? = nil,
+        logLimiter: URL? = LogLimiter.program,
         qualityOfService: QualityOfService = .default
     ) throws -> LaunchedProcess {
         let process = Process()
@@ -92,6 +95,8 @@ enum ProcessRunner {
             process.standardOutput = logHandle
             process.standardError = logHandle
         }
+        // Before the start: the process and all it starts inherit the mark.
+        let canLimitLog = logHandle.map(LogLimiter.markInUse) ?? false
 
         let exitCodes = AsyncStream<Int32> { continuation in
             process.terminationHandler = { finished in
@@ -111,6 +116,7 @@ enum ProcessRunner {
             )
         }
 
+        if canLimitLog, let logFile { LogLimiter.start(for: logFile, program: logLimiter) }
         return LaunchedProcess(process: process, exitCodes: exitCodes)
     }
 

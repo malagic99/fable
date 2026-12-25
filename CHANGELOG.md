@@ -34,6 +34,12 @@ a full quality check of Fable.
   hand.
 - **DOS and 16-bit Windows games are refused with a reason.** They can't run
   here, and used to be added and then hang without a window.
+- **A long session no longer fills the disk with its log.** Above 64 MB, Fable
+  keeps the first 8 MB and the last 32 MB, and a line in between says how much
+  was left out. This goes on if you quit Fable while the game runs. Finder can
+  show a larger size until the game ends. Old logs over 200 MB are shortened the
+  same way instead of deleted. Games started from a desktop shortcut have no
+  limit while they run. Not tested with a real game yet.
 - **An engine test that couldn't start is no longer a failed engine,** and
   cancelling a start isn't one either.
 - **Easy Anti-Cheat and PunkBuster are warnings now.** Single-player often

@@ -420,7 +420,7 @@
 "shaders.restore_failed" = "Couldn’t bring the shaders back. Is the drive with the backup connected?";
 "shaders.backed_up" = "Shaders backed up to %@.";
 "shaders.backup_failed" = "Couldn’t back the shaders up to %@. Nothing was removed from this Mac.";
-"log.showing_tail" = "Showing the end of a large log. Reveal in Finder for all of it.";
+"log.showing_tail" = "Showing the end of a large log. Reveal in Finder for the whole file. Very long logs lose their middle part.";
 "log.unavailable" = "(log file unavailable)";
 
 /* Per-game controller mode */

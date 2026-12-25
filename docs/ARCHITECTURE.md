@@ -187,6 +187,33 @@ bundle ids, never `com.apple.*`), keyed by GPU + driver build. There is no
 Fossilize equivalent — pre-building shaders isn't possible; preserving the
 cache is the whole play.
 
+## Logs while a game runs
+
+Wine writes straight into its log, through a descriptor it gets at launch. It
+stays that way: a pipe through Fable could hold up the game when it fills, and
+would end it with Fable. Real sessions wrote 1.4 and 2.1 GB, so `LogLimiter`
+limits the file from outside. Measured 2026-12-25 with a C program that wrote
+numbered lines as fast as it could (about 70 MB/s):
+
+- **Cutting the file shorter is wrong here.** Fable's descriptor isn't in append
+  mode, so the writer went on at its old offset: the file was as long as before,
+  with 339 MB of zeros. In append mode it stayed short, but lines written
+  between the last look and the cut are lost (one, in that run).
+- **A hole works.** `F_PUNCHHOLE` gives the middle back to the disk and leaves
+  the length and all offsets alone. No line was lost, no write failed, and it
+  works on a full disk. It has to begin and end on 16 KB, or macOS fills part of
+  it again. While a game runs, Finder therefore shows the full length, and the
+  middle reads as zeros. HFS+ has no holes: there a log is only shortened at
+  the end.
+- **`Fable --limit-log`, a small process of its own, does it,** so it goes on
+  when Fable quits. It looks every five seconds and used 2.3 MB of memory. It
+  waits for a lock on the open log that the game and everything it starts
+  inherit; when the last of them is gone, it replaces the log by one without the
+  hole, and ends. If it was stopped before that, the next cleanup does it.
+
+A desktop shortcut starts Wine without Fable, so its log has no limit during
+play; the cleanup shortens it later.
+
 ## Dead ends — checked, closed, don't re-attempt blindly
 
 | Attempt | Result | Why |

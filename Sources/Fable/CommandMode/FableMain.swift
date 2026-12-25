@@ -3,11 +3,16 @@ import Foundation
 
 /// Where Fable starts. It is the app unless its first argument is `--cli`:
 /// then it answers one command and quits, before the app takes its lock,
-/// loads anything or shows a window.
+/// loads anything or shows a window. With `--limit-log`, which Fable starts
+/// itself, it only keeps one log short (`LogLimiter`).
 @main
 @MainActor
 enum FableMain {
     static func main() {
+        if CommandLine.arguments.dropFirst().first == LogLimiter.argument {
+            LogLimiter.run()
+            return
+        }
         guard let arguments = CommandMode.command(from: CommandLine.arguments) else {
             FableApp.main()
             return
