@@ -244,29 +244,27 @@ struct GameWallView: View {
                     }
                     .buttonStyle(.borderless)
                     .help("Show or hide filters")
-                    // Truncate rather than wrap: the row's other items have
-                    // fixed widths, so without this the title is the thing
-                    // that gives — and it gives mid-word ("Your game / s").
-                    // Priority as well as lineLimit: without it the title is
-                    // what gives when the row is tight, because everything
-                    // beside it has a fixed width — so the page title
-                    // truncated to "Your gam…" while a slider kept full size.
+                    // The title keeps its width. In a small window the search
+                    // field and the slider shrink, and then the slider goes.
                     Text("Your games")
                         .font(.title.weight(.semibold))
-                        .lineLimit(1)
-                        .layoutPriority(1)
+                        .fixedSize()
                     Spacer()
-                    TileSizeControl(scale: $settingsManager.settings.tileScale)
+                    ViewThatFits(in: .horizontal) {
+                        TileSizeControl(scale: $settingsManager.settings.tileScale)
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                    .layoutPriority(1)
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                         TextField("Search", text: $searchText)
                             .textFieldStyle(.plain)
-                            // Allowed to give before the title does.
                             .frame(minWidth: 80, idealWidth: 130, maxWidth: 130)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(FableTheme.surfaceRaised, in: Capsule())
+                    .layoutPriority(1)
                     // Wall-wide actions: how it's sectioned, and cover upkeep.
                     Menu {
                         Picker("Group By", selection: $settingsManager.settings.libraryGrouping) {
@@ -643,7 +641,7 @@ private struct GameInspector: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        InspectorPanel(resetsScrollWith: entry.game.name) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.game.name)
                     .font(.headline)
@@ -750,11 +748,7 @@ private struct GameInspector: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(4)
             }
-
-            Spacer()
         }
-        .padding(14)
-        .background(FableTheme.surface, in: RoundedRectangle(cornerRadius: FableTheme.cardRadius))
         .sheet(item: $tuneEntry) { tuned in
             GameSettingsView(game: tuned.game, bottle: tuned.bottle)
         }
@@ -777,6 +771,27 @@ private struct GameInspector: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
         .background(FableTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: FableTheme.innerRadius))
+    }
+}
+
+/// The panel beside the wall. It scrolls when it doesn't fit: as a plain
+/// stack, a long one made the page taller than a small window, and that pushed
+/// the top bar and this panel's own Play button out of sight.
+private struct InspectorPanel<Key: Hashable, Content: View>: View {
+    /// Another game starts at the top again.
+    let resetsScrollWith: Key
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .id(resetsScrollWith)
+        .background(FableTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: FableTheme.cardRadius))
     }
 }
 
@@ -885,7 +900,7 @@ private struct NativeInspector: View {
     @EnvironmentObject private var gameStats: GameStatsStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        InspectorPanel(resetsScrollWith: game.id) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(game.name)
                     .font(.headline)
@@ -932,11 +947,7 @@ private struct NativeInspector: View {
                 }
                 .font(.callout)
             }
-
-            Spacer()
         }
-        .padding(14)
-        .background(FableTheme.surface, in: RoundedRectangle(cornerRadius: FableTheme.cardRadius))
     }
 }
 
@@ -1160,7 +1171,7 @@ private struct OwnedInspector: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        InspectorPanel(resetsScrollWith: game.id) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(game.name)
                     .font(.headline)
@@ -1232,11 +1243,7 @@ private struct OwnedInspector: View {
                 }
             }
             .font(.callout)
-
-            Spacer()
         }
-        .padding(14)
-        .background(FableTheme.surface, in: RoundedRectangle(cornerRadius: FableTheme.cardRadius))
     }
 
     private func fact(_ label: LocalizedStringKey, @ViewBuilder value: () -> some View) -> some View {

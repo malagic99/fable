@@ -57,14 +57,20 @@ struct GamerHomeView: View {
         VStack(spacing: 0) {
             topBar
             Divider()
-            if tab == .play {
-                GameWallView(openBottles: {
-                    tab = .bottles
-                    appState.selectedSection = .bottles
-                })
-            } else {
-                MainContentView()
+            Group {
+                if tab == .play {
+                    GameWallView(openBottles: {
+                        tab = .bottles
+                        appState.selectedSection = .bottles
+                    })
+                } else {
+                    MainContentView()
+                }
             }
+            // Whatever a page needs, the bar above it stays: a page that
+            // doesn't fit is cut at the bottom instead of moving everything up.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .clipped()
         }
     }
 
