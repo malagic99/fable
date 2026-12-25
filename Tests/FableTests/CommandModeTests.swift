@@ -372,6 +372,21 @@ struct CommandModeTests {
     }
 
     @Test
+    func whatAnotherFableWroteIsNamed() async throws {
+        let lab = try Lab(), file = lab.folder.appending(path: "Bottles/\(lab.bottle.id.uuidString)/bottle.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["graphicsBackend"] = "metal5"
+        json["runtime"] = "fromLater"
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        let bottles = try await run(lab, "bottles", "list")
+        #expect(bottles.list.first?["backend"] as? String == "metal5")
+        #expect(bottles.problems == ["backend.unknown", "engine.recordUnreadable"])
+        let game = try await run(lab, "game", "show", lab.game.id.uuidString)
+        #expect((game.object["game"] as? [String: Any])?["backend"] as? String == "metal5")
+        #expect(game.problems == ["backend.unknown", "engine.recordUnreadable"])
+    }
+
+    @Test
     func aBottleFolderCanBeALink() async throws {
         let lab = try Lab()
         let link = lab.folder.appending(path: "Bottles/\(lab.bottle.id.uuidString)")

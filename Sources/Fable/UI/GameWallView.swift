@@ -514,11 +514,14 @@ struct GameWallView: View {
             executablePath: SteamPaths.exeRelative,
             arguments: "\(steamEntry?.arguments ?? defaultArguments) steam://install/\(game.appID)"
         )
-        do {
-            try gameLauncher.launch(handoff, in: bottle)
-            toastCenter.success(L10n.string("steam_owned.install_started", game.name, bottle.name))
-        } catch {
-            toastCenter.error(error.localizedDescription)
+        Task {
+            do {
+                guard let onOtherEngine = try await gameLauncher.agreeOnEngine(for: handoff, in: bottle) else { return }
+                try gameLauncher.launch(handoff, in: bottle, onOtherEngine: onOtherEngine)
+                toastCenter.success(L10n.string("steam_owned.install_started", game.name, bottle.name))
+            } catch {
+                toastCenter.error(error.localizedDescription)
+            }
         }
     }
 

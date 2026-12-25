@@ -85,6 +85,17 @@ enum RestorePoints {
         return metadata(in: folder)
     }
 
+    /// Whether a bottle's folder has a prefix in it, also one that a restore
+    /// point or an undo cut off halfway put somewhere else.
+    static func holdsPrefix(_ bottleDirectory: URL) -> Bool {
+        let fm = FileManager.default
+        return ((try? fm.contentsOfDirectory(atPath: bottleDirectory.path)) ?? []).contains { name in
+            name == "prefix" || isWorkingFolder(name, ".prefix-")
+                || (name == folderName || isWorkingFolder(name, undoPrefix))
+                    && fm.fileExists(atPath: bottleDirectory.appending(path: "\(name)/prefix").path)
+        }
+    }
+
     /// True when there is a restore point that can't be used.
     static func isDamaged(bottleDirectory: URL) -> Bool {
         FileManager.default.fileExists(atPath: folder(in: bottleDirectory).path) && load(bottleDirectory: bottleDirectory) == nil

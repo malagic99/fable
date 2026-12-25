@@ -100,8 +100,10 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         }
     ) -> Assessment {
         let backend = game.graphicsBackend ?? bottle.graphicsBackend
-        let recipe = recipes.recipe(forExecutablePath: game.executablePath)
-            ?? GameRecipeCatalog.recipe(forExecutablePath: game.executablePath)
+        // No recipe was tested on an engine this Fable doesn't know.
+        let recipe = bottle.unknownBackend(for: game) != nil ? nil
+            : recipes.recipe(forExecutablePath: game.executablePath)
+                ?? GameRecipeCatalog.recipe(forExecutablePath: game.executablePath)
         let engineKey = bottle.runtime?.engineKey(for: backend)
         let testedKey = EngineCanary.testedKey(
             engineKey: engineKey, backend: backend,

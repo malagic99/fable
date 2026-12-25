@@ -36,3 +36,14 @@ struct DXMTConfig: Codable, Hashable, Sendable {
         return env
     }
 }
+
+extension DXMTConfig {
+    /// Field by field: one unknown value, or a missing one, must not take the
+    /// others with it. `Bottle.kept` holds what isn't understood.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        maxFrameRate = try? container.decodeIfPresent(Int.self, forKey: .maxFrameRate)
+        logLevel = (try? container.decode(LogLevel.self, forKey: .logLevel)) ?? logLevel
+    }
+}

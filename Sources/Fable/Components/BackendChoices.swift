@@ -82,7 +82,7 @@ struct BackendRecommendation: Equatable {
     /// Nil when a known blocker means no backend will help.
     ///
     /// Sikarugir counts as available even before it's on disk: Play downloads
-    /// it (``GameLauncher/prepareEngine(for:in:)``), so the free flagship is
+    /// it (``GameLauncher/prepareEngine(for:in:onOtherEngine:)``), so the free flagship is
     /// recommended instead of the legacy GPTK engine the banner's older rule
     /// falls back to when Sikarugir hasn't been set up yet.
     static func make(

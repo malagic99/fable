@@ -19,6 +19,9 @@ struct GameSettingsView: View {
     @State private var arguments = ""
     @State private var environmentText = ""
     @State private var backendOverride: GraphicsBackend? = nil
+    /// The game's own engine, while it is one this Fable doesn't know and
+    /// nothing else has been chosen.
+    @State private var unknownBackend: String?
     @State private var triggerOverride: TriggerProfile? = nil
     @State private var controllerMode: ControllerMode = .automatic
     @State private var controllerStatus: ControllerStatus?
@@ -36,11 +39,18 @@ struct GameSettingsView: View {
     /// Whether the effective backend can drive MetalFX (a D3DMetal feature).
     private var effectiveBackend: GraphicsBackend { backendOverride ?? bottle.graphicsBackend }
 
+    /// The unknown engine the game would run on as chosen here, its own or the
+    /// bottle's.
+    private var effectiveUnknown: String? {
+        unknownBackend ?? (backendOverride == nil ? bottle.unknownBackend : nil)
+    }
+
     /// Tag used by the "inherit" row in the picker. None of the real
     /// GraphicsBackend cases can be nil, so this stand-in is safe.
     private enum BackendChoice: Hashable {
         case inherit
         case override(GraphicsBackend)
+        case unknown
     }
 
     var body: some View {
@@ -59,15 +69,22 @@ struct GameSettingsView: View {
 
                 Section {
                     Picker("Graphics Backend", selection: Binding(
-                        get: { backendOverride.map(BackendChoice.override) ?? .inherit },
+                        get: { unknownBackend != nil ? .unknown : backendOverride.map(BackendChoice.override) ?? .inherit },
                         set: {
+                            if $0 != .unknown { unknownBackend = nil }
                             switch $0 {
+                            case .unknown: break
                             case .inherit: backendOverride = nil
                             case .override(let backend): backendOverride = backend
                             }
                         }
                     )) {
-                        Text(L10n.string("game.backend.bottle_default", bottle.graphicsBackend.displayName))
+                        if let unknownBackend {
+                            Text(L10n.string("backend.unknown", unknownBackend)).tag(BackendChoice.unknown)
+                        }
+                        Text(L10n.string(
+                            "game.backend.bottle_default",
+                            bottle.unknownBackend.map { L10n.string("backend.unknown", $0) } ?? bottle.graphicsBackend.displayName))
                             .tag(BackendChoice.inherit)
                         Divider()
                         let groups = BackendChoices.groups(
@@ -87,15 +104,16 @@ struct GameSettingsView: View {
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            if effectiveBackend == recommendation.backend {
+                            if effectiveBackend == recommendation.backend, effectiveUnknown == nil {
                                 Label(L10n.string("backend.recommended.in_use"), systemImage: "checkmark")
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
                             } else {
                                 Button(L10n.string("backend.recommended.use")) {
                                     // The bottle's own backend means "inherit", not an override.
-                                    backendOverride = recommendation.backend == bottle.graphicsBackend
+                                    backendOverride = recommendation.backend == bottle.graphicsBackend && bottle.unknownBackend == nil
                                         ? nil : recommendation.backend
+                                    unknownBackend = nil
                                 }
                             }
                         }
@@ -249,6 +267,7 @@ struct GameSettingsView: View {
             arguments = game.arguments
             environmentText = ArgumentTokenizer.lines(fromEnvironment: game.environment)
             backendOverride = game.graphicsBackend
+            unknownBackend = game.unknownBackend
             triggerOverride = game.triggerProfile
             controllerMode = game.controllerMode
             performance = bottle.performance
@@ -324,6 +343,9 @@ struct GameSettingsView: View {
     }
 
     private var backendFooter: String {
+        if let unknown = effectiveUnknown {
+            return L10n.string("launch.unknown_backend", unknownBackend == nil ? bottle.name : game.name, unknown)
+        }
         guard let backendOverride else {
             return "Inheriting the bottle's backend. Override to share one bottle between a D3D9 and a D3D11 game."
         }
@@ -402,6 +424,7 @@ struct GameSettingsView: View {
         updated.arguments = arguments
         updated.environment = ArgumentTokenizer.environment(fromLines: environmentText)
         updated.graphicsBackend = backendOverride
+        if unknownBackend == nil { updated.kept.settle(Game.CodingKeys.graphicsBackend) }
         updated.triggerProfile = triggerOverride
         updated.controllerMode = controllerMode
         do {

@@ -53,9 +53,12 @@ struct BottleDetailView: View {
                     if bottle.status == .ready && !isAnyGameRunning(in: bottle)
                         && !bottleManager.isHeld(bottle.id) {
                         Task {
-                            await wineManager.reconcileRetinaMode(
-                                bottle.retinaMode, at: bottleManager.prefixDirectory(for: bottle)
-                            )
+                            // Not on another Wine than the bottle's own.
+                            if gameLauncher.missingEngine(for: .off, in: bottle, afterDownload: true) == nil {
+                                await wineManager.reconcileRetinaMode(
+                                    bottle.retinaMode, at: bottleManager.prefixDirectory(for: bottle)
+                                )
+                            }
                             // After Retina, which can start Wine.
                             await gameLauncher.restorePlayStationPads(in: bottle)
                         }
@@ -186,18 +189,24 @@ struct BottleDetailView: View {
             Section {
                 Picker("Backend", selection: Binding(
                     // The choice being set up shows at once, so picking the
-                    // old one again calls it off.
-                    get: { bottleManager.graphicsRequests[bottle.id]?.backend ?? bottle.graphicsBackend },
-                    set: { setGraphicsBackend($0, bottle: bottle) }
+                    // old one again calls it off. Nil: one this Fable doesn't know.
+                    get: {
+                        bottleManager.graphicsRequests[bottle.id]?.backend
+                            ?? (bottle.unknownBackend == nil ? bottle.graphicsBackend : nil)
+                    },
+                    set: { if let backend = $0 { setGraphicsBackend(backend, bottle: bottle) } }
                 )) {
+                    if let unknown = bottle.unknownBackend {
+                        Text(L10n.string("backend.unknown", unknown)).tag(GraphicsBackend?.none)
+                    }
                     let groups = BackendChoices.groups(
                         current: bottle.graphicsBackend, crossOverInstalled: crossOverManager.isInstalled)
                     ForEach(groups.main) { backend in
-                        Text(backendLabel(backend, bottle: bottle)).tag(backend)
+                        Text(backendLabel(backend, bottle: bottle)).tag(Optional(backend))
                     }
                     Section(L10n.string("backend.group.other")) {
                         ForEach(groups.other) { backend in
-                            Text(backendLabel(backend, bottle: bottle)).tag(backend)
+                            Text(backendLabel(backend, bottle: bottle)).tag(Optional(backend))
                         }
                     }
                 }
@@ -214,7 +223,8 @@ struct BottleDetailView: View {
             } footer: {
                 // The Retina explanation lives on the toggle's .help — one
                 // footer, one topic.
-                Text(graphicsFooter(for: bottle.graphicsBackend))
+                Text(bottle.unknownBackend.map { L10n.string("launch.unknown_backend", bottle.name, $0) }
+                    ?? graphicsFooter(for: bottle.graphicsBackend))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -732,15 +742,20 @@ struct BottleDetailView: View {
         Task {
             defer { isRepairing = false }
             do {
-                try await wineManager.ensureWineInstalled()
-                // wineboot completes/repairs a partial prefix in place.
-                try await wineManager.createPrefix(
-                    at: bottleManager.prefixDirectory(for: bottle),
-                    windowsVersion: bottle.windowsVersion
-                )
-                try bottleManager.setStatus(.ready, for: bottle.id)
+                // With the bottle to itself, as an installer: no Undo or
+                // export may come in between.
+                try await gameLauncher.whileInstalling(in: bottle) {
+                    try await wineManager.ensureWineInstalled()
+                    // wineboot completes/repairs a partial prefix in place.
+                    try await wineManager.createPrefix(
+                        at: bottleManager.prefixDirectory(for: bottle),
+                        windowsVersion: bottle.windowsVersion
+                    )
+                    try bottleManager.setStatus(.ready, for: bottle.id)
+                }
                 toastCenter.success(L10n.string("toast.bottle.repaired", bottle.name))
                 errorMessage = nil
+            } catch is CancellationError {
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -755,10 +770,12 @@ struct BottleDetailView: View {
             do {
                 // winecfg/regedit run the DEFAULT wine — drain a game
                 // runtime's wineserver first or fail with 'version mismatch'.
-                try gameLauncher.refuseWhileHeld(bottle)
+                try await gameLauncher.confirmDefaultWine(for: bottle)
                 try await gameLauncher.prepareExclusivePrefix(for: bottle, runtime: .off)
+                try gameLauncher.refuseWhileHeld(bottle)
                 try wineManager.openTool(tool, inPrefix: bottleManager.prefixDirectory(for: bottle))
                 errorMessage = nil
+            } catch is CancellationError {
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -832,7 +849,7 @@ struct BottleDetailView: View {
                     // no manual "winetricks dxvk" step.
                     if winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager) {
                         toastCenter.success(L10n.string("toast.dxvk.installing"))
-                        try await gameLauncher.whileInstalling(in: bottle) {
+                        try await gameLauncher.whileInstalling(in: bottle, agreed: installsDXVK) {
                             try await winetricksManager.installDXVKIfNeeded(
                                 in: bottle, bottleManager: bottleManager, wineManager: wineManager
                             )
@@ -861,7 +878,10 @@ struct BottleDetailView: View {
                 // Another choice made during the download wins.
                 guard bottleManager.isLatest(request, for: bottle.id) else { return }
                 try bottleManager.setGraphics(backend: backend, for: bottle.id)
-                if backend == .sikarugir11 {
+                // Playing asks when the bottle's own engine is missing, and
+                // writes them then.
+                if backend == .sikarugir11,
+                   gameLauncher.missingEngine(for: backend, in: bottle, afterDownload: true) == nil {
                     // Its D3DMetal choices live in the prefix registry; write
                     // them now so Steam started any way finds them.
                     let prefix = bottleManager.prefixDirectory(for: bottle)
@@ -876,6 +896,7 @@ struct BottleDetailView: View {
                 errorMessage = nil
             } catch let loss as RestorePointError where loss != .none {
                 undoLoss = UndoLossQuestion(loss) { setGraphicsBackend(backend, bottle: bottle, replacingUndo: true) }
+            } catch is CancellationError {
             } catch {
                 guard bottleManager.isLatest(request, for: bottle.id) else { return }
                 errorMessage = error.localizedDescription
@@ -911,13 +932,14 @@ struct BottleDetailView: View {
         }
         Task {
             do {
+                try await gameLauncher.confirmDefaultWine(for: bottle)
                 try await wineManager.setRetinaMode(
                     enabled, at: bottleManager.prefixDirectory(for: bottle)
                 )
                 errorMessage = nil
             } catch {
                 try? bottleManager.setRetinaMode(!enabled, for: bottle.id)
-                errorMessage = error.localizedDescription
+                if !(error is CancellationError) { errorMessage = error.localizedDescription }
             }
         }
     }

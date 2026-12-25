@@ -74,6 +74,7 @@ struct DependenciesSection: View {
                     )
                 }
                 toastCenter.success(L10n.string("toast.dependency.installed", dependency.name))
+            } catch is CancellationError {
             } catch {
                 toastCenter.error(L10n.string("toast.dependency.failed", dependency.name, error.localizedDescription))
             }

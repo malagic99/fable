@@ -135,6 +135,7 @@ struct FableApp: App {
                     ))
                     gameLauncher.runs = runRecorder
                     runRecorder.closeOpenRuns(in: bottleManager.bottles.map(\.id))
+                    gameLauncher.askAboutMissingEngine = { try await MissingEngineAlert.ask($0) }
                     // Bottles from before engine pinning keep the engine they
                     // use today instead of moving at the next engine update.
                     gameLauncher.stampUnpinnedBottles()
@@ -193,8 +194,10 @@ struct FableApp: App {
                             if !committed.isEmpty {
                                 toastCenter?.success(L10n.string("toast.steam.finished_installing", committed.joined(separator: ", ")))
                             }
-                            // Run any bundled VC++/DirectX redists the install left behind.
+                            // Run any bundled VC++/DirectX redists the install left behind,
+                            // but never by itself on another Wine than the bottle's own.
                             if let wineManager, let redistInstaller,
+                               gameLauncher?.missingEngine(for: .off, in: bottle, afterDownload: true) == nil,
                                gameLauncher?.isLaunching(in: bottleID) == false {
                                 // Redists run the DEFAULT wine; the game that
                                 // just exited may have left its runtime's

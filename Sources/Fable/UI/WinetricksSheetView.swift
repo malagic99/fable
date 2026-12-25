@@ -194,6 +194,7 @@ struct WinetricksSheetView: View {
                     )
                 }
                 toastCenter.success(L10n.string("toast.winetricks.installed", verb.id))
+            } catch is CancellationError {
             } catch {
                 toastCenter.error(error.localizedDescription)
             }

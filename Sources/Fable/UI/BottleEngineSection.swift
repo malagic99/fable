@@ -255,7 +255,17 @@ struct BottleEngineSection: View {
         }
     }
 
+    /// False, with the reason shown, when the bottle's own engine isn't there.
+    private func ownEngineCanBeTested() -> Bool {
+        do { try gameLauncher.refuseTestOfAnotherEngine(in: bottle) } catch {
+            toastCenter.error(error.localizedDescription)
+            return false
+        }
+        return true
+    }
+
     private func test() {
+        guard ownEngineCanBeTested() else { return }
         isTesting = true
         Task {
             canary = await gameLauncher.runCanary(backend: bottle.graphicsBackend, pins: bottle.enginePins, in: bottle)
@@ -264,6 +274,7 @@ struct BottleEngineSection: View {
     }
 
     private func runBenchmark() {
+        guard ownEngineCanBeTested() else { return }
         isBenchmarking = true
         Task {
             benchmark = await gameLauncher.runBenchmark(backend: bottle.graphicsBackend, pins: bottle.enginePins)
@@ -315,7 +326,10 @@ struct BottleEngineSection: View {
             isTesting = true
             let trial = await gameLauncher.runCanary(backend: bottle.graphicsBackend, pins: newestPins, in: bottle)
             var current: CanaryResult?
-            if bottle.graphicsBackend == .dxvk, EngineCanary.blocksMove(trial, current: nil) {
+            // Without the bottle's own engine this would only test the newer
+            // one again, and seem to clear it.
+            if bottle.graphicsBackend == .dxvk, EngineCanary.blocksMove(trial, current: nil),
+               (try? gameLauncher.refuseTestOfAnotherEngine(in: bottle)) != nil {
                 current = await gameLauncher.runCanary(backend: bottle.graphicsBackend, pins: bottle.enginePins, in: bottle)
             }
             isTesting = false

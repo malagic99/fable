@@ -22,6 +22,12 @@ enum GameLaunchError: LocalizedError {
     case steamNeedsSignIn(bottle: String, windowIsBlack: Bool, bottleWindowIsBlack: Bool)
     /// Steam quit, crashed or was stopped before the game could start.
     case steamClosed(game: String)
+    /// Set to a graphics engine only another version of Fable knows.
+    case unknownBackend(String, backend: String)
+    /// The bottle's own engine isn't there, and there was nobody to ask.
+    case engineMissing(MissingEngine)
+    /// The same, for a shortcut: it would hold on to the other engine.
+    case shortcutEngineMissing(MissingEngine)
 
     var errorDescription: String? {
         switch self {
@@ -50,12 +56,30 @@ enum GameLaunchError: LocalizedError {
                 : bottleWindowIsBlack ? "launch.steam_sign_in.black" : "launch.steam_sign_in.black_game", bottle)
         case .steamClosed(let game):
             L10n.string("launch.steam_closed", game)
+        case .unknownBackend(let name, let backend):
+            L10n.string("launch.unknown_backend", name, backend)
+        case .engineMissing(let missing):
+            missing.pinned.map { L10n.string("launch.engine_missing.error", missing.bottle, $0) }
+                ?? L10n.string("launch.engine_unreadable.error", missing.bottle)
+        case .shortcutEngineMissing(let missing):
+            missing.pinned.map { L10n.string("launch.engine_missing.shortcut", missing.bottle, $0) }
+                ?? L10n.string("launch.engine_unreadable.shortcut", missing.bottle)
         case .steamGameNeedsBottleRuntime(let game, let backend):
             "“\(game)” is set to \(backend), but Steam games restart through the Steam in their bottle and run on its Wine. Set the whole bottle to \(backend) instead (Bottle → Graphics), then start Steam and the game again."
         case .dxmtNotInstalled:
             "This version of Fable uses its own DXMT build, which isn't downloaded yet. Press Play in Fable to download it."
         }
     }
+}
+
+/// A bottle's own engine isn't installed, so it could only run on another one,
+/// which can change its Windows folder for good.
+struct MissingEngine: Equatable, Sendable {
+    let bottle: String
+    /// "Wine 11.9". Nil when the bottle's engine record can't be read.
+    let pinned: String?
+    /// What it would run on instead.
+    let instead: String
 }
 
 /// Resolves the wine/wineserver binaries for a backend family. The seam that
@@ -111,6 +135,11 @@ final class GameLauncher: ObservableObject {
     /// so the same-crash-on-two-backends verdict can be reached — the First
     /// Light rule (docs/ARCHITECTURE.md).
     var onCrashSignature: ((Game.ID, GraphicsBackend, String?) -> Void)?
+
+    /// Asks whether to go on with another engine this once, before anything
+    /// starts (wired to an alert in the window). Throws when there is no
+    /// window to ask in; then nothing starts either.
+    var askAboutMissingEngine: (@MainActor (MissingEngine) async throws -> Bool)?
 
     /// Whether a game has run before (wired to GameStatsStore) — decides the
     /// one-time "compiling shaders" notice.
@@ -473,6 +502,7 @@ final class GameLauncher: ObservableObject {
             assertionFailure("GameLauncher used before configure(_:)")
             throw GameLaunchError.notConfigured
         }
+        try refuseUnknownBackend(of: game, in: bottle)
         let prefix = deps.bottleManager.prefixDirectory(for: bottle)
         // Resolve every engine path under the bottle's pins, so a launch (and
         // a desktop shortcut, which reuses this plan) runs the bottle's own
@@ -618,7 +648,10 @@ final class GameLauncher: ObservableObject {
         for id in EngineInventory.pinnableComponentIDs {
             previousRule[id] = deps.componentManager.installedVersions(for: id).max()
         }
-        for bottle in deps.bottleManager.bottles where bottle.runtime == nil {
+        // An unreadable record isn't a missing one, and an unknown backend has
+        // no engine here to stamp.
+        for bottle in deps.bottleManager.bottles
+        where bottle.runtime == nil && !bottle.engineRecordIsUnreadable && bottle.unknownBackend == nil {
             let backends = Set([bottle.graphicsBackend] + bottle.games.compactMap(\.graphicsBackend))
             var pins: [String: String] = [:]
             EnginePins.$current.withValue(previousRule) {
@@ -630,6 +663,113 @@ final class GameLauncher: ObservableObject {
             guard !pins.isEmpty else { continue }
             try? deps.bottleManager.setRuntime(BottleRuntime(pins: pins), for: bottle.id)
         }
+    }
+
+    // MARK: When a bottle's own engine isn't installed
+
+    /// What `backend` lacks to run `bottle` on the engine it is pinned to; nil
+    /// when nothing does. A version Fable can still download doesn't count,
+    /// unless `afterDownload`: then only what is on disk does.
+    func missingEngine(for backend: GraphicsBackend, in bottle: Bottle, afterDownload: Bool = false) -> MissingEngine? {
+        guard let deps else { return nil }
+        let ids = backend.engineComponentIDs.filter { !BottleRuntime.informationalComponentIDs.contains($0) }.sorted()
+        guard !ids.isEmpty else { return nil }   // the user's own CrossOver
+        let versions = EnginePins.$current.withValue(bottle.enginePins) {
+            var versions = resolvedEngineVersions(for: backend)
+            // DXMT's copy is made from this one, which needn't be the newest.
+            let wine11 = Sikarugir11Manager.engineComponentID
+            if ids.contains(wine11) { versions[wine11] = (try? deps.sikarugir11Manager.engineRoot())?.lastPathComponent }
+            return versions
+        }
+        func name(_ id: String, _ version: String) -> String {
+            BottleRuntime.displayName(forComponent: id) + " " + BottleRuntime.displayVersion(version, forComponent: id)
+        }
+        // With nothing installed, prepareEngine downloads the catalog's.
+        let used = ids.compactMap { id in (versions[id] ?? downloadableVersion(of: id)).map { (id: id, version: $0) } }
+        let instead = used.map { name($0.id, $0.version) }.joined(separator: " + ")
+        if bottle.engineRecordIsUnreadable { return MissingEngine(bottle: bottle.name, pinned: nil, instead: instead) }
+
+        let missing = ids.filter { id in
+            guard let pin = bottle.enginePins[id], versions[id] != pin else { return false }
+            guard !afterDownload, downloadableVersion(of: id) == pin else { return true }
+            // Sikarugir's setup keeps a newer engine and fetches nothing.
+            return id == SikarugirManager.componentID
+                && versions[id].map { VersionCompare.isNewer($0, than: pin) } == true
+        }
+        guard !missing.isEmpty else { return nil }
+        return MissingEngine(
+            bottle: bottle.name,
+            pinned: missing.map { name($0, bottle.enginePins[$0] ?? "") }.joined(separator: " + "), instead: instead)
+    }
+
+    /// The version of an engine that this Fable downloads.
+    private func downloadableVersion(of id: String) -> String? {
+        id == SikarugirManager.componentID
+            ? deps?.sikarugirManager.availableVersion() : deps?.wineManager.catalog.components[id]?.version
+    }
+
+    private func ask(about missing: MissingEngine) async throws -> Bool {
+        guard let askAboutMissingEngine else { throw GameLaunchError.engineMissing(missing) }
+        return try await askAboutMissingEngine(missing)
+    }
+
+    /// Settles which engine `game` runs on, for a caller of ``launch(_:in:onOtherEngine:)``:
+    /// what to pass it, or nil when the user decided against another engine.
+    func agreeOnEngine(for game: Game, in bottle: Bottle) async throws -> Bool? {
+        let backend = game.graphicsBackend ?? bottle.graphicsBackend
+        guard missingEngine(for: backend, in: bottle, afterDownload: true) != nil else { return false }
+        if missingEngine(for: backend, in: bottle) == nil { try await prepareEngine(for: game, in: bottle) }
+        guard let missing = missingEngine(for: backend, in: bottle, afterDownload: true) else { return false }
+        return try await ask(about: missing) ? true : nil
+    }
+
+    /// For what runs on the bottle's default Wine without being a game: an
+    /// installer, winecfg, Repair. Call it before anything has changed. Throws
+    /// `CancellationError` when the user decides against another version, and
+    /// while an export or an Undo holds the bottle.
+    func confirmDefaultWine(for bottle: Bottle) async throws {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        try refuseWhileHeld(bottle)
+        guard missingEngine(for: .off, in: bottle, afterDownload: true) != nil else { return }
+        if missingEngine(for: .off, in: bottle) == nil { try? await deps.wineManager.ensureWineInstalled() }
+        // The bottle as it is then: the question can stay open long, and an
+        // Undo meanwhile brings back other engines.
+        var agreed: MissingEngine?
+        while let missing = missingEngine(
+            for: .off, in: deps.bottleManager.bottle(with: bottle.id) ?? bottle, afterDownload: true), missing != agreed {
+            guard try await ask(about: missing) else { throw CancellationError() }
+            agreed = missing
+        }
+        try refuseWhileHeld(bottle)
+    }
+
+    /// The engine test and the benchmark are shown as the bottle's own, so
+    /// they don't run while that one isn't there: they would try another.
+    func refuseTestOfAnotherEngine(in bottle: Bottle) throws {
+        if let missing = missingEngine(for: bottle.graphicsBackend, in: bottle, afterDownload: true) {
+            throw GameLaunchError.engineMissing(missing)
+        }
+    }
+
+    private func refuseUnknownBackend(of game: Game, in bottle: Bottle) throws {
+        guard let backend = bottle.unknownBackend(for: game) else { return }
+        // Name the one whose settings hold it.
+        throw GameLaunchError.unknownBackend(
+            game.unknownBackend == nil ? bottle.name : game.name, backend: backend)
+    }
+
+    /// What a desktop shortcut runs. It starts Wine without Fable, so it can't
+    /// ask, and it keeps the engine it was made with: none is made while the
+    /// bottle's own isn't there.
+    func makeShortcutPlan(_ game: Game, in bottle: Bottle) async throws -> LaunchPlan {
+        try refuseUnknownBackend(of: game, in: bottle)
+        let backend = game.graphicsBackend ?? bottle.graphicsBackend
+        if let missing = missingEngine(for: backend, in: bottle) { throw GameLaunchError.shortcutEngineMissing(missing) }
+        try await prepareEngine(for: game, in: bottle)
+        if let missing = missingEngine(for: backend, in: bottle, afterDownload: true) {
+            throw GameLaunchError.shortcutEngineMissing(missing)
+        }
+        return try makeLaunchPlan(game, in: bottle)
     }
 
     // MARK: The one launch flow
@@ -644,7 +784,11 @@ final class GameLauncher: ObservableObject {
     /// The one-stop launch every Play control uses: Steam-prerequisite nudge,
     /// Smart Bottle backend pick, launch, then trigger-profile application —
     /// centralized so behavior can't drift between call sites.
-    func launchSmart(_ game: Game, in bottle: Bottle) async throws {
+    ///
+    /// When the engine the bottle is pinned to isn't there and can't be
+    /// downloaded, it asks before it changes anything, and returns quietly on
+    /// a no. `onOtherEngine`: that was answered already.
+    func launchSmart(_ game: Game, in bottle: Bottle, onOtherEngine: Bool = false) async throws {
         guard let deps else {
             assertionFailure("GameLauncher used before configure(_:)")
             throw GameLaunchError.notConfigured
@@ -656,6 +800,7 @@ final class GameLauncher: ObservableObject {
         guard beginLaunch(game, in: bottle) else { return }
         defer { endLaunch(game) }
 
+        try refuseUnknownBackend(of: game, in: bottle)
         // A native Steam bridge game talks to the Mac Steam app; without it
         // steam_api's init fails and most games just quit. Refuse up front.
         if game.steamAppID != nil,
@@ -663,24 +808,46 @@ final class GameLauncher: ObservableObject {
             throw GameLaunchError.macSteamNotRunning(game.name)
         }
 
-        // The Steam window Fable opened on Wine 10 is in the way of a game on
-        // the bottle's own engine. Fable opened it, so Fable closes it.
-        try await closeSteamWindowIfInTheWay(of: game, in: bottle)
-
-        // Smart Bottle auto-picks a backend for an untouched bottle before
-        // launch (no-op once configured), then we launch with the fresh config.
-        let prepared = await deps.bottleManager.prepareSmartBackend(
+        var agreed: MissingEngine?
+        func mayGoOn(_ game: Game, _ bottle: Bottle) async throws -> Bool {
+            let backend = game.graphicsBackend ?? bottle.graphicsBackend
+            guard !onOtherEngine, let missing = missingEngine(for: backend, in: bottle, afterDownload: true),
+                  missing != agreed else { return true }
+            // Downloaded first if it can be: then there is nothing to ask.
+            if missingEngine(for: backend, in: bottle) == nil { try await downloadEngine(for: game, in: bottle) }
+            guard let missing = missingEngine(for: backend, in: bottle, afterDownload: true) else { return true }
+            guard try await ask(about: missing) else { return false }
+            agreed = missing
+            return true
+        }
+        // Smart Bottle picks a backend for an untouched bottle (nothing once
+        // it is configured). The question is about that one, and nothing is
+        // saved before the answer.
+        let picked = await deps.bottleManager.smartBackend(
             for: game, in: bottle,
             crossOverAvailable: deps.crossOverManager.isInstalled,
             sikarugirAvailable: deps.sikarugirManager.isDiscovered
         )
+        var onPicked = game
+        if let picked { onPicked.graphicsBackend = picked }
+        guard try await mayGoOn(onPicked, bottle) else { return }
+        // An export can have begun while the question was open.
+        try refuseWhileHeld(bottle)
+
+        // The Steam window Fable opened on Wine 10 is in the way of a game on
+        // the bottle's own engine. Fable opened it, so Fable closes it.
+        try await closeSteamWindowIfInTheWay(of: game, in: bottle)
+
+        // The bottle may have changed since: the question can stay open long.
+        let before = deps.bottleManager.bottle(with: bottle.id) ?? bottle
+        let prepared = picked.map { deps.bottleManager.applySmartBackend($0, to: game, in: bottle) } ?? game
         let fresh = deps.bottleManager.bottle(with: bottle.id) ?? bottle
         // Smart Bottle just changed something on its own — say so, and say
         // where to change it back. A silent backend switch reads as "Fable
         // broke my game"; a silent bottle-wide preset retunes other games.
-        if let notice = Self.smartBottleNotice(
+        if prepared.graphicsBackend == picked, let notice = Self.smartBottleNotice(
             game: game, prepared: prepared,
-            performanceChanged: fresh.performance != bottle.performance, bottleName: fresh.name
+            performanceChanged: fresh.performance != before.performance, bottleName: fresh.name
         ) {
             deps.toastCenter.advise(notice, style: .success)
         }
@@ -716,9 +883,13 @@ final class GameLauncher: ObservableObject {
         // for XInput-only games. Settable only while the bottle is cold.
         applyControllerRoute(for: prepared, in: fresh, bottleIsIdle: idle)
 
-        try await prepareEngine(for: prepared, in: fresh)
+        try await prepareEngine(for: prepared, in: fresh, onOtherEngine: onOtherEngine || agreed != nil)
+        // Asks again only when the answer above was about something else, since
+        // the game's or the bottle's settings were changed meanwhile.
+        guard try await mayGoOn(prepared, fresh) else { return }
 
-        try await startSteamFirst(for: prepared, in: fresh)
+        let onOtherEngine = onOtherEngine || agreed != nil
+        try await startSteamFirst(for: prepared, in: fresh, onOtherEngine: onOtherEngine)
 
         // Read before launching: launch() records the session, after which
         // every game counts as played and the notice could never show.
@@ -727,7 +898,7 @@ final class GameLauncher: ObservableObject {
             && Self.steamWindowIsBlack(on: prepared.graphicsBackend ?? fresh.graphicsBackend)
             ? deps.bottleManager.steamRoot(for: fresh).map(SteamPrompt.consoleLog) : nil
         let steamLogSize = steamLog.map(SteamPrompt.size) ?? 0
-        try launch(prepared, in: fresh)
+        try launch(prepared, in: fresh, onOtherEngine: onOtherEngine)
         if let steamLog { watchForSteamPrompt(game: prepared.name, bottle: fresh, log: steamLog, after: steamLogSize) }
         if let notice = Self.firstLaunchNotice(
             game: prepared, backend: prepared.graphicsBackend ?? fresh.graphicsBackend,
@@ -744,7 +915,7 @@ final class GameLauncher: ObservableObject {
     /// (``steamClientArguments(_:executablePath:runtime:)``): on Wine 11 that
     /// Steam hung while starting, and the game never came up (CONTROL
     /// Resonant, 2026-12-22).
-    private func startSteamFirst(for game: Game, in bottle: Bottle) async throws {
+    private func startSteamFirst(for game: Game, in bottle: Bottle, onOtherEngine: Bool) async throws {
         guard let deps, Self.needsSteamRunning(game), game.steamAppID == nil else { return }
         let driveC = deps.bottleManager.driveCDirectory(for: bottle)
         guard let client = Self.steamClient(in: bottle, driveC: driveC),
@@ -758,7 +929,9 @@ final class GameLauncher: ObservableObject {
             // A fresh scan: the activity monitor's can be seconds old, and
             // Fable may just have closed the Steam window.
             guard await !Self.isSteamInProcessTable(bottle: bottle.id) else { return }
-            try launch(Self.steamStarter(client: client, for: game, hidden: windowIsBlack), in: bottle)
+            try launch(
+                Self.steamStarter(client: client, for: game, hidden: windowIsBlack), in: bottle,
+                onOtherEngine: onOtherEngine)
         }
         // Set while a Steam that Fable started hasn't been seen signed in,
         // whoever started it: this launch, another one, or the user.
@@ -878,23 +1051,33 @@ final class GameLauncher: ObservableObject {
         return L10n.string("launch.first_launch_shaders", game.name)
     }
 
-    /// Readies a game that runs on Sikarugir's Wine 11 engine: fetches the
-    /// engine on first use (a per-game override can pick it before the bottle
-    /// ever did) and writes its registry DLL overrides — D3DMetal builtin,
-    /// and off for Steam's web helper. Called before a launch and before a
-    /// desktop shortcut is made, since the shortcut runs Wine on its own.
-    /// No-op for every other backend.
+    /// Readies the engine `game` runs on in `bottle`: downloads it if it isn't
+    /// there (``downloadEngine(for:in:onOtherEngine:)``), and for Sikarugir's
+    /// Wine 11 writes its registry DLL overrides — D3DMetal builtin, and off
+    /// for Steam's web helper. Called before a launch and before a desktop
+    /// shortcut is made, since the shortcut runs Wine on its own.
+    func prepareEngine(for game: Game, in bottle: Bottle, onOtherEngine: Bool = false) async throws {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        try await downloadEngine(for: game, in: bottle, onOtherEngine: onOtherEngine)
+        guard (game.graphicsBackend ?? bottle.graphicsBackend) == .sikarugir11 else { return }
+        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+        await deps.sikarugir11Manager.ensureRegistryOverrides(
+            prefix: prefix, baseEnvironment: deps.wineManager.environment(forPrefix: prefix))
+    }
+
     /// Makes sure the engine `game` runs on in `bottle` is on disk, and
     /// downloads it if it isn't — the one place every Play control calls.
     /// Only Wine 11 used to self-heal: a bottle whose engine was never
     /// downloaded (setup skipped, or a per-game GPTK override) failed at Play
     /// with "not installed" (code-quality check 2026-11-20, #2). A bottle
-    /// pinned to an engine still on disk downloads nothing.
-    func prepareEngine(for game: Game, in bottle: Bottle) async throws {
+    /// pinned to an engine still on disk downloads nothing. The bottle itself
+    /// isn't touched. `onOtherEngine`: the user agreed to another version, so
+    /// the bottle's own isn't tried again.
+    private func downloadEngine(for game: Game, in bottle: Bottle, onOtherEngine: Bool = false) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
         let backend = game.graphicsBackend ?? bottle.graphicsBackend
         if backend == .sikarugir11 {
-            try await prepareSikarugir11(for: game, in: bottle)
+            try await downloadSikarugir11(for: game, in: bottle)
             return
         }
         let resolver = deps.engines
@@ -920,7 +1103,11 @@ final class GameLauncher: ObservableObject {
         let available = EnginePins.$current.withValue(bottle.enginePins) {
             (try? resolver.wineBinary(for: backend)) != nil
         }
-        guard !available else { return }
+        // Another version would do for Wine, but not for this bottle.
+        let fetchesPinned = !onOtherEngine
+            && missingEngine(for: backend, in: bottle, afterDownload: true) != nil
+            && missingEngine(for: backend, in: bottle) == nil
+        guard !available || fetchesPinned else { return }
 
         let install: () async throws -> Void
         switch backend {
@@ -937,14 +1124,16 @@ final class GameLauncher: ObservableObject {
         } catch {
             // Some callers (the Game Wall's double-click) drop the error.
             deps.toastCenter.error(L10n.string("launch.engine_failed", backend.shortName, error.localizedDescription))
+            // With another version here, the caller can still ask about it.
+            if available { return }
             throw error
         }
     }
 
-    func prepareSikarugir11(for game: Game, in bottle: Bottle) async throws {
+    /// Sikarugir's Wine 11 engine, for a game set to it.
+    private func downloadSikarugir11(for game: Game, in bottle: Bottle) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
-        let backend = game.graphicsBackend ?? bottle.graphicsBackend
-        guard backend == .sikarugir11 else { return }
+        let backend = GraphicsBackend.sikarugir11
         // A Steam game relaunches itself through the bottle's Steam and
         // inherits its Wine — a per-game override alone can't take effect.
         if Self.needsSteamRunning(game), bottle.graphicsBackend != .sikarugir11 {
@@ -967,9 +1156,6 @@ final class GameLauncher: ObservableObject {
                 throw error
             }
         }
-        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
-        await deps.sikarugir11Manager.ensureRegistryOverrides(
-            prefix: prefix, baseEnvironment: deps.wineManager.environment(forPrefix: prefix))
     }
 
     /// Keeps the DualSense adaptive-trigger profile matched to whatever's
@@ -1286,9 +1472,14 @@ final class GameLauncher: ObservableObject {
         if on == .sikarugir, steamReallyRuns(steam, in: bottle) {
             // Open already, maybe behind other windows or closed to its tray.
             try launch(Game(name: steam.name, executablePath: steam.executablePath, arguments: "steam://open/main",
-                            environment: steam.environment, graphicsBackend: .sikarugir), in: bottle)
+                            environment: steam.environment, graphicsBackend: .sikarugir), in: bottle,
+                       // This only talks to the Steam that runs there already.
+                       onOtherEngine: true)
             return
         }
+        try refuseWhileHeld(bottle)
+        let missing = missingEngine(for: .sikarugir, in: bottle)
+        if let missing, try await !ask(about: missing) { return }
         // The hidden Steam that Fable starts for a game stays when the game
         // ends, and would keep its window from ever opening.
         if let on, Self.shouldCloseSteam(
@@ -1308,7 +1499,7 @@ final class GameLauncher: ObservableObject {
             try? cleaned.write(to: userReg, atomically: true, encoding: .utf8)
         }
         steam.graphicsBackend = .sikarugir
-        try await launchSmart(steam, in: bottle)
+        try await launchSmart(steam, in: bottle, onOtherEngine: missing != nil)
     }
 
     /// Whether pressing Play should first close the bottle's Steam: it is the
@@ -1432,8 +1623,9 @@ final class GameLauncher: ObservableObject {
 
     /// Runs an installer (which uses the default Wine) with the bottle to
     /// itself. No game starts there meanwhile: one on another Wine would
-    /// first stop the installer's.
-    func whileInstalling<T>(in bottle: Bottle, _ work: @MainActor () async throws -> T) async throws -> T {
+    /// first stop the installer's. Throws `CancellationError` as
+    /// ``confirmDefaultWine(for:)`` does. `agreed`: that was asked already.
+    func whileInstalling<T>(in bottle: Bottle, agreed: Bool = false, _ work: @MainActor () async throws -> T) async throws -> T {
         guard let deps else { throw GameLaunchError.notConfigured }
         try refuseWhileInstalling(bottle)
         try refuseWhileHeld(bottle)
@@ -1441,6 +1633,9 @@ final class GameLauncher: ObservableObject {
         guard !isLaunching(in: bottle.id) else { throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name) }
         deps.bottleManager.setInstalling(true, bottle.id)
         defer { deps.bottleManager.setInstalling(false, bottle.id) }
+        // Asked with the bottle held already: nothing starts in it, and no
+        // Undo replaces it, while the question is open.
+        if !agreed { try await confirmDefaultWine(for: bottle) }
         try await freePrefix(of: bottle, for: .off)
         return try await work()
     }
@@ -1542,7 +1737,9 @@ final class GameLauncher: ObservableObject {
     /// that switches a backend calls this first. Throws, before anything has
     /// changed, while a game or Steam runs in the bottle, and also
     /// ``RestorePointError/wouldLoseUndoneState(date:games:)``: ask the user,
-    /// then repeat with `replacingUndo`.
+    /// then repeat with `replacingUndo`. DXVK is installed with the default
+    /// Wine, so this asks about that first, as ``confirmDefaultWine(for:)``:
+    /// after a no the restore point is still the one before.
     func saveRestorePointIfNeeded(
         in bottle: Bottle, from old: GraphicsBackend, to new: GraphicsBackend, installsDXVK: Bool,
         replacingUndo: Bool = false
@@ -1551,6 +1748,7 @@ final class GameLauncher: ObservableObject {
         guard let reason = RestorePoints.reasonToSave(from: old, to: new, installsDXVK: installsDXVK) else { return }
         // Before stopping Wine: the answer may be no.
         if !replacingUndo, let loss = deps.bottleManager.undoneStateLoss(for: bottle.id) { throw loss }
+        if installsDXVK { try await confirmDefaultWine(for: bottle) }
         try await stopWine(in: bottle)
         let saved = try deps.bottleManager.takeRestorePoint(bottle.id, reason: reason, replacingUndo: replacingUndo)
         deps.toastCenter.success(L10n.string(saved ? "restore.saved" : "restore.kept", bottle.name))
@@ -1651,7 +1849,9 @@ final class GameLauncher: ObservableObject {
         }
     }
 
-    func launch(_ game: Game, in bottle: Bottle) throws {
+    /// `onOtherEngine`: the user agreed to run it on another engine than the
+    /// bottle's own, which isn't installed. Without that it doesn't start.
+    func launch(_ game: Game, in bottle: Bottle, onOtherEngine: Bool = false) throws {
         guard let deps else {
             assertionFailure("GameLauncher used before configure(_:)")
             throw GameLaunchError.notConfigured
@@ -1661,6 +1861,11 @@ final class GameLauncher: ObservableObject {
         // fails the archive's checksum on the recipient's Mac.
         try refuseWhileHeld(bottle)
         try refuseWhileInstalling(bottle)
+        try refuseUnknownBackend(of: game, in: bottle)
+        if !onOtherEngine, let missing = missingEngine(
+            for: game.graphicsBackend ?? bottle.graphicsBackend, in: bottle, afterDownload: true) {
+            throw GameLaunchError.engineMissing(missing)
+        }
 
         // Self-heal the standard drive mappings (esp. Z: → /) before launch, so
         // an exe anywhere outside C: resolves. Cheap + idempotent.
@@ -1713,14 +1918,14 @@ final class GameLauncher: ObservableObject {
         // Evidence of what actually ran, and the first launch's stamp. A
         // failed write must not fail a launch that already started.
         let launchedBackend = game.graphicsBackend ?? bottle.graphicsBackend
-        let current = deps.bottleManager.bottle(with: bottle.id)?.runtime ?? bottle.runtime ?? BottleRuntime()
-        try? deps.bottleManager.setRuntime(
-            current.recordingLaunch(backend: launchedBackend, versions: plan.engineVersions),
-            for: bottle.id
-        )
-        if !plan.missingPins.isEmpty {
-            let names = plan.missingPins.keys.sorted().joined(separator: ", ")
-            deps.toastCenter.error(L10n.string("launch.pinned_engine_missing", bottle.name, names))
+        // A record this Fable can't read stays as it is: it holds the pins.
+        let saved = deps.bottleManager.bottle(with: bottle.id) ?? bottle
+        if !saved.engineRecordIsUnreadable {
+            try? deps.bottleManager.setRuntime(
+                (saved.runtime ?? bottle.runtime ?? BottleRuntime())
+                    .recordingLaunch(backend: launchedBackend, versions: plan.engineVersions),
+                for: bottle.id
+            )
         }
 
         running[game.id] = process

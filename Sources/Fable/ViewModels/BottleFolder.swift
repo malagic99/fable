@@ -30,6 +30,8 @@ enum BottleFolder {
     struct Unreadable: Equatable, Sendable {
         let folder: String
         let reason: Reason
+        /// As its settings have it, when at least that can be read.
+        var name: String? = nil
     }
 
     struct Contents: Sendable {
@@ -56,11 +58,17 @@ enum BottleFolder {
             switch bottle(in: folder) {
             case .success(let bottle): result.bottles.append(bottle)
             case .failure(let problem): result.unreadable.append(
-                Unreadable(folder: folder.lastPathComponent, reason: problem.reason))
+                Unreadable(folder: folder.lastPathComponent, reason: problem.reason, name: name(in: folder)))
             }
         }
         result.bottles.sort { $0.createdAt < $1.createdAt }
         return result
+    }
+
+    private static func name(in folder: URL) -> String? {
+        struct Named: Decodable { let name: String }
+        return (try? Data(contentsOf: folder.appending(path: metadataFilename)))
+            .flatMap { try? JSONDecoder().decode(Named.self, from: $0) }?.name
     }
 
     private struct Problem: Error { let reason: Reason }

@@ -51,9 +51,20 @@ struct SteamDeletionTests {
             try FileManager.default.removeItem(at: manifest(id)); try deleteFiles(name)
         }
         func game(_ name: String) throws -> Game { try #require(bottle.games.first { $0.name == name }) }
+        var file: URL { bottles.directory(for: bottle).appending(path: "bottle.json") }
         func onDisk() throws -> Bottle {
             let decoder = JSONDecoder()
-            return try decoder.decode(Bottle.self, from: Data(contentsOf: bottles.directory(for: bottle).appending(path: "bottle.json")))
+            return try decoder.decode(Bottle.self, from: Data(contentsOf: file))
+        }
+        func json() throws -> [String: Any] {
+            try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        }
+        func shelfOnDisk() throws -> Any? { try json()["steamShelvedGames"] }
+        func writeShelf(_ shelf: Any) throws {
+            var json = try json()
+            json["steamShelvedGames"] = shelf
+            try JSONSerialization.data(withJSONObject: json).write(to: file)
+            bottles.loadBottles()
         }
     }
 
@@ -450,6 +461,46 @@ struct SteamDeletionTests {
         let shelved = try #require(copy.steamShelvedGames?.first)
         #expect(shelved.game.id != old && f.bottles.gameIDCopies[shelved.game.id] == old)
         #expect(f.bottle.steamShelvedGames?.first?.game.id == old)
+    }
+
+    /// Another Fable's entries stay as they are, between those this one can
+    /// use, which come and go as always.
+    @Test func entriesFromAnotherFableStayOnTheShelf() async throws {
+        let f = try await Fixture(); defer { try? fm.removeItem(at: f.folder) }
+        try f.deleteInSteam(620, "Portal 2")
+        _ = await f.bottles.syncSteamLibrary(for: f.id)
+        let mine = try #require(try f.shelfOnDisk() as? [Any])
+        let theirs: [Any] = [["appID": "later", "game": ["name": "Theirs"], "more": [1, 2.5]] as [String: Any], "later", NSNull()]
+        try f.writeShelf([theirs[0]] + mine + theirs[1...])
+        #expect(f.bottle.steamShelvedGames?.map(\.appID) == [620])
+
+        try f.deleteInSteam(2379780, "Balatro")
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).deleted == ["Balatro"])
+        #expect(f.bottle.steamShelvedGames?.map(\.appID) == [620, 2379780])
+        func kept() throws -> NSArray {
+            let shelf = try #require(try f.shelfOnDisk() as? [Any])
+            return shelf.filter { !((($0 as? [String: Any])?["appID"]) is Int) } as NSArray
+        }
+        #expect(try kept() == theirs as NSArray)
+
+        f.bottles.loadBottles()
+        try f.install(620, "Portal 2", exe: "portal2.exe")
+        try f.install(2379780, "Balatro", exe: "Balatro.exe")
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added.sorted() == ["Balatro", "Portal 2"])
+        #expect(f.bottle.steamShelvedGames == nil)
+        #expect(try f.shelfOnDisk() as? NSArray == theirs as NSArray)
+    }
+
+    /// Nothing can be added to a shelf that isn't a list here, so a deleted
+    /// game stays where its settings are.
+    @Test func aShelfInAnotherFormIsNotReplaced() async throws {
+        let f = try await Fixture(); defer { try? fm.removeItem(at: f.folder) }
+        try f.writeShelf(["620": "later"])
+        try f.deleteInSteam(620, "Portal 2")
+        #expect(await f.bottles.syncSteamLibrary(for: f.id) == .init())
+        #expect(f.names == ["Balatro", "Portal 2"])
+        try f.bottles.renameBottle(f.id, to: "Renamed")
+        #expect(try f.shelfOnDisk() as? [String: String] == ["620": "later"])
     }
 
     @Test func bottlesFromOtherVersionsStillOpen() throws {
