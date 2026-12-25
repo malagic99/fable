@@ -90,11 +90,6 @@ enum GameRecipeCatalog {
             note: "D3D12 AAA. Cap to 60 + MetalFX to hold steady FPS against unified-memory creep over a long session; drop in-game texture quality a notch if it still decays."
         ),
         GameRecipe(
-            name: "System Shock 2 (NewDark)", executables: ["ss2.exe", "shock2.exe"],
-            backend: .dxvk, metalFX: false, frameRateCap: nil,
-            note: "NewDark D3D9. DXVK is the reliable path on Apple Silicon — wined3d's GL doesn't recognize the Apple GPU. The Dark engine is framerate-sensitive, so cap FPS in-game."
-        ),
-        GameRecipe(
             name: "Ready or Not", executables: ["readyornot.exe", "readyornot-win64-shipping.exe"],
             backend: .sikarugir, metalFX: true, frameRateCap: 120,
             note: "UE4, launched through Steam in the bottle. Validated ~4 h on an M4 Pro (24 GB) at a 120 fps cap with MetalFX. If a long session starts to slip, drop the cap to 60 — same fix as DEATHLOOP."
@@ -102,7 +97,7 @@ enum GameRecipeCatalog {
         GameRecipe(
             name: "S.T.A.L.K.E.R. 2", executables: ["stalker2.exe", "stalker2-win64-shipping.exe"],
             backend: .sikarugir, metalFX: true, frameRateCap: 60,
-            note: "UE5 D3D12. Must use Sikarugir — the DXVK/Vulkan path silently crashes because vkd3d-proton has no production macOS support. Cap to 60 + MetalFX on unified-memory machines; drop textures a notch if pressure climbs.",
+            note: "UE5 D3D12. Must use Sikarugir: DXVK has no DirectX 12, and vkd3d-proton, which adds it elsewhere, has no production macOS support. Cap to 60 + MetalFX on unified-memory machines; drop textures a notch if pressure climbs.",
             dependencies: ["vcredist-x64", "vcredist-x86"]
         ),
         // Placeholder entry, on the developer's word that it runs well: only

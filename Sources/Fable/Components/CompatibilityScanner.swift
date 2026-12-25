@@ -35,10 +35,10 @@ enum CompatibilityScanner {
     /// nil when the install hits a hard blocker (anti-cheat) — no
     /// configuration will help.
     ///
-    /// The decision tree mirrors the doc-comment backend matrix on
-    /// GraphicsBackend itself. Sikarugir comes first when it's installed,
-    /// then CrossOver. Without either, games with Streamline, DirectStorage
-    /// or anti-tamper markers get DXVK (modern SEH) and the rest get GPTK.
+    /// Sikarugir covers DirectX 9–12, and Play downloads it when it's missing:
+    /// `sikarugirAvailable` means here or in Fable's catalog, so always, in the
+    /// released app. CrossOver comes first only without that. Never DXVK, which
+    /// no version tested here could draw with, nor GPTK's Wine 7.7.
     static func recommendedBackend(
         for findings: [CompatibilityFinding],
         crossOverAvailable: Bool,
@@ -49,31 +49,7 @@ enum CompatibilityScanner {
             return nil
         }
 
-        let ids = Set(findings.map(\.id))
-        let hasStreamline = ids.contains("streamline")
-        let hasDirectStorage = ids.contains("directstorage")
-        let hasDenuvo = ids.contains("denuvo-heuristic")
-        let needsModernD3D12 = hasStreamline || hasDirectStorage || hasDenuvo
-
-        // Sikarugir is the path Fable downloads and tests for modern D3D12,
-        // so prefer it when both are present.
-        if needsModernD3D12 {
-            if sikarugirAvailable { return .sikarugir }
-            if crossOverAvailable { return .crossover }
-            // Neither modern-D3DMetal stack present → DXVK on modern Wine.
-            // Loses D3DMetal but at least has modern SEH. (D3D11 only —
-            // a D3D12 game still won't render, but the recommendation
-            // surfaces the "install Sikarugir/CrossOver" path via the UI.)
-            return .dxvk
-        }
-
-        // Clean install, no concerning markers. Prefer the free flagship
-        // (Sikarugir: modern Wine + D3DMetal, handles D3D9–12) when it's
-        // installed; GPTK (Wine 7.7) is the legacy fallback. The picker takes
-        // over if the user disagrees.
-        if sikarugirAvailable { return .sikarugir }
-        if crossOverAvailable { return .crossover }
-        return .gptk
+        return crossOverAvailable && !sikarugirAvailable ? .crossover : .sikarugir
     }
 
     // MARK: Inventory

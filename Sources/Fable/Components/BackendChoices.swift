@@ -4,9 +4,9 @@ import Foundation
 ///
 /// The list is grouped, not filtered by guesswork: the main group is what
 /// suits most games on any Apple Silicon Mac, "other engines" holds the
-/// specialist and legacy ones. On Apple Silicon every backend can run, so
-/// what really differs is what is installed and what has been proven on this
-/// Mac — that is what the notes beside each entry say.
+/// specialist and legacy ones. The notes beside each entry say what is
+/// installed and what has been proven on this Mac, and for DXVK that it
+/// failed elsewhere.
 enum BackendChoices {
     /// The free flagship first, then DirectX 10/11 over Metal, then Wine's own
     /// Direct3D for older games.
@@ -43,14 +43,17 @@ enum BackendChoices {
     }
 
     /// The picker line: the backend's name and, after a separator, what
-    /// applies on this Mac — its engine test, or that it needs a one-time
-    /// install first.
+    /// applies on this Mac — its engine test, for DXVK without one that it
+    /// failed in Fable's, or that it needs a one-time install first.
     static func label(_ backend: GraphicsBackend, engineTest: EngineTest?, needsInstall: Bool = false) -> String {
         var notes: [String] = []
         switch engineTest {
         case .checked: notes.append(L10n.string("backend.note.checked"))
         case .failed: notes.append(L10n.string("backend.note.test_failed"))
-        case nil: break
+        case nil:
+            // None of the versions tried could draw: `dxvk-needs-geometry-shaders`
+            // in docs/known-issues.json. A test on this Mac says more.
+            if backend == .dxvk { notes.append(L10n.string("backend.note.failed_elsewhere")) }
         }
         if needsInstall { notes.append(L10n.string("backend.note.needs_install")) }
         return ([backend.displayName] + notes).joined(separator: " · ")
@@ -83,8 +86,7 @@ struct BackendRecommendation: Equatable {
     ///
     /// Sikarugir counts as available even before it's on disk: Play downloads
     /// it (``GameLauncher/prepareEngine(for:in:onOtherEngine:)``), so the free flagship is
-    /// recommended instead of the legacy GPTK engine the banner's older rule
-    /// falls back to when Sikarugir hasn't been set up yet.
+    /// recommended even when CrossOver is installed.
     static func make(
         recipe: GameRecipe?, findings: [CompatibilityFinding], crossOverAvailable: Bool
     ) -> BackendRecommendation? {

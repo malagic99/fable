@@ -34,11 +34,11 @@ import Testing
     }
 
     @Test
-    func recipeBackendExcludesDXVKRecipes() {
-        // System Shock 2 is seeded → DXVK, which needs a per-bottle install, so
-        // it's deliberately left to the banner's explicit flow, not auto-picked.
-        let game = Game(name: "System Shock 2", executablePath: "SS2.exe")
-        #expect(GameRecipeCatalog.recipe(forExecutablePath: "SS2.exe")?.backend == .dxvk)
+    func recipeBackendExcludesThoseThatChangeTheBottle() {
+        // Sikarugir 11 upgrades the bottle to Wine 11, so it's left to the
+        // banner's button, not auto-picked.
+        let game = Game(name: "Ace Combat 8", executablePath: "AceCombat8.exe")
+        #expect(GameRecipeCatalog.recipe(forExecutablePath: "AceCombat8.exe")?.backend == .sikarugir11)
         #expect(SmartBackendSelector.recipeBackend(game: game, bottleBackend: .off) == nil)
     }
 
@@ -61,9 +61,8 @@ import Testing
     }
 
     @Test
-    func markerBackendNilWhenOnlyDXVKWouldDo() {
-        // Streamline + neither Sikarugir nor CrossOver → recommendation is DXVK,
-        // which we don't silently auto-install, so auto-pick stands down.
+    func markerBackendNilWhenNoEngineCanBeHad() {
+        // No CrossOver, and a Fable without Sikarugir in its catalog.
         let game = Game(name: "Modern", executablePath: "modern.exe")
         let backend = SmartBackendSelector.markerBackend(
             game: game, bottleBackend: .off, findings: [finding("streamline")],

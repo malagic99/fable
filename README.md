@@ -21,7 +21,7 @@ getting out of the way of them.
   end-to-end**, and installs that stall on a gap in Wine's 32-bit support
   (WoW64) are **finished automatically** by Fable.
 - **Plays modern games, including DirectX 12.** DEATHLOOP (30 GB D3D12 AAA),
-  System Shock 2, Balatro and more run through Fable. Heavy titles auto-tune
+  Ready or Not, Balatro and more run through Fable. Heavy titles auto-tune
   (60 fps cap + MetalFX) so they hold a steady frame rate.
 - **Click and play.** A clean, game-first interface by default. Flip on
   **Advanced Mode** when you want the full cockpit.
@@ -60,9 +60,9 @@ Pick per bottle (or per game); Smart Bottle suggests the right one.
 
 | Backend | Path | Best for |
 |---|---|---|
-| **Built-in Wine** | wined3d (DirectX → OpenGL → Metal) | older DirectX 9–11 games |
+| **Built-in Wine** | wined3d (DirectX → OpenGL → Metal) | older DirectX 9–11 games; if a 32-bit DirectX 9 game crashes at the start, use Sikarugir |
 | **DXMT** | DirectX 10/11 → Metal, on its own copy of Sikarugir's Wine 11 | modern D3D11 games; needs macOS 15 |
-| **DXVK** | DirectX 9–11 → Vulkan → MoltenVK → Metal | Vulkan-friendly / D3D9 (e.g. NewDark) |
+| **DXVK** | DirectX 9–11 → Vulkan → MoltenVK → Metal | nothing yet: versions 1.10.3, 2.7.1 and 3.0 failed in tests on an M4 Pro, because Vulkan there lacks geometry shaders |
 | **Sikarugir** | Wine 10 + D3DMetal → Metal | **DirectX 12 and Steam's CEF — the flagship** |
 | **Sikarugir 11** | Wine 11 + D3DMetal → Metal | games Wine 10 can't run, e.g. newer Denuvo builds |
 | **Apple GPTK** | Game Porting Toolkit + D3DMetal (Wine 7.7) | legacy fallback |

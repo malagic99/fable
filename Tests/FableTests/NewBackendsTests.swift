@@ -173,12 +173,12 @@ import Testing
     }
 
     @Test
-    func streamlineRecommendsDXVKWithoutCrossOver() {
+    func streamlineRecommendsSikarugirBeforeItIsInstalled() {
         let result = CompatibilityScanner.recommendedBackend(
             for: [finding(id: "streamline")],
             crossOverAvailable: false
         )
-        #expect(result == .dxvk)
+        #expect(result == .sikarugir)
     }
 
     @Test
@@ -187,7 +187,7 @@ import Testing
             for: [finding(id: "streamline")],
             crossOverAvailable: true
         )
-        #expect(result == .crossover, "CrossOver beats DXVK when present — same SEH win plus D3DMetal")
+        #expect(result == .crossover, "The only one of the two that can be had")
     }
 
     @Test
@@ -200,25 +200,25 @@ import Testing
     }
 
     @Test
-    func cleanInstallRecommendsGPTK() {
+    func cleanInstallRecommendsSikarugir() {
         let result = CompatibilityScanner.recommendedBackend(
             for: [],
             crossOverAvailable: false
         )
-        #expect(result == .gptk)
+        #expect(result == .sikarugir)
     }
 
     @Test
-    func infoOnlyFindingsStillRecommendGPTK() {
+    func infoOnlyFindingsStillRecommendSikarugir() {
         let result = CompatibilityScanner.recommendedBackend(
             for: [finding(id: "repack-install", severity: .info)],
             crossOverAvailable: false
         )
-        #expect(result == .gptk, "A repackaged-copy tag alone shouldn't push off GPTK")
+        #expect(result == .sikarugir, "A repackaged-copy tag alone changes nothing")
     }
 
     @Test
-    func combinedFindingsRouteToDXVK() {
+    func combinedFindingsRouteToSikarugir() {
         let result = CompatibilityScanner.recommendedBackend(
             for: [
                 finding(id: "streamline"),
@@ -229,6 +229,6 @@ import Testing
             ],
             crossOverAvailable: false
         )
-        #expect(result == .dxvk, "Streamline and DirectStorage without CrossOver → DXVK")
+        #expect(result == .sikarugir)
     }
 }

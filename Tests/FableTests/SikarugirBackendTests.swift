@@ -104,13 +104,13 @@ import Testing
     }
 
     @Test
-    func streamlineFallsToDXVKWhenNeitherD3DMetalStackPresent() {
+    func streamlineRecommendsSikarugirWhenNeitherIsHere() {
         let result = CompatibilityScanner.recommendedBackend(
             for: [finding(id: "streamline")],
             crossOverAvailable: false,
             sikarugirAvailable: false
         )
-        #expect(result == .dxvk)
+        #expect(result == .sikarugir, "Play downloads it")
     }
 
     @Test

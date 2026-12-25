@@ -66,6 +66,12 @@ a full quality check of Fable.
   whether that, and not Wine's own graphics, was used. It covers DirectX 11,
   not DirectX 9 or 10. DXVK 3.0 needs a graphics feature that can be missing,
   and fails the test then.
+- **Fable no longer recommends DXVK.** Versions 1.10.3, 2.7.1 and 3.0 all failed
+  in tests on an M4 Pro, in DirectX 9 and 11: MoltenVK, which runs Vulkan on the
+  Mac, lacks geometry shaders. You can still choose DXVK, and the list says that
+  it failed. System Shock 2, the one game Fable recommended it for, is no longer
+  listed as a tested setup: its settings suggest Sikarugir, the default. A
+  recipe you import can still ask for DXVK.
 - **An engine test shows the bottle's own engine or none.** If that engine isn't
   on your Mac, Fable says so instead of testing another one.
 - **Fable remembers how your games ended.** Each game started from Fable leaves
@@ -128,7 +134,8 @@ set by hand. Starting and stopping was checked with small Windows programs on
 Sikarugir 10, Sikarugir 11, GPTK and DXMT, and run records, problem reports and
 the log limit with small test programs. Game runs from a terminal were tried
 with such programs and one real game; nobody has judged how it looks, sounds or
-plays there. DXVK 3.0 was tried on one Mac, where it failed. The update checks
+plays there. DXVK was tried on one Mac, where three versions failed, and System
+Shock 2 wasn't tried on Sikarugir. The update checks
 and the daily check of the downloads were tested with made-up answers, not yet
 with GitHub's own, and Fable not with a Wine newer than 11.10. Being cut off
 halfway was tested with small made-up bottles and engines, not with a real one

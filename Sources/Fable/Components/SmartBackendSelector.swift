@@ -20,9 +20,8 @@ enum SmartBackendSelector {
     /// A validated recipe's backend — the authoritative, synchronous fast path
     /// (no filesystem scan). nil = no recipe, leave the default alone.
     ///
-    /// DXVK recipes are intentionally excluded: DXVK needs a one-time per-bottle
-    /// install, which is a visible action better left to the banner's explicit
-    /// "Use DXVK → installing…" flow than done silently at launch.
+    /// Backends that change the bottle first (see `isSelfSufficient`) are left
+    /// to the banner's button.
     static func recipeBackend(game: Game, bottleBackend: GraphicsBackend) -> GraphicsBackend? {
         guard canAutoPick(game: game, bottleBackend: bottleBackend),
               let recipe = GameRecipeCatalog.recipe(forExecutablePath: game.executablePath),
@@ -33,8 +32,9 @@ enum SmartBackendSelector {
     /// A backend justified by compatibility markers that simply won't render on
     /// wined3d — NVIDIA Streamline, DirectStorage, or a Denuvo/anti-tamper
     /// layer all imply a modern D3D path. Requires a completed scan. nil = no
-    /// strong signal (a clean install), leave the default and let the banner
-    /// suggest.
+    /// strong signal (a clean install), or no such engine to be had: leave the
+    /// default and let the banner suggest. Sikarugir counts before it is
+    /// installed: Play then downloads it and says so.
     static func markerBackend(
         game: Game,
         bottleBackend: GraphicsBackend,
@@ -42,7 +42,8 @@ enum SmartBackendSelector {
         crossOverAvailable: Bool,
         sikarugirAvailable: Bool
     ) -> GraphicsBackend? {
-        guard canAutoPick(game: game, bottleBackend: bottleBackend) else { return nil }
+        guard canAutoPick(game: game, bottleBackend: bottleBackend),
+              sikarugirAvailable || crossOverAvailable else { return nil }
         let ids = Set(findings.map(\.id))
         let needsModern = ids.contains("streamline")
             || ids.contains("directstorage")

@@ -65,7 +65,7 @@ both Sikarugir engines — see the WoW64 section for why esync is poison.
 | `sikarugir` | wine-10.0 + matched D3DMetal (flagship) | D3D12, Steam client, modern AAA |
 | `sikarugir11` | Sikarugir's Wine 11 + the D3DMetal renderer built for it | Games Wine 10 can't run (newer Denuvo builds crash at their first anti-tamper check); opt-in per bottle, since Wine 11 upgrades the prefix one way and the native Steam bridge is built for Wine 10 |
 | `dxmt` | DirectX 10/11 → Metal directly (Fable's own DXMT build), on its own APFS-clone copy of Sikarugir's Wine 11 with Wine's own d3d12 in place of D3DMetal's | D3D11 games; needs macOS 15. Not on Fable's Wine 11.10, whose display driver lacks the `macdrv_functions` DXMT draws into a window with (`DXMTManager`) |
-| `dxvk` | DX → Vulkan → MoltenVK → Metal, on Fable's Wine 11.10. winetricks puts the newest DXVK into the bottle | D3D9–11 fallback, quirky titles. DXVK 3.0 refused to start on the Mac it was tried on: see `dxvk-needs-geometry-shaders` in [known-issues.json](known-issues.json) |
+| `dxvk` | DX → Vulkan → MoltenVK → Metal, on Fable's Wine 11.10. winetricks puts the newest DXVK into the bottle | Nothing yet: none of Fable's own recipes or checks recommends it. 1.10.3, 2.7.1 and 3.0 all failed on the Mac they were tried on: see `dxvk-needs-geometry-shaders` in [known-issues.json](known-issues.json) |
 | `crossover` | Runs the bottle on the user's installed CrossOver | If they own it; reference renderer |
 | `gptk` | Apple GPTK, wine-7.7 | Legacy; broken for modern SEH — kept for the few titles that want it |
 | `off` | Wine's built-in wined3d ("Built-in"), on Fable's Wine 11.10 | D3D9–11 older games; NOT "no Wine" |

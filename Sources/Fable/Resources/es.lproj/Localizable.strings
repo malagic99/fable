@@ -372,7 +372,7 @@
 "Winetricks runs Windows installers inside the bottle. Some verbs need a network connection." = "Winetricks ejecuta instaladores de Windows dentro de la botella. Algunos verbos necesitan conexión a la red.";
 "Winetricks…" = "Winetricks…";
 "Yours alone — mod setup, launch quirks, where you left off." = "Solo tuyas — configuración de mods, peculiaridades de arranque, dónde lo dejaste.";
-"dotnet, corefonts, dxvk…" = "dotnet, corefonts, dxvk…";
+"dotnet, corefonts, physx…" = "dotnet, corefonts, physx…";
 "Steam" = "Steam";
 
 // MARK: Cadenas resueltas en código
@@ -419,6 +419,7 @@
 "backend.group.other" = "Otros motores";
 "backend.note.checked" = "comprobado en este Mac";
 "backend.note.test_failed" = "la prueba de motor falló";
+"backend.note.failed_elsewhere" = "falló en las pruebas de Fable";
 "backend.note.needs_install" = "requiere una instalación única";
 "backend.recommended.recipe" = "Recomendado: %@ — una configuración probada para este juego lo usa.";
 "backend.recommended.marker" = "Recomendado: %1$@ — la carpeta del juego muestra %2$@, que necesita una vía moderna de DirectX 12.";
