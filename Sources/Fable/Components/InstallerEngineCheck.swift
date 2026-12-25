@@ -91,7 +91,7 @@ enum InstallerEngineCheck {
             switch exit {
             case .timedOut: return tail.isEmpty ? "stopped responding" : "stopped responding: \(tail)"
             case .couldNotStart(let reason): return reason
-            case .exited(let code): return tail.isEmpty ? "exited with code \(code)" : tail
+            case .exited(let code), .signalled(let code): return tail.isEmpty ? "exited with code \(code)" : tail
             }
         }()
 

@@ -51,8 +51,30 @@ jobs:
       - name: Build
         run: swift build
 
+      # The whole suite. A failed, crashed or cut-off run is never green, and
+      # neither is one that ran no tests. The result names what was skipped.
+      # The cache brings results of older commits along: those go first.
       - name: Test
-        run: swift test
+        id: test
+        run: |
+          rm -rf .build/fable-results
+          scripts/check.py run unit
+
+      - name: Full test output
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        run: cat .build/fable-results/*/*.txt
+
+      # Only the result: the raw output beside it can hold private paths.
+      - name: Keep the test result
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          # Attempts of one run share their artifacts.
+          name: test-result-${{ github.run_attempt }}
+          path: .build/fable-results/*/result.json
+          # .build counts as hidden.
+          include-hidden-files: true
+          if-no-files-found: error
 
       - name: Build (Release)
         run: swift build -c release

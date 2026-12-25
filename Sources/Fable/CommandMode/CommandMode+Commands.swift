@@ -93,7 +93,7 @@ extension CommandMode {
             })
     }
 
-    private var components: ComponentManager {
+    var components: ComponentManager {
         ComponentManager(
             componentsDirectory: folder.appending(path: "Components", directoryHint: .isDirectory),
             downloadsDirectory: folder.appending(path: "Downloads", directoryHint: .isDirectory))
@@ -510,7 +510,7 @@ extension CommandMode {
         }
     }
 
-    // MARK: tests
+    // MARK: engine tests
 
     struct StepInfo: Encodable {
         let id: String
@@ -559,7 +559,7 @@ extension CommandMode {
     }
 
     /// Failed tests are data here, not problems: this lists what was saved.
-    func testsList() -> Finding {
+    func enginesTests() -> Finding {
         var problems: [Problem] = []
         let tests = decode([String: CanaryResult].self, "canary-results.json", &problems) ?? [:]
         let benchmarks = decode([String: BenchmarkResult].self, "benchmark-results.json", &problems) ?? [:]

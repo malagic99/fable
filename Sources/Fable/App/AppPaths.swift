@@ -8,10 +8,53 @@ import Foundation
 /// UserDefaults, which survives deleting this directory. That difference is
 /// why a wiped Mac once read back as "already onboarded".
 enum AppPaths {
-    static var applicationSupport: URL {
+    /// The folder this process works in, chosen once: the usual one, a lab's
+    /// data folder, or a spare one for the tests.
+    static let applicationSupport = chosenFolder(
+        arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment,
+        processName: ProcessInfo.processInfo.processName, usual: usualApplicationSupport,
+        temporary: FileManager.default.temporaryDirectory
+            .appending(path: "FableTests-\(UUID().uuidString)", directoryHint: .isDirectory))
+
+    /// The app's folder. In the home folder macOS names, which
+    /// CFFIXED_USER_HOME can replace with a spare one.
+    static var usualApplicationSupport: URL {
         FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Fable", directoryHint: .isDirectory)
+    }
+
+    /// The account's own home folder, whatever the environment says.
+    static let accountHome: URL = {
+        guard let account = getpwuid(getuid()), let path = String(validatingCString: account.pointee.pw_dir) else {
+            fatalError("This account has no home folder.")
+        }
+        return URL(filePath: path, directoryHint: .isDirectory)
+    }()
+
+    /// Where the account's real bottles are, whatever the environment says.
+    static var realApplicationSupport: URL {
+        accountHome.appending(path: "Library/Application Support/Fable", directoryHint: .isDirectory)
+    }
+
+    /// A lab's folder only for `--cli` with `--lab`. The tests never get the
+    /// usual one unless CFFIXED_USER_HOME made it a spare one. They are known
+    /// by the exact names of the programs that run them: an app that is merely
+    /// called something else must still find its bottles.
+    static func chosenFolder(
+        arguments: [String], environment: [String: String], processName: String, usual: URL, temporary: URL
+    ) -> URL {
+        func data(inLab path: String) -> URL {
+            URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
+                .appending(path: "data", directoryHint: .isDirectory)
+        }
+        if arguments.dropFirst().first == "--cli" {
+            guard let option = arguments.firstIndex(of: "--lab"), option + 1 < arguments.count else { return usual }
+            return data(inLab: arguments[option + 1])
+        }
+        guard ["swiftpm-testing-helper", "xctest"].contains(processName) else { return usual }
+        if let lab = environment["FABLE_LAB_DIR"], !lab.isEmpty { return data(inLab: lab) }
+        return environment["CFFIXED_USER_HOME", default: ""].isEmpty ? temporary : usual
     }
 
     /// Wine prefixes ("bottles"), one subdirectory per bottle.

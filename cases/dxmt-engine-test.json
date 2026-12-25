@@ -1,0 +1,12 @@
+{
+  "format": "fable.case",
+  "schemaVersion": 1,
+  "id": "dxmt-engine-test",
+  "title": "DXMT shows a first frame",
+  "backend": "dxmt",
+  "program": {
+    "kind": "engineTest",
+    "sha256": "34ff08941f65a0390e9cb2633240ecd2f6c6f567c5f7446dba192ab90cc723a4"
+  },
+  "timeoutSeconds": 150
+}

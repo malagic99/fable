@@ -1,0 +1,471 @@
+{
+  "schemaVersion": 1,
+  "checks": [
+    {
+      "id": "unit",
+      "title": "The Swift tests",
+      "command": ["scripts/check.py", "run", "unit"],
+      "needs": [],
+      "usualSeconds": 60,
+      "timeoutSeconds": 1200,
+      "touches": ".build",
+      "permission": "free",
+      "covers": [
+        "CLAUDE.md",
+        "Package.resolved",
+        "Package.swift",
+        "Sources",
+        "Tests",
+        "canary",
+        "cases",
+        "checks",
+        "docs",
+        "scripts/build-info.py",
+        "scripts/check.py"
+      ]
+    },
+    {
+      "id": "localization",
+      "title": "The texts in every language can be read",
+      "command": ["scripts/check.py", "run", "localization"],
+      "needs": [],
+      "usualSeconds": 1,
+      "timeoutSeconds": 60,
+      "touches": "nothing",
+      "permission": "free",
+      "covers": [
+        "Sources/Fable/Resources/en.lproj",
+        "Sources/Fable/Resources/es.lproj",
+        "Sources/Fable/Resources/pt.lproj"
+      ]
+    },
+    {
+      "id": "release-build",
+      "title": "The build that ships",
+      "command": ["scripts/check.py", "run", "release-build"],
+      "needs": [],
+      "usualSeconds": 40,
+      "timeoutSeconds": 1800,
+      "touches": ".build",
+      "permission": "free",
+      "covers": ["Package.resolved", "Package.swift"]
+    },
+    {
+      "id": "package",
+      "title": "Fable.app is put together and complete",
+      "command": ["scripts/check.py", "run", "package"],
+      "needs": [],
+      "usualSeconds": 45,
+      "timeoutSeconds": 1800,
+      "touches": ".build, Fable.app in the repository",
+      "permission": "free",
+      "covers": [
+        "Package.resolved",
+        "Package.swift",
+        "Resources",
+        "Sources/Fable/Resources",
+        "Sources/Fable/CommandMode/FableMain.swift",
+        "Sources/Fable/Utilities/BuildInfo.swift",
+        "Sources/Fable/Utilities/BundleResources.swift",
+        "scripts/build-info.py",
+        "scripts/bundle-innoextract.sh",
+        "scripts/check-app.sh",
+        "scripts/make-app.sh",
+        "scripts/steam-bridge"
+      ]
+    },
+    {
+      "id": "cli-readonly",
+      "title": "The commands that only read, on this Mac's bottles and games",
+      "command": ["scripts/check.py", "run", "cli-readonly"],
+      "needs": [],
+      "usualSeconds": 4,
+      "timeoutSeconds": 600,
+      "touches": ".build",
+      "permission": "free",
+      "covers": ["Sources/Fable/App/AppPaths.swift", "Sources/Fable/CommandMode"]
+    },
+    {
+      "id": "engine-sikarugir",
+      "title": "Sikarugir 10 draws a frame",
+      "command": ["Fable", "--cli", "case", "run", "cases/sikarugir-engine-test.json"],
+      "needs": ["lab", "rosetta", "graphicalSession"],
+      "usualSeconds": 10,
+      "timeoutSeconds": 600,
+      "touches": "lab",
+      "permission": "free",
+      "covers": [
+        "Sources/Fable/App/VersionCatalog.swift",
+        "Sources/Fable/Components/CaseRunner.swift",
+        "Sources/Fable/Components/ComponentManager.swift",
+        "Sources/Fable/Components/EngineBenchmark.swift",
+        "Sources/Fable/Components/EngineCanary.swift",
+        "Sources/Fable/Components/EngineProbe.swift",
+        "Sources/Fable/Components/EngineRuntime.swift",
+        "Sources/Fable/Components/SikarugirManager.swift",
+        "Sources/Fable/Components/WineEnv.swift",
+        "Sources/Fable/Components/WineLayout.swift",
+        "Sources/Fable/Components/WineManager.swift",
+        "Sources/Fable/Models/Bottle.swift",
+        "Sources/Fable/Models/BottleRuntime.swift",
+        "Sources/Fable/Models/CheckCase.swift",
+        "Sources/Fable/Models/CheckResult.swift",
+        "Sources/Fable/Models/RuntimeManifest.swift",
+        "Sources/Fable/Resources/canary",
+        "Sources/Fable/Resources/versions.json",
+        "Sources/Fable/Utilities/Lab.swift",
+        "Sources/Fable/Utilities/LabSeal.swift",
+        "Sources/Fable/Utilities/PrefixRuntimeGate.swift",
+        "Sources/Fable/Utilities/ProcessRunner.swift",
+        "Sources/Fable/ViewModels/GameLauncher.swift",
+        "cases/sikarugir-engine-test.json"
+      ]
+    },
+    {
+      "id": "engine-sikarugir11",
+      "title": "Sikarugir 11 draws a frame",
+      "command": ["Fable", "--cli", "case", "run", "cases/sikarugir11-engine-test.json"],
+      "needs": ["lab", "rosetta", "graphicalSession"],
+      "usualSeconds": 20,
+      "timeoutSeconds": 600,
+      "touches": "lab",
+      "permission": "free",
+      "covers": [
+        "Sources/Fable/App/VersionCatalog.swift",
+        "Sources/Fable/Components/CaseRunner.swift",
+        "Sources/Fable/Components/ComponentManager.swift",
+        "Sources/Fable/Components/EngineBenchmark.swift",
+        "Sources/Fable/Components/EngineCanary.swift",
+        "Sources/Fable/Components/EngineProbe.swift",
+        "Sources/Fable/Components/EngineRuntime.swift",
+        "Sources/Fable/Components/Sikarugir11Manager.swift",
+        "Sources/Fable/Components/WineEnv.swift",
+        "Sources/Fable/Components/WineLayout.swift",
+        "Sources/Fable/Components/WineManager.swift",
+        "Sources/Fable/Models/Bottle.swift",
+        "Sources/Fable/Models/BottleRuntime.swift",
+        "Sources/Fable/Models/CheckCase.swift",
+        "Sources/Fable/Models/CheckResult.swift",
+        "Sources/Fable/Models/RuntimeManifest.swift",
+        "Sources/Fable/Resources/canary",
+        "Sources/Fable/Resources/versions.json",
+        "Sources/Fable/Utilities/Lab.swift",
+        "Sources/Fable/Utilities/LabSeal.swift",
+        "Sources/Fable/Utilities/PrefixRuntimeGate.swift",
+        "Sources/Fable/Utilities/ProcessRunner.swift",
+        "Sources/Fable/ViewModels/GameLauncher.swift",
+        "cases/sikarugir11-engine-test.json"
+      ]
+    },
+    {
+      "id": "engine-dxmt",
+      "title": "DXMT draws a frame",
+      "command": ["Fable", "--cli", "case", "run", "cases/dxmt-engine-test.json"],
+      "needs": ["lab", "rosetta", "graphicalSession"],
+      "usualSeconds": 10,
+      "timeoutSeconds": 600,
+      "touches": "lab",
+      "permission": "free",
+      "covers": [
+        "Sources/Fable/App/VersionCatalog.swift",
+        "Sources/Fable/Components/CaseRunner.swift",
+        "Sources/Fable/Components/ComponentManager.swift",
+        "Sources/Fable/Components/DXMTConfig.swift",
+        "Sources/Fable/Components/DXMTManager.swift",
+        "Sources/Fable/Components/EngineBenchmark.swift",
+        "Sources/Fable/Components/EngineCanary.swift",
+        "Sources/Fable/Components/EngineProbe.swift",
+        "Sources/Fable/Components/EngineRuntime.swift",
+        "Sources/Fable/Components/Sikarugir11Manager.swift",
+        "Sources/Fable/Components/WineEnv.swift",
+        "Sources/Fable/Components/WineLayout.swift",
+        "Sources/Fable/Components/WineManager.swift",
+        "Sources/Fable/Models/Bottle.swift",
+        "Sources/Fable/Models/BottleRuntime.swift",
+        "Sources/Fable/Models/CheckCase.swift",
+        "Sources/Fable/Models/CheckResult.swift",
+        "Sources/Fable/Models/RuntimeManifest.swift",
+        "Sources/Fable/Resources/canary",
+        "Sources/Fable/Resources/versions.json",
+        "Sources/Fable/Utilities/Lab.swift",
+        "Sources/Fable/Utilities/LabSeal.swift",
+        "Sources/Fable/Utilities/PrefixRuntimeGate.swift",
+        "Sources/Fable/Utilities/ProcessRunner.swift",
+        "Sources/Fable/ViewModels/GameLauncher.swift",
+        "cases/dxmt-engine-test.json"
+      ]
+    },
+    {
+      "id": "engine-gptk",
+      "title": "Game Porting Toolkit draws a frame",
+      "command": ["Fable", "--cli", "case", "run", "cases/gptk-engine-test.json"],
+      "needs": ["lab", "rosetta", "graphicalSession"],
+      "usualSeconds": 20,
+      "timeoutSeconds": 600,
+      "touches": "lab",
+      "permission": "free",
+      "covers": [
+        "Sources/Fable/App/VersionCatalog.swift",
+        "Sources/Fable/Components/CaseRunner.swift",
+        "Sources/Fable/Components/ComponentManager.swift",
+        "Sources/Fable/Components/D3DMetalIdentity.swift",
+        "Sources/Fable/Components/EngineBenchmark.swift",
+        "Sources/Fable/Components/EngineCanary.swift",
+        "Sources/Fable/Components/EngineProbe.swift",
+        "Sources/Fable/Components/EngineRuntime.swift",
+        "Sources/Fable/Components/GPTKManager.swift",
+        "Sources/Fable/Components/WineEnv.swift",
+        "Sources/Fable/Components/WineLayout.swift",
+        "Sources/Fable/Components/WineManager.swift",
+        "Sources/Fable/Models/Bottle.swift",
+        "Sources/Fable/Models/BottleRuntime.swift",
+        "Sources/Fable/Models/CheckCase.swift",
+        "Sources/Fable/Models/CheckResult.swift",
+        "Sources/Fable/Models/RuntimeManifest.swift",
+        "Sources/Fable/Resources/canary",
+        "Sources/Fable/Resources/versions.json",
+        "Sources/Fable/Utilities/Lab.swift",
+        "Sources/Fable/Utilities/LabSeal.swift",
+        "Sources/Fable/Utilities/PrefixRuntimeGate.swift",
+        "Sources/Fable/Utilities/ProcessRunner.swift",
+        "Sources/Fable/ViewModels/GameLauncher.swift",
+        "cases/gptk-engine-test.json"
+      ]
+    },
+    {
+      "id": "live-engine-probe",
+      "title": "Engine test and benchmark through the app's launcher",
+      "command": ["swift", "test", "--filter", "LiveEngineProbe"],
+      "needs": ["lab", "rosetta", "graphicalSession"],
+      "usualSeconds": null,
+      "touches": "the lab",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Components/EngineBenchmark.swift",
+        "Sources/Fable/Components/EngineCanary.swift",
+        "Sources/Fable/Components/EngineProbe.swift",
+        "Sources/Fable/ViewModels/GameLauncher.swift",
+        "Tests/FableTests/LiveEngineProbeTests.swift"
+      ],
+      "variables": {
+        "FABLE_LIVE_PROBE": "Engines, such as sikarugir11,gptk. With +bench after one, the benchmark too",
+        "FABLE_LAB_DIR": "A lab with these engines: the tests never use the real data folder"
+      }
+    },
+    {
+      "id": "live-engine-downloads",
+      "title": "Every engine, from its download to a drawn frame",
+      "command": ["swift", "test", "--filter", "everyEngineDownloadsAndDraws"],
+      "needs": ["network", "rosetta", "graphicalSession"],
+      "usualSeconds": null,
+      "touches": "the empty home in CFFIXED_USER_HOME",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Resources/versions.json",
+        "Sources/Fable/Components/InstallerEngineManager.swift",
+        "Sources/Fable/Components/Sikarugir11Manager.swift",
+        "Sources/Fable/Components/SikarugirManager.swift",
+        "Sources/Fable/Components/WineManager.swift",
+        "Sources/Fable/Utilities/DownloadManager.swift",
+        "Tests/FableTests/LiveEngineDownloadsTests.swift"
+      ],
+      "variables": {
+        "FABLE_LIVE_ENGINES": "1. CFFIXED_USER_HOME has to be an empty folder",
+        "FABLE_LIVE_ENGINE_LEGACY": "Optional. 1 for the older way to set up Wine 10"
+      }
+    },
+    {
+      "id": "live-wine10-setup",
+      "title": "Wine 10 set up from its downloads, tested and timed",
+      "command": ["swift", "test", "--filter", "LiveWine10Setup"],
+      "needs": ["network", "rosetta", "graphicalSession"],
+      "usualSeconds": null,
+      "touches": "the given folder",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Resources/versions.json",
+        "Sources/Fable/Components/SikarugirManager.swift",
+        "Tests/FableTests/LiveWine10SetupTests.swift"
+      ],
+      "variables": {
+        "FABLE_LIVE_W10_DIR": "An empty folder",
+        "FABLE_LIVE_ENGINE_LEGACY": "Optional. 1 for the older way to set it up"
+      }
+    },
+    {
+      "id": "live-engine-download",
+      "title": "Wine 10 on a Mac with no Homebrew",
+      "command": ["swift", "test", "--filter", "LiveEngineDownloadTests"],
+      "needs": ["network", "rosetta"],
+      "usualSeconds": null,
+      "touches": "the given folder",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Resources/versions.json",
+        "Sources/Fable/Components/SikarugirManager.swift",
+        "Tests/FableTests/HomebrewFreeEngineTests.swift"
+      ],
+      "variables": {
+        "FABLE_LIVE_ENGINE_DIR": "An empty folder"
+      }
+    },
+    {
+      "id": "live-redistributables",
+      "title": "Every runtime Fable downloads passes its check",
+      "command": ["swift", "test", "--filter", "LiveRedistSignature"],
+      "needs": ["network"],
+      "usualSeconds": null,
+      "touches": "temporary files",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Components/DependencyCatalog.swift",
+        "Sources/Fable/Utilities/Authenticode.swift",
+        "Sources/Fable/Utilities/ChecksumVerifier.swift",
+        "Tests/FableTests/LiveRedistSignatureTests.swift"
+      ],
+      "variables": {
+        "FABLE_LIVE_REDIST": "1"
+      }
+    },
+    {
+      "id": "live-launcher-game",
+      "title": "A game started by its launcher is seen, kept and closed",
+      "command": ["swift", "test", "--filter", "LiveLauncherGame"],
+      "needs": ["lab", "rosetta", "graphicalSession", "testPrograms"],
+      "usualSeconds": null,
+      "touches": "temporary files, the lab",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Components/ProcessActivity.swift",
+        "Sources/Fable/Components/WineProgram.swift",
+        "Sources/Fable/ViewModels/GameLauncher.swift",
+        "Tests/FableTests/LiveLauncherGameTests.swift"
+      ],
+      "variables": {
+        "FABLE_LIVE_LAUNCHER": "A folder with launcher.exe and game.exe, described in the test",
+        "FABLE_LIVE_BACKENDS": "Optional. Engines, sikarugir11 if not given",
+        "FABLE_LAB_DIR": "A lab with these engines: the tests never use the real data folder"
+      }
+    },
+    {
+      "id": "live-donor-export",
+      "title": "A real bottle exported to share, and read back",
+      "command": ["swift", "test", "--filter", "LiveDonorExport"],
+      "needs": ["realBottle"],
+      "usualSeconds": null,
+      "touches": "the given file. Opens the real bottles",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Utilities/BottleArchive.swift",
+        "Sources/Fable/Utilities/DonorExport.swift",
+        "Tests/FableTests/LiveDonorExportTests.swift"
+      ],
+      "variables": {
+        "FABLE_LIVE_DONOR_BOTTLE": "A bottle's ID",
+        "FABLE_LIVE_DONOR_OUT": "The file to write",
+        "FABLE_LIVE_DONOR_NO_SANITIZE": "Optional. 1 leaves the registry as it is",
+        "CFFIXED_USER_HOME": "Your home folder: without it the tests don't see the real bottles"
+      }
+    },
+    {
+      "id": "live-steam-library",
+      "title": "The Steam games found in a real bottle",
+      "command": ["swift", "test", "--filter", "LiveSteamLibrary"],
+      "needs": ["realBottle"],
+      "usualSeconds": null,
+      "touches": "nothing",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Components/SteamLibrarySync.swift",
+        "Sources/Fable/Components/SteamPaths.swift",
+        "Tests/FableTests/SteamLibrarySyncTests.swift"
+      ],
+      "variables": {
+        "FABLE_STEAM_DRIVE_C": "The bottle's drive_c folder"
+      }
+    },
+    {
+      "id": "live-keychain",
+      "title": "A test entry in the real keychain",
+      "command": ["swift", "test", "--filter", "LiveKeychain"],
+      "needs": ["keychain"],
+      "usualSeconds": null,
+      "touches": "the login keychain, an entry of its own that it deletes",
+      "permission": "askFirst",
+      "covers": ["Sources/Fable/Utilities/KeychainStore.swift", "Tests/FableTests/SteamOwnedGamesTests.swift"],
+      "variables": {
+        "FABLE_LIVE_KEYCHAIN": "1"
+      }
+    },
+    {
+      "id": "live-wine-install",
+      "title": "Wine installed from an archive, and a new prefix",
+      "command": ["swift", "test", "--filter", "WineIntegrationTests"],
+      "needs": ["wineArchive", "rosetta"],
+      "usualSeconds": null,
+      "touches": "temporary files",
+      "permission": "askFirst",
+      "covers": ["Sources/Fable/Components/WineManager.swift", "Tests/FableTests/WineIntegrationTests.swift"],
+      "variables": {
+        "FABLE_WINE_TARBALL": "The archive of a Wine release"
+      }
+    },
+    {
+      "id": "live-gog-extraction",
+      "title": "A GOG installer unpacked without Wine",
+      "command": ["swift", "test", "--filter", "GOGExtractionIntegrationTests"],
+      "needs": ["gogInstaller", "innoextract"],
+      "usualSeconds": null,
+      "touches": "temporary files",
+      "permission": "askFirst",
+      "covers": ["Sources/Fable/Utilities/InnoExtractor.swift", "Tests/FableTests/InnoExtractorTests.swift"],
+      "variables": {
+        "FABLE_GOG_INSTALLER": "A GOG installer"
+      }
+    },
+    {
+      "id": "live-installer-compat",
+      "title": "A 32-bit installer run on the installer engine",
+      "command": ["swift", "test", "--filter", "InstallerCompatIntegrationTests"],
+      "needs": ["lab", "rosetta", "gogInstaller"],
+      "usualSeconds": null,
+      "touches": "temporary files, the lab",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Components/CompatibilityRuntime.swift",
+        "Sources/Fable/Components/InstallerEngineManager.swift",
+        "Tests/FableTests/InstallerCompatIntegrationTests.swift"
+      ],
+      "variables": {
+        "FABLE_GOG_INSTALLER": "A 32-bit GOG installer",
+        "FABLE_LAB_DIR": "A lab with the engines wine and installer-engine"
+      }
+    },
+    {
+      "id": "live-exe-icon",
+      "title": "The icon of a real program",
+      "command": ["swift", "test", "--filter", "extractsIconFromRealExe"],
+      "needs": ["windowsProgram"],
+      "usualSeconds": null,
+      "touches": "nothing",
+      "permission": "askFirst",
+      "covers": ["Sources/Fable/Utilities/ExeIconExtractor.swift", "Tests/FableTests/QoLTests.swift"],
+      "variables": {
+        "FABLE_ICON_EXE": "A Windows program with an icon"
+      }
+    },
+    {
+      "id": "live-rpath-proof",
+      "title": "Engine files patched like Apple's own tool does",
+      "command": ["swift", "test", "--filter", "MachORpathProofTests"],
+      "needs": ["engineFileCopies"],
+      "usualSeconds": null,
+      "touches": "the given folder",
+      "permission": "askFirst",
+      "covers": ["Sources/Fable/Utilities/MachORpath.swift", "Tests/FableTests/MachORpathTests.swift"],
+      "variables": {
+        "FABLE_RPATH_PROOF_DIR": "A folder with apple and swift in it, described in the test"
+      }
+    }
+  ]
+}

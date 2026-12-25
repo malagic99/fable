@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The outcome of one rung of the validation ladder. The vocabulary is
 /// FRICL's, and the rule that goes with it: **skipped is never passed.**
-enum CanaryStatus: String, Codable, Sendable {
+enum CanaryStatus: String, Codable, CaseIterable, Sendable {
     /// The test ran and met its condition.
     case passed
     /// The test ran and did not.
@@ -39,6 +39,8 @@ struct CanaryRung: Codable, Equatable, Hashable, Sendable {
     /// The fact behind the status: an adapter name, an error code, the last
     /// thing the engine printed before it stopped.
     var detail: String?
+    /// The ``StepCode`` behind the status, for programs.
+    var code: String?
 }
 
 /// What the canary found on one engine, kept as evidence. It says what the
@@ -76,6 +78,9 @@ enum EngineCanary {
     /// How the canary process ended.
     enum Exit: Equatable, Sendable {
         case exited(Int32)
+        /// Something ended the process itself: a crash of Wine, not one of the
+        /// Windows program, which Wine turns into an exit code.
+        case signalled(Int32)
         case timedOut
         case couldNotStart(String)
     }
@@ -158,16 +163,18 @@ enum EngineCanary {
             switch exit {
             case .timedOut: return tail.isEmpty ? "stopped responding" : "stopped responding: \(tail)"
             case .couldNotStart(let reason): return reason
-            case .exited(let code): return tail.isEmpty ? "exited with code \(code)" : tail
+            case .exited(let code), .signalled(let code): return tail.isEmpty ? "exited with code \(code)" : tail
             }
         }()
+
+        let stopCode = stopCode(crashed: crash != nil, exit: exit)
 
         /// The program never ran, and nothing shows that the engine is why. A
         /// hang after `pe` is how a broken renderer looks, so that one counts.
         let neverStarted: Bool = switch exit {
         case .couldNotStart: true
         case .timedOut: facts["pe"] == nil && crash == nil
-        case .exited: false
+        case .exited, .signalled: false
         }
 
         var result: [CanaryRung] = []
@@ -186,7 +193,8 @@ enum EngineCanary {
                     // and simply never reported this (a program/runner mismatch).
                     result.append(CanaryRung(
                         id: id, status: finished || neverStarted ? .inconclusive : .failed,
-                        detail: finished ? "no result reported" : stopReason))
+                        detail: finished ? "no result reported" : stopReason,
+                        code: (finished ? StepCode.runEndedEarly : stopCode).rawValue))
                     stopped = !finished
                     return
                 }
@@ -195,7 +203,9 @@ enum EngineCanary {
                     return
                 }
                 guard value.hasPrefix("ok") else {
-                    result.append(CanaryRung(id: id, status: .failed, detail: failureDetail(key: key, value: value)))
+                    result.append(CanaryRung(
+                        id: id, status: .failed, detail: failureDetail(key: key, value: value),
+                        code: failureCode(key: key)?.rawValue))
                     return
                 }
             }
@@ -234,6 +244,29 @@ enum EngineCanary {
         return code.map { "\(what) (error \($0))" } ?? what
     }
 
+    /// For a fact the program reported as failed.
+    static func failureCode(key: String) -> StepCode? {
+        switch key {
+        case "dll.d3d12", "dll.dxgi", "dll.d3d11": .dllNotLoaded
+        case "d3d12.device", "d3d12.queue": .d3d12Failed
+        case "d3d11.device": .d3d11Failed
+        case "adapter": .adapterMissing
+        case "winemetal": .d3d11NotDXMT
+        case "present": .presentFailed
+        default: nil
+        }
+    }
+
+    /// For the step a run stopped in without a word about it.
+    static func stopCode(crashed: Bool, exit: Exit) -> StepCode {
+        if crashed { return .runCrashed }
+        return switch exit {
+        case .timedOut: .runTimedOut
+        case .couldNotStart: .runCouldNotStart
+        case .exited, .signalled: .runEndedEarly
+        }
+    }
+
     /// The last line of the engine's own output worth showing: assertion and
     /// error lines first, since the tail is often a graphics banner.
     static func errorTail(of standardError: String) -> String {
@@ -253,7 +286,11 @@ enum EngineCanary {
         var arguments: [String]
         var environment: [String: String]
         var workingDirectory: URL
+        /// Where the program's answer ends up. stderr.txt goes beside it.
         var resultFile: URL
+        /// The program doesn't write `resultFile` itself: it gets its
+        /// standard output.
+        var resultIsStandardOutput = false
         var wineserver: URL
     }
 
@@ -262,60 +299,116 @@ enum EngineCanary {
     /// must not leave Wine processes behind.
     /// `stop`, when given, ends the program early; it is then reported as
     /// timed out, and the throwaway prefix is cleaned up as usual.
-    static func execute(_ invocation: Invocation, timeout: Double = timeoutSeconds, stop: StopSignal? = nil) async -> (exit: Exit, output: String, errorTail: String) {
+    /// `inherited` is what the invocation's environment is added to, as a real
+    /// launch does (`ProcessRunner`): replacing it left Wine without HOME, PATH
+    /// or TMPDIR, a configuration no game runs in (code-quality #10).
+    static func execute(
+        _ invocation: Invocation, timeout: Double = timeoutSeconds, stop: StopSignal? = nil,
+        inherited: [String: String] = ProcessInfo.processInfo.environment
+    ) async -> (exit: Exit, output: String, errorTail: String, hasStoppedWine: Bool) {
         await Task.detached(priority: .userInitiated) {
-            let fm = FileManager.default
-            let errorFile = invocation.resultFile.deletingLastPathComponent().appending(path: "stderr.txt")
-            fm.createFile(atPath: errorFile.path, contents: nil)
-            let process = Process()
-            process.executableURL = invocation.wine
-            process.arguments = invocation.arguments
-            // Added to the inherited environment, as a real launch does
-            // (`ProcessRunner`): replacing it left Wine without HOME, PATH or
-            // TMPDIR, a configuration no game runs in (code-quality #10).
-            process.environment = ProcessInfo.processInfo.environment
-                .merging(invocation.environment) { _, launch in launch }
-            process.currentDirectoryURL = invocation.workingDirectory
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = try? FileHandle(forWritingTo: errorFile)
-
+            let errorFile = errorFile(besideResult: invocation.resultFile)
             var exit: Exit
             do {
-                try process.run()
-                let deadline = Date().addingTimeInterval(timeout)
-                while process.isRunning, Date() < deadline, stop?.isStopped != true {
-                    try? await Task.sleep(for: .milliseconds(200))
-                }
-                if process.isRunning {
-                    process.terminate()
-                    exit = .timedOut
-                } else {
-                    exit = .exited(process.terminationStatus)
-                }
+                let errors = try newFile(errorFile)
+                defer { try? errors.close() }
+                let output = invocation.resultIsStandardOutput ? try newFile(invocation.resultFile) : nil
+                defer { try? output?.close() }
+                exit = await runToEnd(
+                    invocation.wine, arguments: invocation.arguments,
+                    environment: inherited.merging(invocation.environment) { _, launch in launch },
+                    workingDirectory: invocation.workingDirectory,
+                    output: output ?? .nullDevice, errors: errors, timeout: timeout, stop: stop)
             } catch {
                 exit = .couldNotStart(error.localizedDescription)
             }
+            let hasStopped = await stopWine(wineserver: invocation.wineserver, environment: invocation.environment)
 
-            // Stop everything in the throwaway prefix, then wait for it.
-            let prefixEnvironment = invocation.environment
-            for flag in ["-k", "-w"] {
-                let server = Process()
-                server.executableURL = invocation.wineserver
-                server.arguments = [flag]
-                server.environment = prefixEnvironment
-                server.standardOutput = FileHandle.nullDevice
-                server.standardError = FileHandle.nullDevice
-                if (try? server.run()) != nil {
-                    let stop = Date().addingTimeInterval(15)
-                    while server.isRunning, Date() < stop { try? await Task.sleep(for: .milliseconds(100)) }
-                    if server.isRunning { server.terminate() }
+            func text(_ file: URL) -> String {
+                (try? ends(of: file)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            }
+            return (exit, text(invocation.resultFile), errorTail(of: text(errorFile)), hasStopped)
+        }.value
+    }
+
+    /// Stops everything in the prefix that `environment` names, and waits for
+    /// it to be gone. False when it can't be told that it is.
+    ///
+    /// Only how `-w` ends counts. Measured on Sikarugir 10 and 11: it gives 0
+    /// once no server runs, also when none ever did or the prefix isn't there,
+    /// and doesn't end while one does. `-k` gives 1 when there is none to stop.
+    @discardableResult
+    static func stopWine(wineserver: URL, environment: [String: String]) async -> Bool {
+        var exit = Exit.timedOut
+        for flag in ["-k", "-w"] {
+            exit = await runToEnd(
+                wineserver, arguments: [flag], environment: environment, output: .nullDevice, errors: .nullDevice,
+                timeout: 15)
+        }
+        return exit == .exited(0)
+    }
+
+    /// Runs one program until it ends, `timeout` is over or `stop` is given.
+    /// In a task of its own: in a cancelled one, the waits return at once.
+    static func runToEnd(
+        _ program: URL, arguments: [String], environment: [String: String], workingDirectory: URL? = nil,
+        output: FileHandle, errors: FileHandle, timeout: Double, stop: StopSignal? = nil
+    ) async -> Exit {
+        await Task.detached(priority: .userInitiated) {
+            let process = Process()
+            process.executableURL = program
+            process.arguments = arguments
+            process.environment = environment
+            if let workingDirectory { process.currentDirectoryURL = workingDirectory }
+            // Never the terminal Fable was started from: Wine would make it
+            // the program's console, and wait for keys.
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = output
+            process.standardError = errors
+            do {
+                try process.run()
+            } catch {
+                return .couldNotStart(error.localizedDescription)
+            }
+            func wait(_ seconds: Double, stop: StopSignal? = nil) async {
+                let deadline = Date().addingTimeInterval(seconds)
+                while process.isRunning, Date() < deadline, stop?.isStopped != true {
+                    try? await Task.sleep(for: .milliseconds(100))
                 }
             }
-
-            let output = (try? String(contentsOf: invocation.resultFile, encoding: .utf8)) ?? ""
-            let standardError = (try? String(contentsOf: errorFile, encoding: .utf8)) ?? ""
-            return (exit, output, errorTail(of: standardError))
+            await wait(timeout, stop: stop)
+            guard process.isRunning else {
+                let status = process.terminationStatus
+                return process.terminationReason == .uncaughtSignal ? .signalled(status) : .exited(status)
+            }
+            process.terminate()
+            await wait(5)
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            return .timedOut
         }.value
+    }
+
+    static func errorFile(besideResult file: URL) -> URL {
+        file.deletingLastPathComponent().appending(path: "stderr.txt")
+    }
+
+    static func newFile(_ url: URL) throws -> FileHandle {
+        try Data().write(to: url)
+        return try FileHandle(forWritingTo: url)
+    }
+
+    /// The whole file, or its first and last megabyte: an engine told to log
+    /// everything writes gigabytes.
+    static func ends(of file: URL, limit: Int = 1 << 20) throws -> Data {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        let size = Int(try handle.seekToEnd())
+        try handle.seek(toOffset: 0)
+        guard size > 2 * limit else { return try handle.read(upToCount: 2 * limit) ?? Data() }
+        let start = try handle.read(upToCount: limit) ?? Data()
+        try handle.seek(toOffset: UInt64(size - limit))
+        let end = try handle.read(upToCount: limit) ?? Data()
+        return start + Data("\nfable: \(size - 2 * limit) bytes left out\n".utf8) + end
     }
 }
 

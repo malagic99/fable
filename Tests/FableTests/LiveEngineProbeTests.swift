@@ -2,14 +2,16 @@ import Foundation
 import Testing
 @testable import Fable
 
-/// Opt-in: runs the canary (and, for `+bench`, the benchmark) on this Mac's
-/// real engines through the launcher's own code path, with the real managers.
+/// Opt-in: runs the canary (and, for `+bench`, the benchmark) on a lab's
+/// engines through the launcher's own code path, with the real managers.
 /// Nothing here runs in CI — it needs installed engines, Rosetta and a GPU.
+/// The tests never use the real data folder, so make a lab first:
 ///
-///     FABLE_LIVE_PROBE=sikarugir+bench swift test --filter LiveEngineProbe
-///     FABLE_LIVE_PROBE=sikarugir11,gptk swift test --filter LiveEngineProbe
+///     Fable --cli lab create --lab DIR
+///     FABLE_LAB_DIR=DIR FABLE_LIVE_PROBE=sikarugir+bench swift test --filter LiveEngineProbe
+///     FABLE_LAB_DIR=DIR FABLE_LIVE_PROBE=sikarugir11,gptk swift test --filter LiveEngineProbe
 ///
-/// Results are real measurements and are stored like any other run.
+/// Results are real measurements, stored in the lab's data folder.
 @Suite("Live engine probe", .enabled(if: ProcessInfo.processInfo.environment["FABLE_LIVE_PROBE"] != nil))
 struct LiveEngineProbeTests {
     @Test @MainActor

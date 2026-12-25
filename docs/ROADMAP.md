@@ -87,7 +87,7 @@ One slice per release. Each one must leave working bottles alone.
 | **v1.6.x** (Apr) | External validation (the friend test, then 10–20 testers) | Planned |
 | **v1.7** (May) | Distribution and onboarding (signing, notarization, updates) | Planned — waits on the Developer Program decision |
 | **v1.8** (Jun) | Public beta | Planned |
-| **Later** | Community recipes as real-game evidence; Lab screen; command-line tool that runs and changes things (the [read-only one](CLI.md) exists) | When run history justifies them |
+| **Later** | Community recipes as real-game evidence; Lab screen; commands that set up bottles and run real games (the [ones there are](CLI.md) read, and test engines in a lab) | When run history justifies them |
 
 ### v1.3 — prove the runtime
 
@@ -318,7 +318,8 @@ Four capabilities, in this order:
    This comes last, once there is run history showing what actually needs
    recovering.
 
-The Lab UI and a CLI come after all four.
+The Lab UI comes after all four. The command line is already there: it reads,
+and tests engines in a throwaway lab ([CLI.md](CLI.md)).
 
 **Ground rules**
 - **A failed canary blocks an engine *update*, never a game that already works.**
@@ -338,7 +339,7 @@ carries a slice:
   versioned compatibility database next to performance capture.
 - **v1.4** — undo for "no-magic mode", which is a lightweight form of recovery.
 - **Later** — community recipes become real-game evidence, and the Lab UI and
-  CLI are built when run history justifies them.
+  commands that run real games are built when run history justifies them.
 
 ## 🧹 Fill-in — polish debts
 

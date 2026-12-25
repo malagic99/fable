@@ -222,6 +222,68 @@ struct EngineCanaryTests {
                 == "no frame could be shown in a window (error 0x887a0001)")
     }
 
+    // MARK: Codes
+
+    /// Every line of the test program that can report a failure has a code of
+    /// its own, so nothing has to be read from the wording.
+    @Test
+    func everyFailureTheProgramReportsHasACode() throws {
+        let expected: [(line: String, rung: CanaryRung.ID, code: StepCode)] = [
+            ("dll.d3d12", .rendererLoads, .dllNotLoaded), ("dll.dxgi", .rendererLoads, .dllNotLoaded),
+            ("dll.d3d11", .rendererLoads, .dllNotLoaded),
+            ("d3d12.device", .direct3D12, .d3d12Failed), ("d3d12.queue", .direct3D12, .d3d12Failed),
+            ("adapter", .adapter, .adapterMissing), ("d3d11.device", .direct3D11, .d3d11Failed),
+            ("winemetal", .direct3D11, .d3d11NotDXMT), ("present", .present, .presentFailed),
+        ]
+        for (key, id, code) in expected {
+            let backend: GraphicsBackend = key == "winemetal" ? .dxmt : .sikarugir
+            var lines = (backend == .dxmt ? dxmtHealthy : healthy).components(separatedBy: "\n")
+            let index = try #require(lines.firstIndex { $0.hasPrefix(key + "=") }, "\(key)")
+            lines[index] = "\(key)=failed error=1"
+            let rungs = EngineCanary.rungs(
+                output: lines.joined(separator: "\n"), exit: .exited(0), errorTail: "", backend: backend)
+            #expect(rungs.filter { $0.code != nil }.map(\.id) == [id])
+            #expect(rungs.first { $0.id == id }?.code == code.rawValue)
+        }
+        // The ones its source writes out in full.
+        let source = try String(contentsOf: URL(filePath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "canary/fable-canary.c"), encoding: .utf8)
+        let reported = Set(source.matches(of: /say\("([a-z0-9.]+)=failed/).map { String($0.1) })
+        #expect(!reported.isEmpty && reported.isSubset(of: expected.map(\.line)))
+    }
+
+    @Test
+    func aRunThatStoppedEarlySaysHow() {
+        let partial = "fable-canary 1\npe=ok bits=64\n"
+        func code(_ output: String, _ exit: EngineCanary.Exit) -> String? {
+            EngineCanary.rungs(output: output, exit: exit, errorTail: "").first { $0.status != .passed }?.code
+        }
+        #expect(code(partial + "crash=0xc0000005 stage=dll.d3d12\n", .exited(3)) == "run.crashed")
+        #expect(code(partial, .timedOut) == "run.timedOut")
+        #expect(code(partial, .exited(1)) == "run.endedEarly")
+        #expect(code(partial + "done\n", .exited(0)) == "run.endedEarly")
+        #expect(code("", .couldNotStart("no")) == "run.couldNotStart")
+        // Passed and never reached steps have none.
+        let rungs = EngineCanary.rungs(output: partial, exit: .timedOut, errorTail: "")
+        #expect(rungs.filter { $0.code != nil }.count == 1)
+    }
+
+    /// Saved by Fable 1.4.5, before steps had codes.
+    @Test
+    func olderResultsStillLoad() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "fable-canary-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data("""
+            {"sikarugir|sikarugir=A": {"schemaVersion": 1, "backend": "sikarugir", "engineKey": "sikarugir=A",
+             "date": "2026-12-23T10:00:00Z", "durationSeconds": 8, "fableVersion": "1.4.5",
+             "rungs": [{"id": "windowsProgram", "status": "passed"},
+                       {"id": "present", "status": "failed", "detail": "no frame"}]}}
+            """.utf8).write(to: file)
+        let result = CanaryStore.latest(backend: .sikarugir, engineKey: "sikarugir=A", from: file)
+        #expect(result?.firstProblem == CanaryRung(id: .present, status: .failed, detail: "no frame"))
+    }
+
     @Test
     func resultsAreStoredPerEngineAndBackend() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "fable-canary-\(UUID().uuidString).json")

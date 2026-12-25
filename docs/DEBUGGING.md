@@ -8,6 +8,8 @@ working minimum.
 
 ## 1. Read what you already have
 
+- **[known-issues.json](known-issues.json)** lists problems that were already
+  tracked down, with the way around them. Look for the game first.
 - **Fable's per-launch log:** `~/Library/Application Support/Fable/Logs/<Bottle>-<Game>-<date>.log`.
   Look for `wine: Unhandled page fault`, `err:module`, `failed to initialize`,
   `winediag`. Ignore the `hid` and MoltenVK extension lists.

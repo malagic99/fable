@@ -25,7 +25,7 @@ import Testing
             try? FileManager.default.removeItem(at: pidFile)
         }
         let start = ContinuousClock.now
-        await GameLauncher.waitForPrefixRelease(wineserver: server, prefix: "/tmp", upTo: .milliseconds(300))
+        await GameLauncher.waitForPrefixRelease(wineserver: server, prefix: "/tmp", upTo: .seconds(2))
         #expect(ContinuousClock.now - start < .seconds(10))
         // The waiter itself is ended at the limit, not left running.
         let pid = try #require(Int32(String(contentsOf: pidFile, encoding: .utf8)

@@ -84,14 +84,15 @@ import Testing
         let temp = try makeTemp()
         defer { try? fm.removeItem(at: temp) }
         // A stand-in wineserver: `-w` waits until `-k` removes its flag file,
-        // like the real one waiting on a helper that never exits.
+        // like the real one waiting on a helper that never exits. Only so
+        // that a failing test ends, it gives up after a minute, and says so.
         let bin = temp.appending(path: "bin")
         try fm.createDirectory(at: bin, withIntermediateDirectories: true)
-        let flag = temp.appending(path: "running").path
+        let flag = temp.appending(path: "running").path, gaveUp = temp.appending(path: "gave-up").path
         let script = """
         #!/bin/sh
         case "$1" in
-          -w) touch '\(flag)'; n=0; while [ -e '\(flag)' ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done;;
+          -w) touch '\(flag)'; n=0; while [ -e '\(flag)' ]; do sleep 0.1; n=$((n+1)); [ $n -lt 600 ] || { touch '\(gaveUp)'; exit; }; done;;
           -k) rm -f '\(flag)';;
         esac
         """
@@ -101,11 +102,10 @@ import Testing
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
         }
         let runtime = CompatibilityRuntime(name: "stub", wineBinary: bin.appending(path: "wine"))
-        let start = ContinuousClock.now
         await GameInstaller.releasePrefix(from: runtime, prefix: temp, timeout: .seconds(1), recheck: .milliseconds(100))
-        let elapsed = ContinuousClock.now - start
-        // Without the fix this returns only when the 30 s stand-in gives up.
-        #expect(elapsed < .seconds(10), "returned after \(elapsed)")
+        // Without the fix this returns only then. Not a time limit: on a busy
+        // Mac the other tests decide how long this takes.
+        #expect(!fm.fileExists(atPath: gaveUp))
         #expect(!fm.fileExists(atPath: flag))
     }
 
