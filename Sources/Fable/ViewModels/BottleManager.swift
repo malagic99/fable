@@ -816,6 +816,8 @@ final class BottleManager: ObservableObject {
         }
         bottles[index].games.removeAll { $0.id == gameID }
         try save(bottles[index])
+        let runs = RunStore(bottles: bottlesDirectory)
+        RunStore.queue.async { runs.remove(game: gameID, from: id) }
     }
 
     /// A graphics choice being set up, which can take a long download.

@@ -169,6 +169,37 @@ struct CommandModeTests {
         }
     }
 
+    // MARK: Runs
+
+    @Test
+    func runsAreListedNewestFirst() async throws {
+        let lab = try Lab(), store = RunStore(bottles: lab.folder.appending(path: "Bottles"))
+        #expect(try await run(lab, "runs", "list").code == .fine)
+        func save(_ game: Game, at seconds: Double) throws -> URL {
+            let plan = GameLauncher.LaunchPlan(
+                wine: lab.folder, executable: lab.folder, arguments: [], environment: [:], workingDirectory: lab.folder,
+                logFile: lab.folder.appending(path: "a.log"), runtimeKey: "wine", releaseWineserver: nil)
+            let record = RunRecorder.record(
+                of: game, in: lab.bottle, plan: plan, startedAt: Date(timeIntervalSince1970: seconds), details: .init(home: "/Users/nobody", names: []))
+            try store.save(record, in: lab.bottle.id, replacing: false)
+            return store.file(of: record, in: lab.bottle.id)
+        }
+        let gone = Game(name: "Gone", executablePath: "a.exe")
+        let old = try save(lab.game, at: 1_000)
+        _ = try save(gone, at: 2_000)
+        _ = try save(lab.game, at: 3_000)
+        let all = try await run(lab, "runs", "list")
+        #expect(all.code == .fine && all.list.compactMap { ($0["game"] as? [String: Any])?["name"] as? String } == ["Test Game", "Gone", "Test Game"])
+        #expect(!all.text.contains("hunter2"))
+        #expect(try await run(lab, "runs", "list", "--game", lab.game.id.uuidString).list.count == 2)
+        #expect(try await run(lab, "runs", "list", "--game", UUID().uuidString).problems == ["game.notFound"])
+        try Data("{".utf8).write(to: old)
+        let damaged = try await run(lab, "runs", "list")
+        #expect(damaged.code == .problemFound && damaged.problems == ["run.unreadable"] && damaged.list.count == 2)
+        let blocked = try await lab.locked("Bottles/\(lab.bottle.id.uuidString)/runs") { try await run(lab, "runs", "list") }
+        #expect(blocked.problems == ["runs.unreadableFolder"])
+    }
+
     // MARK: Reading only
 
     @Test
@@ -189,7 +220,7 @@ struct CommandModeTests {
         for arguments in [
             ["version"], ["bottles", "list"], ["games", "list"], ["games", "list", "--bottle", "Main"],
             ["game", "show", id], ["engines", "list"], ["engines", "verify", "sikarugir11"], ["engines", "tests"],
-            ["doctor", "--game", id], ["doctor", "--log", lab.folder.appending(path: "game-stats.json").path],
+            ["runs", "list", "--game", id], ["doctor", "--game", id], ["doctor", "--log", lab.folder.appending(path: "game-stats.json").path],
         ] {
             #expect(await CommandMode(folder: lab.folder).run(arguments).output != nil, "\(arguments)")
             #expect(try lab.fingerprint() == before, "\(arguments)")

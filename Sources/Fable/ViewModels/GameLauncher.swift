@@ -176,6 +176,9 @@ final class GameLauncher: ObservableObject {
 
     private var deps: Dependencies?
 
+    /// Keeps a record of every game started here. Nothing depends on it.
+    var runs: RunRecorder?
+
     /// Wire the launcher's collaborators. Called once from the app root.
     func configure(_ dependencies: Dependencies) {
         deps = dependencies
@@ -1574,6 +1577,7 @@ final class GameLauncher: ObservableObject {
     /// Stops a game, whether Fable started it or only detected it (started
     /// from Steam's own window, or lingering after close).
     func stopSmart(_ game: Game, in bottle: Bottle) {
+        runs?.stopRequested(game.id)
         if isRunning(game.id) {
             stop(game.id)
         } else {
@@ -1656,7 +1660,8 @@ final class GameLauncher: ObservableObject {
         // Also what Fable didn't start itself: Steam from before a restart, a
         // launcher's game. Starting beside it would only fail with an error
         // that names neither.
-        if let other = WineProgram.running().first(where: {
+        let before = WineProgram.running()
+        if let other = before.first(where: {
             $0.isIn(bottle.id) && !$0.isHelper && !$0.runs(onEngineOf: plan.wine)
         }) {
             throw GameLaunchError.programInTheWay(other.name, bottle: bottle.name)
@@ -1708,6 +1713,9 @@ final class GameLauncher: ObservableObject {
         lastLog[game.id] = plan.logFile
         lastExitCode[game.id] = nil
         onProcessLifecycle?(game.id, process.processIdentifier)
+        let run = runs?.began(
+            game, in: bottle, plan: plan, driveC: deps.bottleManager.driveCDirectory(for: bottle),
+            steamRoot: deps.bottleManager.steamRoot(for: bottle), before: before)
 
         let gameName = game.name
         let bottleID = bottle.id
@@ -1715,6 +1723,7 @@ final class GameLauncher: ObservableObject {
         let releaseWineserver = plan.releaseWineserver
         Task { [weak self] in
             let code = await process.waitForExit()
+            self?.runs?.ended(run, code: code)
             // Let an alternate runtime's wineserver release the prefix
             // before the bottle is considered free again — but not forever:
             // a launcher-style exe leaves the real game (or a hung helper)
@@ -1734,14 +1743,14 @@ final class GameLauncher: ObservableObject {
             self?.lastExitCode[game.id] = code
             self?.onProcessLifecycle?(game.id, nil)
             // SIGTERM (user pressed Stop) isn't a crash worth announcing.
-            if code != 0 && code != 15 {
+            if Self.endedAbnormally(code) {
                 self?.onAbnormalExit?("“\(gameName)” exited with code \(code) — check its log")
             }
             // Crash correlation: classify this run for the backend it used.
             // Clean runs report nil, which CLEARS a stale record — the game
             // evidently works on this backend now.
             if let backend {
-                let signature = (code != 0 && code != 15)
+                let signature = Self.endedAbnormally(code)
                     ? GameDoctor.crashSignature(exitCode: code, logTail: Self.logTail(of: plan.logFile))
                     : nil
                 self?.onCrashSignature?(game.id, backend, signature)
@@ -1752,9 +1761,13 @@ final class GameLauncher: ObservableObject {
         }
     }
 
+    /// Whether a game's exit code is worth telling the user about.
+    nonisolated static func endedAbnormally(_ code: Int32) -> Bool { code != 0 && code != 15 }
+
     func stop(_ gameID: Game.ID) {
         guard let process = running[gameID] else { return }
         stopped.insert(gameID)
+        runs?.stopRequested(gameID)
         let hadEnded = !process.isRunning
         if !hadEnded { process.terminate() }
         // What it started goes on without it: an Unreal game's real program,

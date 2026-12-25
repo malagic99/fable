@@ -84,10 +84,11 @@ struct ProtocolDocsTests {
                 #expect(result.counts == CheckResult.counts(of: result.steps))
             case "fable.case": _ = try check(CheckCase.self, data)
             case "fable.comparison": _ = try check(CheckComparison.self, data)
+            case "fable.run": _ = try check(RunRecord.self, data)
             default: Issue.record("unknown format \(format)")
             }
         }
-        #expect(formats == ["fable.result", "fable.case", "fable.case", "fable.comparison"])
+        #expect(formats == ["fable.result", "fable.case", "fable.case", "fable.comparison", "fable.run"])
     }
 
     private struct KnownIssue: Decodable {

@@ -326,6 +326,14 @@ enum GameDoctor {
             }
     }
 
+    /// The finding with this id as ``diagnose(log:)`` gives it, for a log that
+    /// is gone. nil for a rule this Fable doesn't have.
+    static func finding(withID id: String) -> CompatibilityFinding? {
+        rules.first { "doctor-\($0.id)" == id }.map {
+            CompatibilityFinding(id: id, severity: $0.severity, title: $0.title, detail: $0.detail, suggestion: $0.suggestion)
+        }
+    }
+
     /// Most Fable logs are tens of KB, but a bottle left on a verbose
     /// WINEDEBUG channel can produce hundreds of MB. Diagnosing only the tail
     /// keeps a runaway log from being read whole and lowercased into a second

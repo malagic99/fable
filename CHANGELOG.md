@@ -36,6 +36,14 @@ a full quality check of Fable.
   whether that, and not Wine's own graphics, was used. It covers DirectX 11,
   not DirectX 9 or 10. DXVK 3.0 fails it on the one Mac we tried: it needs a
   graphics feature that wasn't available there.
+- **Fable remembers how your games ended.** Each game started from Fable leaves
+  a small record, the last 20 for each game. "Diagnose Last Run…" now also works
+  after you restart Fable.
+- **"Save Problem Report…" is new in a game's menu.** It shows what ran, on
+  what, how it ended and what the Doctor found, and saves it as a file for
+  someone who helps you. Names, passwords and account numbers are taken out, but
+  read it before you share it. Fable sends nothing. Only checked with small test
+  programs so far, not with a real game.
 - **DOS and 16-bit Windows games are refused with a reason.** They can't run
   here, and used to be added and then hang without a window.
 - **A long session no longer fills the disk with its log.** Above 64 MB, Fable
