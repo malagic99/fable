@@ -94,7 +94,7 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
     @MainActor
     static func assessment(
         _ game: Game, in bottle: Bottle, recipes: UserRecipeStore, quirks: QuirkService,
-        stats: GameStatsStore.Stats? = nil,
+        stats: GameStatsStore.Stats? = nil, bottles: URL = AppPaths.bottles,
         engineTest: @MainActor (GraphicsBackend, String) -> CanaryResult? = {
             CanaryStore.latestCached(backend: $0, engineKey: $1)
         }
@@ -103,11 +103,14 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         let recipe = recipes.recipe(forExecutablePath: game.executablePath)
             ?? GameRecipeCatalog.recipe(forExecutablePath: game.executablePath)
         let engineKey = bottle.runtime?.engineKey(for: backend)
+        let testedKey = EngineCanary.testedKey(
+            engineKey: engineKey, backend: backend,
+            driveC: bottles.appending(path: "\(bottle.id.uuidString)/prefix/drive_c", directoryHint: .isDirectory))
         return assessment(
             recipe: recipe, backend: backend,
             findings: quirks.findings(forGameNamed: game.name), stats: stats,
-            engineKey: engineKey,
-            engineTest: engineKey.flatMap { engineTest(backend, $0) })
+            engineKey: engineKey, testedKey: testedKey,
+            engineTest: testedKey.flatMap { engineTest(backend, $0) })
     }
 
     /// Pure, so the rules are tested without a bottle. A blocker always wins
@@ -128,12 +131,12 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
     /// engine) lifts an otherwise untested game to `engineChecked` only when
     /// it reached a frame shown in a window — a test that stopped at device
     /// creation passed a DXMT that couldn't draw (v1.3.11) — and only for the
-    /// engine the bottle uses (`engineKey`). A failed test is named in the
+    /// engine the bottle uses (`testedKey`, or `engineKey` if left out). A failed test is named in the
     /// reason. A crash on this Mac outranks both.
     static func assessment(
         recipe: GameRecipe?, backend: GraphicsBackend?, findings: [CompatibilityFinding],
         stats: GameStatsStore.Stats? = nil, engineKey: String? = nil,
-        engineTest: CanaryResult? = nil
+        testedKey: String? = nil, engineTest: CanaryResult? = nil
     ) -> Assessment {
         if let blocker = findings.first(where: { $0.severity == .knownBlocker }) {
             return Assessment(confidence: .blocked, evidence: .blocker(blocker.title))
@@ -156,7 +159,7 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         if here >= playedEvidenceSeconds, !crashed {
             return Assessment(confidence: .played, evidence: .played(seconds: here, engine: engineKey))
         }
-        if !crashed, let engineKey, let engineTest, engineTest.engineKey == engineKey {
+        if !crashed, let engineKey, let engineTest, engineTest.engineKey == testedKey ?? engineKey {
             if engineTest.provesRuntime {
                 return Assessment(
                     confidence: .engineChecked,

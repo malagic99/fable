@@ -200,7 +200,7 @@ final class GameLauncher: ObservableObject {
         let executable: URL
         /// Tokenized per-game arguments (appended after the executable).
         let arguments: [String]
-        let environment: [String: String]
+        var environment: [String: String]
         let workingDirectory: URL
         let logFile: URL
         /// Identifies the wineserver family, for the one-runtime-per-bottle check.
@@ -508,12 +508,12 @@ final class GameLauncher: ObservableObject {
     /// `program` is: this engine can't be tested that way.
     private func probe(
         _ program: URL?, named name: String, arguments: [String] = [],
-        backend: GraphicsBackend, pins: [String: String], timeout: Double
+        backend: GraphicsBackend, pins: [String: String], dxvk: DXVKManager.Libraries? = nil, timeout: Double
     ) async -> EngineProbeRun? {
         guard let deps, let program else { return nil }
         return await EngineProbe.run(EngineProbeRequest(
             program: program, programName: name, arguments: [EngineCanary.resultName] + arguments,
-            backend: backend, pins: pins, timeout: timeout,
+            backend: backend, pins: pins, dxvk: dxvk, timeout: timeout,
             allowsDownloads: true, dropsInheritedVariables: false,
             workFolder: AppPaths.applicationSupport
                 .appending(path: "Canary", directoryHint: .isDirectory)
@@ -522,18 +522,23 @@ final class GameLauncher: ObservableObject {
     }
 
     /// Runs the engine canary. The result is stored (``CanaryStore``) and
-    /// returned.
-    func runCanary(backend: GraphicsBackend, pins: [String: String]) async -> CanaryResult {
+    /// returned. DXVK is tested as it is in `bottle`, which is only read;
+    /// without one, as it is in a lab.
+    func runCanary(backend: GraphicsBackend, pins: [String: String], in bottle: Bottle? = nil) async -> CanaryResult {
         let started = Date()
-        let engineKey = engineKey(for: backend, pins: pins)
+        let driveC = backend == .dxvk ? bottle.flatMap { deps?.bottleManager.driveCDirectory(for: $0) } : nil
+        let engineKey = EngineCanary.testedKey(
+            engineKey: engineKey(for: backend, pins: pins), backend: backend, driveC: driveC)
         let run = await probe(
             EngineCanary.supports(backend) ? EngineCanary.program : nil, named: EngineCanary.programName,
             arguments: EngineCanary.programArguments(for: backend),
-            backend: backend, pins: pins, timeout: EngineCanary.timeoutSeconds)
+            backend: backend, pins: pins, dxvk: driveC.map(DXVKManager.Libraries.init(inBottle:)),
+            timeout: EngineCanary.timeoutSeconds)
         let result: CanaryResult
         if let run {
             var rungs = EngineCanary.rungs(
-                output: run.output, exit: run.exit, errorTail: run.errorTail, backend: backend)
+                output: run.output, exit: run.exit, errorTail: run.errorTail, backend: backend, dxvk: run.dxvk)
+            if let code = run.failureCode { rungs[0].code = code }
             // Which DXMT build was tested: the engine key names only Wine.
             if let version = run.versions[DXMTManager.componentID],
                let index = rungs.firstIndex(where: { $0.id == .rendererLoads && $0.status == .passed }) {
@@ -556,8 +561,8 @@ final class GameLauncher: ObservableObject {
     func runBenchmark(backend: GraphicsBackend, pins: [String: String]) async -> BenchmarkResult {
         let started = Date()
         let engineKey = engineKey(for: backend, pins: pins)
-        // The benchmark is a D3D12 scene: DXMT has no D3D12 to time.
-        let supported = EngineCanary.supports(backend) && backend != .dxmt
+        // The benchmark is a D3D12 scene.
+        let supported = EngineCanary.supports(backend) && EngineCanary.hasDirect3D12(backend)
         let run = await probe(
             supported ? EngineBenchmark.program : nil, named: EngineBenchmark.programName,
             backend: backend, pins: pins, timeout: EngineBenchmark.timeoutSeconds)
@@ -591,10 +596,12 @@ final class GameLauncher: ObservableObject {
     }
 
     /// What the latest engine test says about the engine `backend` would run
-    /// on under `pins` (a bottle's pins), for the backend pickers. Nil when
-    /// that engine isn't installed or was never tested.
-    func engineTest(for backend: GraphicsBackend, pins: [String: String]) -> BackendChoices.EngineTest? {
-        guard let key = engineKey(for: backend, pins: pins) else { return nil }
+    /// on in `bottle`, for the backend pickers. Nil when that engine isn't
+    /// installed or was never tested.
+    func engineTest(for backend: GraphicsBackend, in bottle: Bottle) -> BackendChoices.EngineTest? {
+        guard let key = EngineCanary.testedKey(
+            engineKey: engineKey(for: backend, pins: bottle.enginePins), backend: backend,
+            driveC: deps?.bottleManager.driveCDirectory(for: bottle)) else { return nil }
         return BackendChoices.EngineTest(CanaryStore.latestCached(backend: backend, engineKey: key))
     }
 

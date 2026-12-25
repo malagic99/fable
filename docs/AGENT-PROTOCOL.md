@@ -58,7 +58,7 @@ scripts/check.py run engine-sikarugir11 --lab .build/fable-lab
 
 `run unit` is the way to run the Swift tests. It takes about a minute with a build. While you work, `--filter NAME` picks some of them. Results are in `.build/fable-results/RUNID/result.json`. Those of engine checks are in the lab, unless Fable didn't build. Use `check.py` for the engine runs you hand in, because of the commit.
 
-`for` also names opt-in tests, marked `askFirst`. `run` refuses those: once the owner agrees, start their `command` with the `variables` they list.
+`for` also names opt-in tests, marked `askFirst`. `run` refuses those: once the owner agrees, start their `command` with the `variables` they list. `download-addresses` is `askFirst` too, because it uses the network, but `run` starts it.
 
 No engine run from before your change? Take the change out (`git stash`), build, run the checks, put it back, and build again.
 
@@ -182,7 +182,7 @@ Add an entry only with evidence, and only with what you know. Update the entry w
 ## 7. Done means
 
 - Every check that `scripts/check.py for` names for your changed files has run after your last change. Name each one that hasn't, and why.
-- A check that already failed before your change is still not a pass. Hand in both runs and their comparison, which has to say `same`, and name its entry in [known-issues.json](known-issues.json). If there is none, report it as a new problem. `engine-gptk` is one: see `gptk-engine-test-fails`.
+- A check that already failed before your change is still not a pass. Hand in both runs and their comparison, which has to say `same`, and name its entry in [known-issues.json](known-issues.json). If there is none, report it as a new problem. `engine-gptk` is one: see `gptk-engine-test-fails`. `engine-dxvk` is another: see `dxvk-needs-geometry-shaders`.
 - You hand in each `result.json`, with its status and commit. If `dirty` is true, say so: the commit alone isn't what you tested.
 - Skipped, unsupported and inconclusive steps are named, never counted as passed.
 - For a bug: a test that fails without the fix. For an engine change: the comparison with the run from before.

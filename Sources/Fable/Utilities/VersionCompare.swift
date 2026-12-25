@@ -55,6 +55,13 @@ enum VersionCompare {
         return result
     }
 
+    /// "v11.0_1" → "11.0_1", or nil when the tag is anything but a plain
+    /// version. It becomes a folder's name, so nothing else may get through.
+    static func plainVersion(_ tag: String) -> String? {
+        guard tag.range(of: #"^v?[0-9]+(\.[0-9]+)*(_[0-9]+)?\z"#, options: .regularExpression) != nil else { return nil }
+        return tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+    }
+
     /// Picks the newest of several version labels, or nil when empty.
     static func newest(_ versions: [String]) -> String? {
         versions.max { isNewer($1, than: $0) }

@@ -22,7 +22,8 @@
             "name": "DXMT",
             "version": "0.80-fable.2",
             "url": "https://github.com/malagic99/fable/releases/download/dxmt-0.80-fable.2/dxmt-0.80-fable.2-native.tar.gz",
-            "sha256": "10890ed2b7706f6e78511419a2e84a6d2c105bb96a2d0529b910fe870b1b7952"
+            "sha256": "10890ed2b7706f6e78511419a2e84a6d2c105bb96a2d0529b910fe870b1b7952",
+            "size": 19019788
         },
         "sikarugir": {
             "name": "Sikarugir Wine 10 engine",

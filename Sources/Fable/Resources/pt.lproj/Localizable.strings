@@ -434,6 +434,10 @@
 "update.available"            = "Fable %@ está disponível";
 "update.current"              = "Você está na %@. Abra a página da versão para baixar.";
 "update.last_checked_uptodate" = "Verificado pela última vez %@ — atualizado.";
+"update.error.status" = "Não foi possível procurar atualizações: o GitHub respondeu com o erro %@. O que você tem instalado continua funcionando. Tente mais tarde.";
+"update.error.too_many_requests" = "Não foi possível procurar atualizações: o GitHub recebeu solicitações demais da sua rede. O que você tem instalado continua funcionando. Tente depois das %@.";
+"update.error.unexpected_answer" = "O Fable não conseguiu ler a resposta do GitHub, então não sabe se há uma atualização. O que você tem instalado continua funcionando. Tente mais tarde ou veja a página de versões do Fable.";
+"update.error.no_known_wine_file" = "O Fable não consegue saber se há um Wine mais novo: os arquivos no GitHub têm outros nomes ou não podem ser verificados. Seu Wine continua funcionando. Uma versão mais nova do Fable pode resolver isso.";
 "game.backend.bottle_default" = "Padrão da garrafa (%@)";
 "game.perf.shared_footer"     = "Compartilhado por todos os jogos de “%@” — o desempenho é definido por garrafa.";
 "game.triggers.footer_default"  = "Usando o perfil de gatilhos padrão da garrafa.";
@@ -445,6 +449,7 @@
 "winetricks.installed_in"     = "%@ instalados em “%@”";
 "winetricks.installed_count"  = "%@ instalados";
 "components.last_checked"      = "Verificado pela última vez %@";
+"components.update_untested"     = "Esta versão ainda não foi testada com o Fable. As garrafas que você já usou continuam com a versão que têm.";
 "components.d3dmetal.as_shipped" = "como fornecido com o ambiente";
 "components.d3dmetal.stranded_overlay" = "Este renderizador é mais novo do que o Wine do GPTK consegue usar, então jogos modernos não ganham nada aqui. Ative o emparelhamento com Sikarugir em Configurações → Avançado para usá-lo de fato.";
 "recipes.imported_count"      = "%@ importadas";
@@ -643,6 +648,7 @@
 "canary.summary.incomplete" = "O teste do motor não terminou todas as verificações (%@). A primeira sem resultado: %@.";
 "canary.summary.unsupported" = "O Fable ainda não consegue testar assim o motor %@, por isso nada é afirmado sobre ele.";
 "canary.move_blocked" = "O motor mais recente falhou o teste neste Mac, por isso a garrafa não foi movida. O resultado está em Motor.";
+"canary.dxvk_missing" = "O DXVK não está nesta garrafa, então não havia nada para testar. Adicione “dxvk” à garrafa no Winetricks e teste de novo.";
 "canary.rung.windowsProgram" = "O Wine arranca e executa um programa de Windows";
 "canary.rung.rendererLoads" = "As bibliotecas Direct3D são carregadas";
 "canary.rung.direct3D12" = "É criado um dispositivo DirectX 12";
@@ -847,7 +853,7 @@
 "shaders.restore_failed" = "Não foi possível recuperar os sombreadores. A unidade com a cópia está ligada?";
 "shaders.backed_up" = "Sombreadores copiados para %@.";
 "shaders.backup_failed" = "Não foi possível copiar os sombreadores para %@. Nada foi apagado deste Mac.";
-"log.showing_tail" = "Mostra-se o fim de um registo grande. Mostre-o no Finder para o ver todo.";
+"log.showing_tail" = "Mostra-se o fim de um registo grande. Mostre-o no Finder para ver o ficheiro inteiro. Os registos muito longos perdem a parte do meio.";
 "log.unavailable" = "(ficheiro de registo indisponível)";
 "Couldn't Launch" = "Não foi possível iniciar";
 "Couldn't Launch Game" = "Não foi possível iniciar o jogo";

@@ -21,7 +21,10 @@
         "checks",
         "docs",
         "scripts/build-info.py",
-        "scripts/check.py"
+        "scripts/check-downloads.py",
+        "scripts/check.py",
+        "scripts/release-checks.py",
+        "scripts/release.sh"
       ]
     },
     {
@@ -84,6 +87,25 @@
       "touches": ".build",
       "permission": "free",
       "covers": ["Sources/Fable/App/AppPaths.swift", "Sources/Fable/CommandMode"]
+    },
+    {
+      "id": "download-addresses",
+      "title": "Every file Fable downloads is still at its address",
+      "command": ["scripts/check.py", "run", "download-addresses"],
+      "needs": ["network"],
+      "usualSeconds": null,
+      "timeoutSeconds": 600,
+      "touches": "nothing: it downloads none of the files",
+      "permission": "askFirst",
+      "covers": [
+        ".github/workflows/downloads.yml",
+        "Sources/Fable/Components/DependencyCatalog.swift",
+        "Sources/Fable/Components/SteamCmd.swift",
+        "Sources/Fable/Resources/versions.json",
+        "scripts/check-downloads.py",
+        "scripts/dxmt/pin.env",
+        "scripts/steam-bridge/build.sh"
+      ]
     },
     {
       "id": "engine-sikarugir",
@@ -230,6 +252,42 @@
         "Sources/Fable/Utilities/ProcessRunner.swift",
         "Sources/Fable/ViewModels/GameLauncher.swift",
         "cases/gptk-engine-test.json"
+      ]
+    },
+    {
+      "id": "engine-dxvk",
+      "title": "DXVK draws a frame",
+      "command": ["Fable", "--cli", "case", "run", "cases/dxvk-engine-test.json"],
+      "needs": ["lab", "rosetta", "graphicalSession"],
+      "usualSeconds": 10,
+      "timeoutSeconds": 600,
+      "touches": "lab",
+      "permission": "free",
+      "covers": [
+        "Sources/Fable/App/VersionCatalog.swift",
+        "Sources/Fable/Components/CaseRunner.swift",
+        "Sources/Fable/Components/ComponentManager.swift",
+        "Sources/Fable/Components/DXVKManager.swift",
+        "Sources/Fable/Components/EngineBenchmark.swift",
+        "Sources/Fable/Components/EngineCanary.swift",
+        "Sources/Fable/Components/EngineProbe.swift",
+        "Sources/Fable/Components/EngineRuntime.swift",
+        "Sources/Fable/Components/WineEnv.swift",
+        "Sources/Fable/Components/WineLayout.swift",
+        "Sources/Fable/Components/WineManager.swift",
+        "Sources/Fable/Models/Bottle.swift",
+        "Sources/Fable/Models/BottleRuntime.swift",
+        "Sources/Fable/Models/CheckCase.swift",
+        "Sources/Fable/Models/CheckResult.swift",
+        "Sources/Fable/Models/RuntimeManifest.swift",
+        "Sources/Fable/Resources/canary",
+        "Sources/Fable/Resources/versions.json",
+        "Sources/Fable/Utilities/Lab.swift",
+        "Sources/Fable/Utilities/LabSeal.swift",
+        "Sources/Fable/Utilities/PrefixRuntimeGate.swift",
+        "Sources/Fable/Utilities/ProcessRunner.swift",
+        "Sources/Fable/ViewModels/GameLauncher.swift",
+        "cases/dxvk-engine-test.json"
       ]
     },
     {

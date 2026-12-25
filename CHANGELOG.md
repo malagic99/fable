@@ -32,6 +32,10 @@ a full quality check of Fable.
   gets, why, and what to do if something is wrong. Checked by playing 007 First
   Light over Bluetooth and Jackbox; other games may still need the mode set by
   hand.
+- **Test Engine works for DXVK.** It checks the DXVK in your bottle and says
+  whether that, and not Wine's own graphics, was used. It covers DirectX 11,
+  not DirectX 9 or 10. DXVK 3.0 fails it on the one Mac we tried: it needs a
+  graphics feature that wasn't available there.
 - **Fable remembers how your games ended.** Each game started from Fable leaves
   a small record, the last 20 for each game. "Diagnose Last Run…" now also works
   after you restart Fable.
@@ -42,6 +46,12 @@ a full quality check of Fable.
   programs so far, not with a real game.
 - **DOS and 16-bit Windows games are refused with a reason.** They can't run
   here, and used to be added and then hang without a window.
+- **A long session no longer fills the disk with its log.** Above 64 MB, Fable
+  keeps the first 8 MB and the last 32 MB, and a line in between says how much
+  was left out. This goes on if you quit Fable while the game runs. Finder can
+  show a larger size until the game ends. Old logs over 200 MB are shortened the
+  same way instead of deleted. Games started from a desktop shortcut have no
+  limit while they run. Not tested with a real game yet.
 - **An engine test that couldn't start is no longer a failed engine,** and
   cancelling a start isn't one either.
 - **Easy Anti-Cheat and PunkBuster are warnings now.** Single-player often
@@ -64,6 +74,18 @@ a full quality check of Fable.
   whether the game started, stayed, had a window and used the graphics chip.
   It can't tell whether the picture, the sound or the controls are right. Steam
   can't sign in there, so games that need it may not start.
+- **Fable finds new versions of itself again,** also when many test versions
+  came out after the last stable one. Until now it looked at the ten newest
+  releases only.
+- **Fable finds new versions of Wine again.** It looked for a file name that
+  the project no longer uses. It still offers only full releases that are newer
+  than yours, a week old, and have a checksum, and says that it hasn't been tested with
+  Fable. Bottles you have used stay on the Wine they have.
+- **Fable no longer says "up to date" when it couldn't tell.** If GitHub's
+  answer can't be read, or a newer Wine has a file Fable doesn't know, it says
+  so. After too many requests it waits until GitHub takes them again.
+- **Files that disappear are noticed.** Every address Fable downloads from is
+  asked once a day, and no version is released while one doesn't answer.
 - **The Doctor and Smart Bottle explain problems more accurately.** For
   example, the same crash on two engines no longer means that nothing can help,
   and DXVK is described as DirectX 9 to 11.
@@ -71,7 +93,9 @@ a full quality check of Fable.
 Not tested: real games. Starting and stopping was checked with small Windows
 programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT. Game runs from a terminal
 were tried with such programs and one real game; nobody has judged how it looks,
-sounds or plays there.
+sounds or plays there. The update checks and the daily check of the downloads
+were tested with made-up answers, not yet with GitHub's own. Fable hasn't been
+tested with a Wine newer than 11.10.
 
 ## v1.4.5 — 2026-12-23
 

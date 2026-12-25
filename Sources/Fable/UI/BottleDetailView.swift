@@ -770,7 +770,7 @@ struct BottleDetailView: View {
     private func backendLabel(_ backend: GraphicsBackend, bottle: Bottle) -> String {
         BackendChoices.label(
             backend,
-            engineTest: gameLauncher.engineTest(for: backend, pins: bottle.enginePins),
+            engineTest: gameLauncher.engineTest(for: backend, in: bottle),
             needsInstall: backend == .dxvk && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager))
     }
 

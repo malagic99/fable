@@ -315,6 +315,7 @@ extension CommandMode {
     private func assessment(_ game: Game, in bottle: Bottle, _ library: Library) -> GameConfidence.Assessment {
         GameConfidence.assessment(
             game, in: bottle, recipes: library.recipes, quirks: library.quirks, stats: library.stats[game.id],
+            bottles: folder.appending(path: "Bottles", directoryHint: .isDirectory),
             engineTest: { library.tests[CanaryStore.key(backend: $0, engineKey: $1)] })
     }
 

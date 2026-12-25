@@ -37,7 +37,7 @@ In capitals: what you fill in. In brackets: what you can leave out. Every comman
 | `game show ID` | One game: the evidence behind its label, play time, crashes, engine, controller mode |
 | `runs list [--game ID]` | The last runs of games started from Fable, newest first: [what ran, on what, and how it ended](RESULTS.md#run-records). At most 20 for each game |
 | `engines list` | Installed engines, their file record, and which bottles are pinned to them |
-| `engines verify COMPONENT [VERSION]` | Compares every file of an engine with its record (a few seconds). The newest version if none is given. COMPONENT is `wine`, `gptk`, `sikarugir`, `sikarugir11` or `installer-engine`: Fable keeps no record of `dxmt` and `sikarugir-template`, but `lab show` checks a lab's copies of them too |
+| `engines verify COMPONENT [VERSION]` | Compares every file of an engine with its record (a few seconds). The newest version if none is given. COMPONENT is `wine`, `gptk`, `sikarugir`, `sikarugir11` or `installer-engine`: Fable keeps no record of `dxmt` and `sikarugir-template`, and DXVK is in the bottles, but `lab show` checks a lab's copies of them too |
 | `engines tests` | Engine tests and benchmarks the app has saved. It runs none, and doesn't show a lab's runs |
 | `doctor [--log FILE] [--game ID]` | Known problems in a Wine log, or in the newest log of a game. Give one of the two |
 
@@ -45,7 +45,7 @@ In capitals: what you fill in. In brackets: what you can leave out. Every comman
 
 | Command | Does |
 |---|---|
-| `lab create [--engines ID,ID] --lab DIR` | Makes the folder and copies the installed engines into it: `wine` (which makes bottles), `sikarugir`, `sikarugir-template`, `sikarugir11`, `dxmt` and `gptk`, or the ones you name. The folder around it has to exist. A lab that is already there gets only the engines it lacks |
+| `lab create [--engines ID,ID] --lab DIR` | Makes the folder and copies the installed engines into it: `wine` (which makes bottles), `sikarugir`, `sikarugir-template`, `sikarugir11`, `dxmt`, `gptk` and `dxvk`, or the ones you name. DXVK is no engine of Fable's: the lab gets the newest and any older ones that winetricks has downloaded for a bottle, as they are, because winetricks has no checksum for them. A damaged download is left out, unless `--engines` names `dxvk`: then no lab is made. The folder around it has to exist. A lab that is already there gets only the engines it lacks |
 | `lab show --lab DIR` | The lab's engines, [which of their files changed](#changed-engine-files) since they were copied, whether a run is active, the number of runs |
 | `lab clean --lab DIR` | Stops and removes what a killed run left behind, and bottles kept with `--keep`. Results stay, but a folder in `results` without a `result.json` goes too. So do bottles that `bottle create` never finished; anything still running in the lab's bottles is stopped. The answer names them: `removedRuns`, `removedResults` and `removedBottles` |
 | `lab delete --lab DIR` | Cleans the lab, then removes it with its results |
@@ -77,7 +77,7 @@ In capitals: what you fill in. In brackets: what you can leave out. Every comman
 | `results show RUNID --lab DIR` | One result in full, and its folder |
 | `results compare BEFORE AFTER` | What changed between two results. Each is a run ID in the lab given with `--lab`, or the path of a `result.json` |
 
-`engine test` can judge `sikarugir`, `sikarugir11`, `dxmt` and `gptk`. Other backends answer `unsupported`, and so does `dxmt` with `--benchmark`: it has no DirectX 12. It never downloads: an engine that isn't in the lab gives `skipped` with the code `engine.notInstalled`.
+`engine test` can judge `sikarugir`, `sikarugir11`, `dxmt`, `gptk` and `dxvk`. Other backends answer `unsupported`, and so do `dxmt` and `dxvk` with `--benchmark`: they have no DirectX 12. `dxvk` needs `wine` in the lab too. It never downloads: an engine that isn't in the lab gives `skipped` with the code `engine.notInstalled`.
 
 Results, case files and comparisons are described in [RESULTS.md](RESULTS.md).
 
