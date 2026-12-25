@@ -32,6 +32,10 @@ a full quality check of Fable.
   gets, why, and what to do if something is wrong. Checked by playing 007 First
   Light over Bluetooth and Jackbox; other games may still need the mode set by
   hand.
+- **Test Engine works for DXVK.** It checks the DXVK in your bottle and says
+  whether that, and not Wine's own graphics, was used. It covers DirectX 11,
+  not DirectX 9 or 10. DXVK 3.0 fails it on the one Mac we tried: it needs a
+  graphics feature that wasn't available there.
 - **DOS and 16-bit Windows games are refused with a reason.** They can't run
   here, and used to be added and then hang without a window.
 - **A long session no longer fills the disk with its log.** Above 64 MB, Fable

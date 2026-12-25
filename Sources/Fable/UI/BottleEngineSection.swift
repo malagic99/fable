@@ -165,9 +165,9 @@ struct BottleEngineSection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .task(id: bottle.runtime?.engineKey(for: bottle.graphicsBackend)) {
+        .task(id: testedKey) {
             let engineKey = bottle.runtime?.engineKey(for: bottle.graphicsBackend)
-            canary = CanaryStore.latest(backend: bottle.graphicsBackend, engineKey: engineKey)
+            canary = CanaryStore.latest(backend: bottle.graphicsBackend, engineKey: testedKey)
             benchmark = BenchmarkStore.latest(backend: bottle.graphicsBackend, engineKey: engineKey)
         }
         .confirmationDialog(
@@ -179,6 +179,13 @@ struct BottleEngineSection: View {
         } message: {
             Text(moveMessage)
         }
+    }
+
+    /// What this bottle's engine test is filed under.
+    private var testedKey: String? {
+        EngineCanary.testedKey(
+            engineKey: bottle.runtime?.engineKey(for: bottle.graphicsBackend), backend: bottle.graphicsBackend,
+            driveC: bottleManager.driveCDirectory(for: bottle))
     }
 
     /// What moving does and, when the restore point holds what the last undo
@@ -240,7 +247,7 @@ struct BottleEngineSection: View {
     private func test() {
         isTesting = true
         Task {
-            canary = await gameLauncher.runCanary(backend: bottle.graphicsBackend, pins: bottle.enginePins)
+            canary = await gameLauncher.runCanary(backend: bottle.graphicsBackend, pins: bottle.enginePins, in: bottle)
             isTesting = false
         }
     }
@@ -295,9 +302,13 @@ struct BottleEngineSection: View {
             var newestPins = bottle.enginePins
             for update in updates { newestPins[update.componentID] = update.newest }
             isTesting = true
-            let trial = await gameLauncher.runCanary(backend: bottle.graphicsBackend, pins: newestPins)
+            let trial = await gameLauncher.runCanary(backend: bottle.graphicsBackend, pins: newestPins, in: bottle)
+            var current: CanaryResult?
+            if bottle.graphicsBackend == .dxvk, EngineCanary.blocksMove(trial, current: nil) {
+                current = await gameLauncher.runCanary(backend: bottle.graphicsBackend, pins: bottle.enginePins, in: bottle)
+            }
             isTesting = false
-            if trial.hasFailure || trial.neverStarted {
+            if EngineCanary.blocksMove(trial, current: current) {
                 canary = trial
                 toastCenter.error(L10n.string(trial.hasFailure ? "canary.move_blocked" : "canary.move_untested"))
                 return

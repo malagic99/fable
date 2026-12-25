@@ -52,5 +52,14 @@
     "evidence": "GitHub had no free Mac and gave the job up. .github/workflows/retry-no-mac.yml starts such a run again, up to 20 tries. Look at the job's steps before you take a red run for a failed test.",
     "date": "2026-12-24",
     "checkedBy": "agent"
+  },
+  {
+    "id": "dxvk-needs-geometry-shaders",
+    "symptom": "The engine test fails on DXVK at adapter with adapter.missing: \"Device does not support required feature 'geometryShader'\". Programs get no Direct3D device from DXVK.",
+    "applies": "DXVK 3.0 on Fable's Wine 11.10 (MoltenVK 1.4.1), seen on an M4 Pro. It is what winetricks downloaded in June 2026: it always takes the newest DXVK, so other bottles can have another version. Older versions weren't tested",
+    "status": "open",
+    "evidence": "Four runs of the engine test in a lab on 2026-12-25, all the same. DXVK's own libraries were loaded and turned the Mac's graphics driver down, because MoltenVK has no geometry shaders. Two small DirectX 9 programs, 64-bit and 32-bit, got no device for the same reason. Use Sikarugir, DXMT or Wine's built-in graphics instead.",
+    "date": "2026-12-25",
+    "checkedBy": "agent"
   }
 ]

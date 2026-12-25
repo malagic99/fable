@@ -49,8 +49,8 @@ final class LabPlace: Sendable {
             root: real.appending(path: "Components/gptk/3.0"), componentID: "gptk", version: "3.0", origin: .installed)
     }
 
-    func makeLab(_ ids: [String] = ["gptk", "dxmt", "sikarugir11", "sikarugir"], stop: StopSignal = StopSignal()) async throws -> Lab {
-        try await Lab.make(at: lab, copying: ids, from: real, stop: stop, progress: { _ in })
+    func makeLab(_ ids: [String] = ["gptk", "dxmt", "sikarugir11", "sikarugir"], stop: StopSignal = StopSignal(), optional: Set<String> = []) async throws -> Lab {
+        try await Lab.make(at: lab, copying: ids, optional: optional, from: real, stop: stop, progress: { _ in })
     }
 }
 

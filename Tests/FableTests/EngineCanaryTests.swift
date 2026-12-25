@@ -54,7 +54,7 @@ struct EngineCanaryTests {
         #expect(result.hasFailure)
         #expect(result.firstProblem?.id == .rendererLoads)
         // An engine that can't be tested claims nothing either.
-        let unsupported = EngineCanary.unsupportedResult(backend: .dxvk, engineKey: nil)
+        let unsupported = EngineCanary.unsupportedResult(backend: .crossover, engineKey: nil)
         #expect(!unsupported.allPassed)
         #expect(!unsupported.hasFailure)
         #expect(CanaryResult(backend: .sikarugir, engineKey: nil, manifestID: nil, date: .now,
@@ -142,8 +142,9 @@ struct EngineCanaryTests {
         #expect(EngineCanary.supports(.dxmt) == !DXMTManager.isHeldBack)
         #expect(EngineCanary.programArguments(for: .dxmt) == ["no-d3d12"])
         #expect(EngineCanary.programArguments(for: .sikarugir).isEmpty)
-        // Their Direct3D lives in the bottle's own setup, or in someone else's install.
-        #expect(!EngineCanary.supports(.dxvk))
+        #expect(EngineCanary.supports(.dxvk))
+        #expect(EngineCanary.programArguments(for: .dxvk) == ["no-d3d12"])
+        // Wine's own Direct3D, and someone else's install.
         #expect(!EngineCanary.supports(.crossover))
         #expect(!EngineCanary.supports(.off))
     }
@@ -324,7 +325,7 @@ struct EngineCanaryTests {
             backend: .sikarugir, engineKey: nil, manifestID: nil, date: .now, durationSeconds: 8,
             rungs: EngineCanary.rungs(output: healthy, exit: .exited(0), errorTail: ""), fableVersion: nil)
         #expect(!passed.summaryText.contains("%"))
-        #expect(!EngineCanary.unsupportedResult(backend: .dxvk, engineKey: nil).summaryText.contains("%"))
+        #expect(!EngineCanary.unsupportedResult(backend: .crossover, engineKey: nil).summaryText.contains("%"))
     }
 
     /// The canary programs are committed binaries. They may only change

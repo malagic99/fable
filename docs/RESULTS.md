@@ -68,7 +68,7 @@ The values in the examples are made up, and the hashes are shortened. Real ones 
 | `measurements` | Timings of a [benchmark](#steps), or numbers about a [game](#steps-of-a-game) |
 | `matchesObserved` | Whether every step ended as the case file says it did before. Left out when the case says nothing, when a different engine or bottle was allowed, and when the run was interrupted or never started |
 | `findings` | Known problems that Fable Doctor saw in what Wine printed. Hints that never change `status`. They can come from Wine setting up the throwaway prefix, and have nothing to do with the program. For a game, `game.needsSteam` can be among them: it has Steam's library or came from Steam, which can't sign in inside a lab |
-| `filesID` | A hash over all of the engine's files, taken just before the run: don't change the engine during one. Change one file and it is another ID. `sikarugir-template` has none: it is already part of the engine's files. In a DXMT run `sikarugir11` has none either: DXMT runs on the copy of it in its own folder, and `dxmt`'s ID covers that |
+| `filesID` | A hash over all of the engine's files, taken just before the run: don't change the engine during one. Change one file and it is another ID. `sikarugir-template` has none: it is already part of the engine's files. In a DXMT run `sikarugir11` has none either: DXMT runs on the copy of it in its own folder, and `dxmt`'s ID covers that. A DXVK run has two: `wine` and `dxvk` |
 | `matchesRecord` | Whether those files are the ones Fable recorded when it set the engine up. Left out when there is no record |
 | `commit`, `dirty` | The source Fable was built from, and whether it had uncommitted changes. Left out when unknown, as in a build you started yourself: `scripts/check.py` records them |
 | `bottle` | Only for a game: the bottle's `id` and `name`, its `stateID` before the run, and the version of `windows` it reports |
@@ -111,13 +111,15 @@ Fable's engine test climbs these in order. What it couldn't get to, or couldn't 
 | Step | Passed when |
 |---|---|
 | `windowsProgram` | Wine started, made a bottle and ran a Windows program |
-| `rendererLoads` | The Direct3D libraries loaded |
-| `direct3D12` | A Direct3D 12 device and command queue were created. Not part of the DXMT test: DXMT has no Direct3D 12 |
+| `rendererLoads` | The Direct3D libraries loaded. On DXVK they also have to be DXVK's own, not Wine's: Wine says whose library it loaded, and DXVK names its version. The rest is `skipped` if they aren't |
+| `direct3D12` | A Direct3D 12 device and command queue were created. Not part of the DXMT test: DXMT has no Direct3D 12. DXVK has none either: there the step is `unsupported` and not `required` |
 | `adapter` | A graphics adapter was reported |
 | `direct3D11` | A Direct3D 11 device was created. On DXMT it also has to be DXMT's own, not Wine's |
 | `present` | A frame was shown in a small window |
 
 **The benchmark** has `libraries`, `device`, `window`, `swapchain`, `shaders`, `pipeline`, `present`, `phase.draws` and `phase.shade`. The two phases give the measurements `draws` (many small draw calls, mostly work for the processor) and `shade` (one heavy shader, for the graphics chip): the median time of a frame, in milliseconds.
+
+**On DXVK** the test covers DirectX 11 in a 64-bit program. DirectX 9 and 10, and 32-bit programs, aren't tested. The test turns on two logs that a game doesn't get, Wine's `+loaddll` and DXVK's own, and nothing else is different from a launch. When DXVK turns the graphics driver down, `detail` has its reason.
 
 Both get one more step, `programEnded`, only when every step passed and the program then hung, crashed or stopped short, or a signal ended Wine. It is `inconclusive`.
 
@@ -181,6 +183,7 @@ Fable starts the game as the app would, and looks at it from outside twice a sec
 | `engine.notInstalled` | The engine isn't in the lab. `skipped` |
 | `engine.differs` | The engine's files aren't the ones the case names, so nothing ran. `inconclusive` |
 | `dll.notLoaded` | A Direct3D library didn't load |
+| `dll.notDXVK` | The Direct3D libraries weren't DXVK's, but Wine's own or another program's. `inconclusive` if Wine didn't say whose they were |
 | `d3d12.failed` | No Direct3D 12 device or command queue. In the benchmark also: shaders, pipeline or a phase failed |
 | `d3d11.failed` | No Direct3D 11 device |
 | `d3d11.notDXMT` | The Direct3D 11 device came from Wine, not from DXMT |
