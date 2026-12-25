@@ -23,6 +23,7 @@
 "wall.section.native"         = "Mac nativo";
 "confidence.verified"         = "verificado";
 "confidence.caveat"           = "funciona com ajustes";
+"confidence.limited"          = "online improvável";
 "confidence.blocked"          = "não funciona";
 "confidence.unknown"          = "não testado";
 
@@ -422,6 +423,7 @@
 "backend.note.failed_elsewhere" = "falhou nos testes do Fable";
 "backend.note.needs_install" = "precisa de uma instalação única";
 "backend.recommended.recipe" = "Recomendado: %@ — uma configuração testada para este jogo o usa.";
+"backend.recommended.unconfirmed_recipe" = "Sugerido: %@ — uma configuração para este jogo o usa, mas o Fable não confirmou que funciona.";
 "backend.recommended.marker" = "Recomendado: %1$@ — a pasta do jogo mostra %2$@, que precisa de um caminho moderno de DirectX 12.";
 "backend.recommended.flagship" = "Recomendado: %@ — o padrão do Fable para a maioria dos jogos. Nada específico se sabe sobre este.";
 "backend.recommended.use" = "Usar";
@@ -519,6 +521,7 @@
 /* Health badge (glyph + label + colour; never colour alone) */
 "health.verified"               = "Verificado";
 "health.tweaks"                 = "Funciona com ajustes";
+"health.limited"                = "Online improvável";
 "health.blocked"                = "Não funciona";
 "health.played"                 = "Jogado neste Mac";
 "health.engine_checked"         = "Motor testado";
@@ -552,7 +555,7 @@
 "When on, Fable asks GitHub for a newer release when it starts, at most once an hour." = "Quando ativado, o Fable pergunta ao GitHub se há uma versão nova ao iniciar, no máximo uma vez por hora.";
 
 /* Launch notices (2026-11-11) */
-"launch.smart_bottle.recipe" = "O Smart Bottle configurou “%@” com %@ a partir da configuração conhecida.";
+"launch.smart_bottle.recipe" = "O Smart Bottle configurou “%@” com %@, a partir da configuração do Fable para este jogo.";
 "launch.smart_bottle.scan" = "O Smart Bottle configurou “%@” com %@ com base no que está na pasta.";
 "launch.smart_bottle.bottle_wide" = "Também aplicou predefinições de taxa de quadros estável a toda a garrafa “%@”.";
 "launch.smart_bottle.change_it" = "Pode alterar isto nas definições do jogo.";
@@ -634,15 +637,18 @@
 
 /* Why a confidence label says what it says */
 "evidence.recipe" = "Existe uma configuração testada para este jogo e esta garrafa usa-a (%@).";
-"evidence.recipe_other_backend" = "A configuração testada usa %@. Esta garrafa usa %@, que não foi testado com este jogo.";
-"evidence.played" = "Jogado %@ neste Mac sem falhas registadas. Problemas visuais não foram verificados.";
-"evidence.played_on" = "Jogado %@ neste Mac com %@, sem falhas registadas. Problemas visuais não foram verificados.";
-"evidence.played_other_engine" = "Jogado %@ com outro motor. Ainda não foi jogado com o que esta garrafa usa agora.";
-"evidence.little_play" = "Apenas %@ de jogo aqui até agora — muito pouco para avaliar.";
-"evidence.crashed" = "Falhou da última vez que foi executado aqui.";
-"evidence.none" = "Ainda não há configuração testada nem tempo de jogo neste Mac.";
-"evidence.engine_checked" = "%1$@ passou no teste de motor do Fable neste Mac em %2$@. O jogo ainda não foi jogado aqui.";
-"evidence.engine_test_failed" = "O motor desta garrafa não passou no teste de motor do Fable em “%@”. O jogo ainda pode funcionar; nada foi jogado aqui ainda.";
+"evidence.recipe_other_backend" = "A configuração testada usa %@. Esta garrafa usa %@, que esse teste não cobre.";
+"evidence.played" = "Jogado %@ neste Mac. Problemas visuais não foram verificados.";
+"evidence.played_on" = "Jogado %@ neste Mac com %@. Problemas visuais não foram verificados.";
+"evidence.played_other_engine" = "Jogado %@ com outro motor. O Fable registrou menos de 15 minutos com o que esta garrafa usa agora.";
+"evidence.little_play" = "O Fable registrou apenas %@ de jogo aqui até agora — muito pouco para avaliar.";
+"evidence.crashed" = "Falhou da última vez que foi executado com este backend gráfico.";
+"evidence.none" = "Ainda não há configuração testada nem tempo de jogo registrado neste Mac.";
+"evidence.unconfirmed_recipe" = "Há uma configuração para este jogo (%@), mas o Fable não confirmou que funciona.";
+"recipe.suggested" = "Sugerido:";
+"recipe.unconfirmed" = "Configuração não confirmada: %@";
+"evidence.engine_checked" = "%1$@ passou no teste de motor do Fable neste Mac em %2$@. Isso não diz nada sobre este jogo: o Fable registrou menos de 15 minutos de jogo neste motor.";
+"evidence.engine_test_failed" = "O motor desta garrafa não passou no teste de motor do Fable em “%@”. O jogo ainda pode funcionar; o Fable registrou menos de 15 minutos de jogo neste motor.";
 
 /* Rosetta setup */
 "Rosetta" = "Rosetta";
@@ -987,9 +993,12 @@
 "install.data_not_extracted" = "Os dados do jogo estão em arquivos .bin que o Fable não consegue descompactar diretamente, por isso nada foi adicionado. Use “Executar instalador no Wine”.";
 "anticheat.punkbuster.title" = "O jogo online com PunkBuster não vai funcionar";
 "anticheat.punkbuster.detail" = "O PunkBuster, o antitrapaça deste jogo, não funciona no Wine. Se o jogo tiver um modo para um jogador, isso não o afeta.";
-"anticheat.punkbuster.suggestion" = "Sem problema para um jogador. Se você quer jogar online, não vai funcionar no Fable.";
+"anticheat.punkbuster.suggestion" = "O modo para um jogador pode funcionar, mas o Fable não testou este jogo. O jogo online não vai funcionar no Fable.";
+"anticheat.untested.title" = "Jogo online não testado no Mac (%@)";
+"anticheat.untested.detail" = "O antitrapaça deste jogo funciona no Linux. Não foi testado se o jogo online funciona no Fable.";
+"anticheat.untested.suggestion" = "Se você quer jogar online, experimente antes de contar com isso.";
 "anticheat.eac.title" = "Easy Anti-Cheat: um jogador pode funcionar, online não";
-"anticheat.eac.detail" = "Este jogo vem com o Easy Anti-Cheat. No Wine ele costuma rodar em modo offline: o jogo abre e o modo para um jogador funciona, mas os modos online não se conectam.";
+"anticheat.eac.detail" = "Este jogo vem com o Easy Anti-Cheat. No Wine ele costuma rodar em modo offline: o modo para um jogador pode funcionar, mas os modos online não se conectam. Um jogo que só funciona online não pode ser jogado.";
 "anticheat.eac.suggestion" = "Jogue nos modos para um jogador ou offline.";
 
 // MARK: Problem report

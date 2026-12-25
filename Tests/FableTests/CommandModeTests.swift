@@ -457,6 +457,14 @@ struct CommandModeTests {
         func evidence() async throws -> [String: Any] { try await run(lab, "game", "show", id).object["evidence"] as? [String: Any] ?? [:] }
         #expect(try await evidence()["code"] as? String == "none")
 
+        // A shared file's word is shown as that, and earns no label.
+        let recipe = GameRecipe(name: "Shared", executables: ["zz-test-game.exe"], backend: .sikarugir11,
+                                metalFX: false, frameRateCap: nil, note: "")
+        try lab.write(try UserRecipeStore.encoded(recipe), "Recipes/a.fablerecipe")
+        #expect(try await evidence()["code"] as? String == "unconfirmedRecipe")
+        #expect(try await evidence()["recipeSource"] as? String == "imported")
+        #expect(try await run(lab, "games", "list").list.first?["label"] as? String == "unknown")
+
         let passed = CanaryResult(
             backend: .sikarugir11, engineKey: "sikarugir11=11.0_1", date: .now, durationSeconds: 1,
             rungs: CanaryRung.ID.allCases.map { CanaryRung(id: $0, status: .passed) })
@@ -468,12 +476,6 @@ struct CommandModeTests {
         #expect(try await evidence()["code"] as? String == "played")
         #expect(try await run(lab, "game", "show", id).object["secondsPlayed"] as? Double == 3600)
         #expect(try await run(lab, "game", "show", id).object["lastPlayedAt"] != nil)
-
-        // "Verified" on a shared file's word has to show it.
-        let recipe = GameRecipe(name: "Shared", executables: ["zz-test-game.exe"], backend: .sikarugir11,
-                                metalFX: false, frameRateCap: nil, note: "")
-        try lab.write(try UserRecipeStore.encoded(recipe), "Recipes/a.fablerecipe")
-        #expect(try await evidence()["recipeSource"] as? String == "imported")
     }
 
     @Test

@@ -75,7 +75,11 @@ import Testing
         #expect(r?.backend == .sikarugir)
         // Only the backend is recorded so far — the summary must not claim
         // a cap or MetalFX nobody has measured.
-        #expect(r?.configSummary == "Tested: \(GraphicsBackend.sikarugir.shortName).")
+        #expect(r?.configSummary == "\(L10n.string("recipe.suggested")) \(GraphicsBackend.sikarugir.shortName).")
+        // Nor that it was tested: no play is recorded.
+        #expect(r?.isConfirmed == false)
+        #expect(r?.finding.title.hasPrefix("Known") == false)
+        #expect(GameRecipeCatalog.all.filter { !$0.isConfirmed }.count == 1)
     }
 
     @Test

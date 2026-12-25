@@ -119,10 +119,10 @@ enum BottleTemplateCatalog {
             ]
         ),
         BottleTemplate(
-            id: "d3d12-gptk",
-            name: "Cutting Edge (GPTK / D3D12)",
-            summary: "Apple Game Porting Toolkit with D3DMetal 4. DX12 titles.",
-            graphicsBackend: .gptk,
+            id: "modern-sikarugir",
+            name: "Modern Games (DirectX 12)",
+            summary: "DirectX 11 and 12 via Sikarugir, Fable's default engine. Visual C++ pre-installed.",
+            graphicsBackend: .sikarugir,
             dependencyIDs: ["vcredist-x64", "vcredist-x86"],
             winetricksVerbs: []
         ),

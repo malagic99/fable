@@ -1043,7 +1043,7 @@ final class BottleManager: ObservableObject {
             return nil
         }
 
-        // 1. A validated recipe is authoritative and needs no scan.
+        // 1. A built-in recipe is authoritative and needs no scan.
         if let backend = SmartBackendSelector.recipeBackend(game: game, bottleBackend: bottle.graphicsBackend) {
             return backend
         }

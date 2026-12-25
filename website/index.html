@@ -310,7 +310,7 @@ html { scroll-snap-type: y mandatory; }
     <div class="wrap"><div class="copy">
       <div class="kicker">Proof</div>
       <h2>Six checks. The last one is a real frame.</h2>
-      <p>Before your games depend on an engine, Fable tests it in a throwaway bottle. A pass proves the engine works on this Mac, not that a particular game does.</p>
+      <p>Fable can test an engine in a throwaway bottle, and always does before it moves one of yours to a newer engine. A pass proves the engine works on this Mac, not that a particular game does.</p>
       <ol class="rungs" id="rungs"></ol>
     </div></div>
   </section>
@@ -485,10 +485,9 @@ html { scroll-snap-type: y mandatory; }
   function setEngine(i, cap) { engine = i; blocked = i < 0; drawRoute(i); if (cap && i >= 0) rCap.textContent = cap; if (window.__recolor) window.__recolor(); }
   // what Fable's scanner and recipe catalog do with each game (CompatibilityScanner, GameRecipeCatalog)
   /* ---------- search: Fable's tested setups + AreWeAntiCheatYet (MIT) ---------- */
-  // recipes from Fable's GameRecipeCatalog: [name, engine index, cap, MetalFX, tip]
+  // confirmed recipes from Fable's GameRecipeCatalog: [name, engine index, cap, MetalFX, tip]
   const RECIPES = [
     ['ACE COMBAT 8: WINGS OF THEVE', 1, 0, false, 'Denuvo stops it on Wine 10. Start Steam first.'],
-    ['ACE COMBAT 7: SKIES UNKNOWN', 0, 0, false, 'Launched through Steam in the bottle.'],
     ['Ready or Not', 0, 120, true, 'Drop the cap to 60 if a long session slips.'],
     ['DEATHLOOP', 0, 60, true, 'Lower textures a notch if it slows over time.'],
     ['S.T.A.L.K.E.R. 2: Heart of Chornobyl', 0, 60, true, 'It needs DirectX 12, which the Vulkan route doesn’t have.'],
@@ -501,7 +500,9 @@ html { scroll-snap-type: y mandatory; }
   const ALIAS = { gta: 'grand theft auto', cod: 'call of duty', cs: 'counter strike', cs2: 'counter strike', csgo: 'counter strike global offensive', rdr: 'red dead redemption', rdr2: 'red dead redemption 2', tf2: 'team fortress 2', l4d2: 'left 4 dead 2', r6: 'rainbow six', gtav: 'grand theft auto v', gta5: 'grand theft auto v', poe: 'path of exile', eso: 'elder scrolls online' };
   const DB = [];
   RECIPES.forEach(r => DB.push({ name: r[0], key: norm(r[0]), recipe: r }));
-  AC.forEach(([n, st, chk]) => { const key = norm(n); const hit = DB.find(d => d.key === key); if (hit) Object.assign(hit, { st, chk }); else DB.push({ name: n, key, st, chk }); });
+  // as in AntiCheatDatabase: these two only stand in the way online ('O'), and how VAC and FairFight do on a Mac isn't known ('V')
+  const onlineOnly = chk => /^(Easy Anti-Cheat|PunkBuster)$/i.test(chk);
+  AC.forEach(([n, status, chk]) => { const st = status === 'B' && onlineOnly(chk) ? 'O' : status === 'S' && /^(VAC|FairFight)(, (VAC|FairFight))*$/.test(chk) ? 'V' : status; const key = norm(n); const hit = DB.find(d => d.key === key); if (hit) Object.assign(hit, { st, chk }); else DB.push({ name: n, key, st, chk }); });
   // an edition (Enhanced, Remastered, GOTY…) shares its base game's anti-cheat record
   const ED = /( (enhanced|remastered|definitive edition|goty edition|game of the year|complete edition|anniversary edition|\d{4} edition))+$/;
   POP.forEach(([n, mac, tier, reports]) => {
@@ -510,7 +511,7 @@ html { scroll-snap-type: y mandatory; }
     const base = DB.find(d => d.st && d.key === key.replace(ED, ''));
     DB.push(Object.assign({ name: n, key, mac: !!mac, pop: true, pdb }, base ? { st: base.st, chk: base.chk } : {}));
   });
-  const TAG = { D: ['won’t run', 'r'], B: ['won’t run', 'r'], S: ['online unlikely', 'w'], P: ['needs setup', 'w'], C: ['needs setup', 'w'], R: ['anti-cheat runs', 'k'] };
+  const TAG = { D: ['won’t run', 'r'], B: ['won’t run', 'r'], S: ['online unlikely', 'w'], O: ['online unlikely', 'w'], P: ['online unlikely', 'w'], C: ['online unlikely', 'w'], V: ['online untested', 'x'], R: ['anti-cheat runs', 'k'] };
   const tagOf = d => d.st === 'D' || d.st === 'B' ? TAG[d.st] : d.mac ? ['Mac version', 'k'] : d.recipe ? ['tested setup', 'g'] : d.st ? TAG[d.st] : d.pdb && d.pdb.tier === 'borked' ? ['broken on Linux too', 'r'] : ['estimate', 'x'];
   function search(q) {
     let k = norm(q); if (!k) return [];
@@ -533,7 +534,7 @@ html { scroll-snap-type: y mandatory; }
   function choose(d, raw) {
     hits.hidden = true; q.setAttribute('aria-expanded', 'false');
     q.value = d ? d.name : raw;
-    const L = [['k', 'look', d ? d.name : `“${raw}”`]]; let eng = 0, cap = 'ESTIMATE · FABLE TESTS THE ENGINE FIRST';
+    const L = [['k', 'look', d ? d.name : `“${raw}”`]]; let eng = 0, cap = 'ESTIMATE · NOT TESTED WITH THIS GAME';
     if (d && d.mac && !(d.st === 'D' || d.st === 'B')) {
       L.push(['g', 'find', 'a Mac version on Steam']);
       L.push(['g', 'skip', 'no bottle needed. Play the Mac version.']);
@@ -543,8 +544,11 @@ html { scroll-snap-type: y mandatory; }
       L.push(['r', 'stop', 'no engine helps. Fable says so before you download.']);
       eng = -1; cap = 'TOLD BEFORE YOU DOWNLOAD';
     } else {
-      if (d && d.st === 'S') L.push(['w', 'find', `${d.chk} · works on Linux, not on a Mac. Expect single-player.`]);
-      else if (d && (d.st === 'P' || d.st === 'C')) L.push(['w', 'find', `${d.chk} · may need a launch option`]);
+      if (d && d.st === 'S') L.push(['w', 'find', `${d.chk} · works on Linux, not on a Mac. Single-player at best.`]);
+      else if (d && d.st === 'O') L.push(['w', 'find', `${d.chk} · online play won’t work. Single-player may.`]);
+      else if (d && d.st === 'V') L.push(['x', 'find', `${d.chk} · works on Linux. Online play isn’t tested on a Mac.`]);
+      else if (d && d.st === 'P') L.push(['w', 'find', `${d.chk} · support announced for Linux, not there yet`]);
+      else if (d && d.st === 'C') L.push(['w', 'find', `${d.chk} · may need a launch option`]);
       else if (d && d.st === 'R') L.push(['g', 'find', `${d.chk} · runs under Wine`]);
       else L.push(['x', 'find', d ? 'no anti-cheat on record' : 'no record yet']);
       if (d && d.pdb) L.push([d.pdb.tier === 'borked' ? 'r' : d.pdb.tier === 'bronze' ? 'w' : 'x', 'linux', `ProtonDB ${d.pdb.tier}, ${d.pdb.reports.toLocaleString('en')} reports. Proton is not a Mac, so it’s a hint, not a verdict.`]);
@@ -553,11 +557,11 @@ html { scroll-snap-type: y mandatory; }
         L.push(['g', 'match', 'tested setup']);
         L.push(['g', 'pick', [engines[e][0], fps ? fps + ' fps cap' : '', mfx ? 'MetalFX' : ''].filter(Boolean).join(' · ')]);
         L.push(['x', 'tip', tip]);
-        cap = d.st === 'S' || d.st === 'P' || d.st === 'C' ? 'TESTED SETUP · WITH A CAVEAT' : 'TESTED SETUP · BOTTLED BY FABLE';
+        cap = d.st === 'S' || d.st === 'O' || d.st === 'P' || d.st === 'C' ? 'TESTED SETUP · WITH A CAVEAT' : 'TESTED SETUP · BOTTLED BY FABLE';
       } else {
         L.push(['x', 'match', 'no tested setup']);
-        L.push(['g', 'pick', 'Sikarugir, the default. Engine tested on your Mac first.']);
-        if (d && d.st === 'S') cap = 'ESTIMATE · ONLINE PLAY UNLIKELY';
+        L.push(['g', 'pick', 'Sikarugir, the default.']);
+        if (d && 'SOPC'.includes(d.st || '-')) cap = 'ESTIMATE · ONLINE PLAY UNLIKELY';
         if (d && d.pdb && d.pdb.tier === 'borked') { L[L.length - 1] = ['w', 'pick', 'Sikarugir, the default, but expect trouble: it’s broken on Linux too.']; cap = 'ESTIMATE · LIKELY BROKEN'; }
       }
     }
@@ -588,8 +592,8 @@ html { scroll-snap-type: y mandatory; }
   rungNames.forEach(n => { const li = document.createElement('li'); li.innerHTML = '<i></i><span>' + n + '</span>'; rungsEl.append(li); });
 
   const labels = [
-    ['Verified', '#1f9d57', 'A tested setup for this game, on the engine this bottle actually runs.', 'Ace Combat 8 · Sikarugir 11 · single-player'],
-    ['Played here', '#3a74ff', 'At least 15 minutes on this engine with no crash. Not checked for visual problems.', 'CONTROL Resonant · Sikarugir 11'],
+    ['Verified', '#1f9d57', 'A tested setup for this game, on the engine this bottle actually runs.', 'Ready or Not · Sikarugir (Wine 10) · about 4 hours'],
+    ['Played here', '#3a74ff', 'At least 15 minutes on this engine, and no crash the last time. Not checked for visual problems.', 'Your game · 3 hours on Sikarugir 11'],
     ['Won’t run', '#d62f35', 'Its anti-cheat blocks Wine. Fable tells you before you download.', 'Destiny 2 · BattlEye']
   ];
   let labelSel = 0;
@@ -769,8 +773,8 @@ html { scroll-snap-type: y mandatory; }
   // three labelled bottles
   const trio = new THREE.Group();
   const trioB = [
-    makeBottle({ tint: '#7fd3a3', opacity: .42, label: { app: 'Verified', name: 'Ace Combat 8', vint: 'SIKARUGIR 11.0_1', ink: '#1f9d57' }, cap: '#1f9d57' }),
-    makeBottle({ tint: '#8fb0ff', opacity: .42, label: { app: 'Played here', name: 'CONTROL Resonant', vint: 'SIKARUGIR 11.0_1', ink: '#3a74ff' }, cap: '#3a74ff' }),
+    makeBottle({ tint: '#7fd3a3', opacity: .42, label: { app: 'Verified', name: 'Ready or Not', vint: 'SIKARUGIR 10.0_4', ink: '#1f9d57' }, cap: '#1f9d57' }),
+    makeBottle({ tint: '#8fb0ff', opacity: .42, label: { app: 'Played here', name: 'Your game', vint: 'SIKARUGIR 11.0_1', ink: '#3a74ff' }, cap: '#3a74ff' }),
     makeBottle({ tint: '#f29a9a', opacity: .42, label: { app: 'Won’t run', name: 'Destiny 2', vint: 'BATTLEYE · BLOCKED ON WINE', ink: '#d62f35' }, cap: '#d62f35', wax: true })
   ];
   trioB.forEach((b, i) => { b.position.x = (i - 1) * 1.45; const s = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), shadowMat.clone()); s.rotation.x = -Math.PI / 2; s.position.y = .002; s.material.opacity = .9; b.add(s); trio.add(b); });
@@ -785,8 +789,8 @@ html { scroll-snap-type: y mandatory; }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
     const swap = (b, lab) => { const t = labelTexture(lab); b.userData.label.material.map = t; b.userData.label.material.needsUpdate = true; };
     swap(main, { app: 'Steam · DirectX 12', name: 'Steam Ready', vint: 'SIKARUGIR 10.0_4 · PINNED', ink: '#2f4bff' });
-    swap(trioB[0], { app: 'Verified', name: 'Ace Combat 8', vint: 'SIKARUGIR 11.0_1', ink: '#1f9d57' });
-    swap(trioB[1], { app: 'Played here', name: 'CONTROL Resonant', vint: 'SIKARUGIR 11.0_1', ink: '#3a74ff' });
+    swap(trioB[0], { app: 'Verified', name: 'Ready or Not', vint: 'SIKARUGIR 10.0_4', ink: '#1f9d57' });
+    swap(trioB[1], { app: 'Played here', name: 'Your game', vint: 'SIKARUGIR 11.0_1', ink: '#3a74ff' });
     swap(trioB[2], { app: 'Won’t run', name: 'Destiny 2', vint: 'BATTLEYE · BLOCKED ON WINE', ink: '#d62f35' });
     swap(ghost, { app: 'Restore point', name: 'Steam Ready', vint: 'AS IT WAS', ink: '#0f8a95' });
   });

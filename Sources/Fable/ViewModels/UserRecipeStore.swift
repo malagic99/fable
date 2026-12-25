@@ -9,8 +9,7 @@ struct RecipeDocument: Codable, Sendable {
 }
 
 /// User-imported game recipes — the "shareable recipes" half of the catalog.
-/// A user recipe for a given exe overrides the built-in `GameRecipeCatalog`, so
-/// someone can drop in a community setup and have it take effect immediately.
+/// Fable suggests one for a game it has no tested setup for, see `bestRecipe`.
 @MainActor
 final class UserRecipeStore: ObservableObject {
     @Published private(set) var recipes: [GameRecipe] = []
@@ -28,6 +27,13 @@ final class UserRecipeStore: ObservableObject {
             .lastPathComponent.lowercased()
         guard !exe.isEmpty else { return nil }
         return recipes.first { $0.executables.contains(exe) }
+    }
+
+    /// The recipe to show for a game: one that Fable tested, else an imported
+    /// one, else Fable's own that isn't confirmed.
+    func bestRecipe(forExecutablePath path: String) -> GameRecipe? {
+        let own = GameRecipeCatalog.recipe(forExecutablePath: path)
+        return own?.isConfirmed == true ? own : recipe(forExecutablePath: path) ?? own
     }
 
     /// Imports a `.fablerecipe` file into the user store and returns it.
@@ -71,7 +77,8 @@ final class UserRecipeStore: ObservableObject {
             frameRateCap: bottle.performance.frameRateCap,
             note: "Shared Fable recipe for \(game.name).",
             // Only a choice someone made carries over; automatic re-detects.
-            controllerMode: game.controllerMode == .automatic ? nil : game.controllerMode
+            controllerMode: game.controllerMode == .automatic ? nil : game.controllerMode,
+            isConfirmed: false
         )
     }
 

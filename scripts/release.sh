@@ -79,7 +79,8 @@ prepare)
     else
         python3 scripts/set-website-version.py "$VERSION"
     fi
-    swift test 2>&1 | tail -1
+    # Not plain `swift test`: that works in the folder of the real Fable.
+    scripts/check.py run unit
     ;;
 publish|dry-run)
     TITLE="${3:?title required for $MODE}"

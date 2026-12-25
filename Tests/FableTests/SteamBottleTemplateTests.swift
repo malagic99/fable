@@ -23,6 +23,14 @@ import Testing
         }
     }
 
+    /// One promised DirectX 12 on an engine whose own test fails, see
+    /// gptk-engine-test-fails in docs/known-issues.json.
+    @Test
+    func noTemplateUsesAnEngineThatFailsItsTest() {
+        #expect(BottleTemplateCatalog.all.allSatisfy { ![.gptk, .dxvk].contains($0.graphicsBackend) })
+        #expect(BottleTemplateCatalog.all.first { $0.name.contains("DirectX 12") }?.graphicsBackend == .sikarugir)
+    }
+
     @Test
     func steamTemplateChainsBackendAndDependencies() throws {
         let steam = try #require(

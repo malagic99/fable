@@ -284,7 +284,7 @@ They are not side quests; each is a later consumer or a source of evidence.
 
 ## 🌱 Ongoing — grow the recipe catalog
 
-Eight catalog entries. The intake pipe (Share This Setup) exists but the
+Seven catalog entries, six of them confirmed. The intake pipe (Share This Setup) exists but the
 catalog is thin. Every game tuned becomes a recipe, on the backend it was
 actually tested on. Never fake a "Tested:".
 
@@ -436,7 +436,9 @@ already be done.*
 
 ## How we work (keep)
 
-- Build fully — no TODOs. `swift build` + `swift test`; CI runs both on every PR.
+- Build fully — no TODOs. `swift build`, then `scripts/check.py run unit`, never
+  plain `swift test`. Local checks on the exact commit decide a merge; CI runs
+  too, but nothing waits for it.
 - New UI strings get es/pt entries or the localization gate fails the build.
 - New wine-spawning helpers MUST call `PrefixRuntimeGate` (one live Wine per
   prefix).

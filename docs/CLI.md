@@ -202,7 +202,7 @@ What to do about the codes of the lab, its bottles, games, cases and results. A 
 
 ## What an answer does and doesn't say
 
-- `label` is what Fable shows on the game. `played` means it ran here, not that it plays well, and `engineChecked` is about the engine, not the game. A `verified` label with `recipeSource: "imported"` rests on a file someone shared.
+- `label` is what Fable shows on the game. `played` means it ran here, not that it plays well, and `engineChecked` is about the engine, not the game. `verified` needs a setup Fable tested, on the backend the game uses. One from a file someone shared never earns it: with no play, crash, anti-cheat finding or engine test, the evidence is `unconfirmedRecipe`. `limited` means that the anti-cheat gets in the way online; single-player may work. It doesn't look at play here: see `secondsPlayed`.
 - `newest` is the highest version on disk. A bottle with no pin usually runs it, but Sikarugir 11 and DXMT run the version this Fable was made for.
 - A Doctor answer with no findings means that no known problem matched, not that the game is healthy.
 - `engines verify` says `notChecked`, with a problem, when an engine has no record. An `adopted` record was made from an engine that was already there, so it only shows changes since then.

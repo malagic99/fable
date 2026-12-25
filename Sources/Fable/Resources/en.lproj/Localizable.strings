@@ -27,6 +27,7 @@
 "wall.section.native"         = "Native Mac";
 "confidence.verified"         = "verified";
 "confidence.caveat"           = "works with tweaks";
+"confidence.limited"          = "online unlikely";
 "confidence.blocked"          = "won't run";
 "confidence.unknown"          = "untested";
 
@@ -125,6 +126,7 @@
 "backend.note.failed_elsewhere" = "failed in Fable’s tests";
 "backend.note.needs_install" = "needs a one-time install";
 "backend.recommended.recipe" = "Recommended: %@ — a tested setup for this game uses it.";
+"backend.recommended.unconfirmed_recipe" = "Suggested: %@ — a setup for this game uses it, but Fable hasn’t confirmed that it works.";
 "backend.recommended.marker" = "Recommended: %1$@ — the game’s folder shows %2$@, which needs a modern DirectX 12 path.";
 "backend.recommended.flagship" = "Recommended: %@ — Fable’s default for most games. Nothing specific is known about this one.";
 "backend.recommended.use" = "Use It";
@@ -194,6 +196,7 @@
 /* Health badge (glyph + label + colour; never colour alone) */
 "health.verified"               = "Verified";
 "health.tweaks"                 = "Works with tweaks";
+"health.limited"                = "Online unlikely";
 "health.blocked"                = "Won’t run";
 "health.played"                 = "Played on this Mac";
 "health.engine_checked"         = "Engine checked";
@@ -206,7 +209,7 @@
 "steambridge.download_failed"   = "steamcmd didn't finish the download. Check the Terminal window, then try again.";
 
 /* Launch notices (2026-11-11) */
-"launch.smart_bottle.recipe" = "Smart Bottle set “%@” to %@ from its known setup.";
+"launch.smart_bottle.recipe" = "Smart Bottle set “%@” to %@, from Fable’s setup for this game.";
 "launch.smart_bottle.scan" = "Smart Bottle set “%@” to %@ based on what's in its folder.";
 "launch.smart_bottle.bottle_wide" = "It also applied steady-frame-rate defaults to the whole “%@” bottle.";
 "launch.smart_bottle.change_it" = "Change it in the game's settings.";
@@ -277,15 +280,18 @@
 
 /* Why a confidence label says what it says */
 "evidence.recipe" = "A tested setup for this game, and this bottle runs it (%@).";
-"evidence.recipe_other_backend" = "The tested setup uses %@. This bottle uses %@, which has not been tested for this game.";
-"evidence.played" = "Played %@ on this Mac with no crash recorded. Not checked for visual problems.";
-"evidence.played_on" = "Played %@ on this Mac with %@, no crash recorded. Not checked for visual problems.";
-"evidence.played_other_engine" = "Played %@ on a different engine. Not yet played on the one this bottle uses now.";
-"evidence.little_play" = "Only %@ of play here so far — too little to judge.";
-"evidence.crashed" = "It crashed the last time it ran here.";
-"evidence.none" = "No tested setup and no play on this Mac yet.";
-"evidence.engine_checked" = "%1$@ passed Fable’s engine test on this Mac on %2$@. The game itself hasn’t been played here yet.";
-"evidence.engine_test_failed" = "This bottle’s engine failed Fable’s engine test at “%@”. The game may still run; nothing has been played here yet.";
+"evidence.recipe_other_backend" = "The tested setup uses %@. This bottle uses %@, which that test doesn’t cover.";
+"evidence.played" = "Played %@ on this Mac. Not checked for visual problems.";
+"evidence.played_on" = "Played %@ on this Mac with %@. Not checked for visual problems.";
+"evidence.played_other_engine" = "Played %@ on a different engine. Fable has recorded less than 15 minutes on the one this bottle uses now.";
+"evidence.little_play" = "Fable has recorded only %@ of play here so far — too little to judge.";
+"evidence.crashed" = "It crashed the last time it ran with this graphics backend.";
+"evidence.none" = "No tested setup, and no play recorded on this Mac yet.";
+"evidence.unconfirmed_recipe" = "There’s a setup for this game (%@), but Fable hasn’t confirmed that it works.";
+"recipe.suggested" = "Suggested:";
+"recipe.unconfirmed" = "Unconfirmed setup: %@";
+"evidence.engine_checked" = "%1$@ passed Fable’s engine test on this Mac on %2$@. That says nothing about this game: Fable has recorded less than 15 minutes of play on this engine.";
+"evidence.engine_test_failed" = "This bottle’s engine failed Fable’s engine test at “%@”. The game may still run; Fable has recorded less than 15 minutes of play on this engine.";
 
 /* Rosetta setup */
 "rosetta.setup.headline" = "Windows games are built for Intel processors. Rosetta is the part of macOS that lets this Mac run them, and it is not installed yet. It comes from Apple and takes about a minute.";
@@ -544,9 +550,12 @@
 "install.data_not_extracted" = "The game’s data is in .bin files that Fable can’t unpack directly, so nothing was added. Use Run Installer in Wine instead.";
 "anticheat.punkbuster.title" = "Online play with PunkBuster won’t work";
 "anticheat.punkbuster.detail" = "PunkBuster, this game’s anti-cheat, doesn’t work under Wine. If the game has a single-player mode, this doesn’t affect it.";
-"anticheat.punkbuster.suggestion" = "Fine for single-player. If online play is why you want it, it won’t work in Fable.";
+"anticheat.punkbuster.suggestion" = "Single-player may work, but Fable hasn’t tested this game. Online play won’t work in Fable.";
+"anticheat.untested.title" = "Online play not tested on a Mac (%@)";
+"anticheat.untested.detail" = "This game’s anti-cheat works on Linux. Whether online play works in Fable hasn’t been tested.";
+"anticheat.untested.suggestion" = "If online play is why you want it, try it before you rely on it.";
 "anticheat.eac.title" = "Easy Anti-Cheat: single-player may work, online won’t";
-"anticheat.eac.detail" = "This game comes with Easy Anti-Cheat. Under Wine it usually runs in an offline mode: the game starts and single-player works, but online modes refuse to connect.";
+"anticheat.eac.detail" = "This game comes with Easy Anti-Cheat. Under Wine it usually runs in an offline mode: single-player can work, but online modes refuse to connect. A game that only works online can’t be played.";
 "anticheat.eac.suggestion" = "Play single-player or offline modes.";
 
 // MARK: Problem report

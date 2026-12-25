@@ -345,8 +345,7 @@ struct GameSettingsView: View {
             CompatibilityScanner.scan(gameDirectory: installDir)
         }.value
         recommendation = BackendRecommendation.make(
-            recipe: userRecipeStore.recipe(forExecutablePath: game.executablePath)
-                ?? GameRecipeCatalog.recipe(forExecutablePath: game.executablePath),
+            recipe: userRecipeStore.bestRecipe(forExecutablePath: game.executablePath),
             findings: quirkService.findings(forGameNamed: game.name) + scanned,
             crossOverAvailable: crossOverAvailable)
     }

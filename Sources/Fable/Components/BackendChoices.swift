@@ -68,6 +68,8 @@ struct BackendRecommendation: Equatable {
     enum Reason: Equatable {
         /// A tested setup for this game (by recipe name) uses it.
         case recipe(String)
+        /// One that a file brought, or that Fable has no play to back, does.
+        case unconfirmedRecipe(String)
         /// The game's folder shows something (a finding's title) that needs
         /// a modern DirectX 12 path.
         case marker(String)
@@ -91,7 +93,11 @@ struct BackendRecommendation: Equatable {
         recipe: GameRecipe?, findings: [CompatibilityFinding], crossOverAvailable: Bool
     ) -> BackendRecommendation? {
         if findings.contains(where: { $0.severity == .knownBlocker }) { return nil }
-        if let recipe { return BackendRecommendation(backend: recipe.backend, reason: .recipe(recipe.name)) }
+        if let recipe {
+            return BackendRecommendation(
+                backend: recipe.backend,
+                reason: recipe.isConfirmed ? .recipe(recipe.name) : .unconfirmedRecipe(recipe.name))
+        }
         guard let backend = CompatibilityScanner.recommendedBackend(
             for: findings, crossOverAvailable: crossOverAvailable, sikarugirAvailable: true)
         else { return nil }
@@ -105,6 +111,8 @@ struct BackendRecommendation: Equatable {
         switch reason {
         case .recipe:
             L10n.string("backend.recommended.recipe", backend.shortName)
+        case .unconfirmedRecipe:
+            L10n.string("backend.recommended.unconfirmed_recipe", backend.shortName)
         case .marker(let title):
             L10n.string("backend.recommended.marker", backend.shortName, title)
         case .flagship:

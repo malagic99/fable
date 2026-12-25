@@ -54,7 +54,7 @@ import Testing
         let (store, dir) = makeStore()
         defer { try? fm.removeItem(at: dir) }
         let recipe = GameRecipe(name: "DEATHLOOP", executables: ["deathloop.exe"], backend: .sikarugir,
-                                metalFX: true, frameRateCap: 60, note: "AAA")
+                                metalFX: true, frameRateCap: 60, note: "AAA", isConfirmed: false)
         let file = dir.appending(path: "shared.fablerecipe")
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         try UserRecipeStore.encoded(recipe).write(to: file)
@@ -62,6 +62,28 @@ import Testing
         let imported = try store.importRecipe(from: file)
         #expect(imported == recipe)
         #expect(store.recipe(forExecutablePath: "deathloop.exe") == recipe)
+    }
+
+    /// The page of a game Fable tested showed the imported setup only.
+    @Test
+    func aTestedSetupIsShownBeforeAnImportedOne() throws {
+        let (store, dir) = makeStore()
+        defer { try? fm.removeItem(at: dir) }
+        for exe in ["deathloop.exe", "ace7game.exe", "zz-mine.exe"] {
+            try store.persist(GameRecipe(name: exe, executables: [exe], backend: .dxmt,
+                                         metalFX: false, frameRateCap: nil, note: ""))
+        }
+        #expect(store.bestRecipe(forExecutablePath: "deathloop.exe")?.isConfirmed == true)
+        #expect(store.bestRecipe(forExecutablePath: "ace7game.exe")?.backend == .dxmt)
+        #expect(store.bestRecipe(forExecutablePath: "zz-mine.exe")?.backend == .dxmt)
+        #expect(store.bestRecipe(forExecutablePath: "acecombat8.exe")?.backend == .sikarugir11)
+    }
+
+    /// A file can't say of itself that Fable tested it.
+    @Test
+    func aFileCannotVouchForItself() throws {
+        let file = Data(#"{"name":"G","executables":["g.exe"],"backend":"sikarugir","metalFX":false,"note":"","isConfirmed":true}"#.utf8)
+        #expect(try !JSONDecoder().decode(GameRecipe.self, from: file).isConfirmed)
     }
 
     @Test

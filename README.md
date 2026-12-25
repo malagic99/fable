@@ -39,7 +39,7 @@ getting out of the way of them.
   the graphics backend.
 - **Hardware-aware.** Fable reads your chip, unified memory, and GPU cores at
   startup and tunes its recommendations to the machine it's actually on.
-- **Yours to skin and share.** Themes travel as `.fableskin` files, tested
+- **Yours to skin and share.** Themes travel as `.fableskin` files,
   game setups as `.fablerecipe`, whole bottles as `.fbottle` — and
   `scripts/friend-kit.sh` bundles the lot for handing to a friend
   ([the friend README](docs/FRIEND-README.md)).
@@ -126,9 +126,12 @@ cd fable
 ./scripts/make-app.sh   # release build → ./Fable.app
 ```
 
-`swift run` works for development; `swift test` runs the suite (1,200+ tests,
-also run in CI on every PR; swift-testing is pulled as a pinned SwiftPM
-dependency because CLT ships neither XCTest nor swift-testing). `make-app.sh`
+`swift run` works for development. Run the tests with
+`scripts/check.py run unit` (1,400+ tests). Don't use plain `swift test`: it
+would work in your own Fable's folder. CI runs them too, but the local run on
+the exact commit decides a merge ([CLAUDE.md](CLAUDE.md) has the rules).
+swift-testing is pulled as a pinned SwiftPM dependency because CLT ships
+neither XCTest nor swift-testing. `make-app.sh`
 embeds `innoextract` and `cabextract` if Homebrew's copies are present.
 
 Fable also works from a terminal, for scripts and coding agents: it answers

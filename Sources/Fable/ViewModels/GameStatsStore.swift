@@ -28,9 +28,24 @@ final class GameStatsStore: ObservableObject {
         /// Seconds of play that count as evidence for `engineKey`: the time on
         /// that engine when play is attributed, else everything (CrossOver and
         /// other backends with no managed engine have nothing to attribute to).
-        func evidenceSeconds(onEngine engineKey: String?) -> Double {
-            guard let engineKey, let secondsByEngine else { return totalSeconds }
-            return secondsByEngine[engineKey] ?? 0
+        /// Without a key, play on an engine that `backend` doesn't use is left
+        /// out: a bottle has no key for a backend it never started.
+        func evidenceSeconds(onEngine engineKey: String?, backend: GraphicsBackend? = nil) -> Double {
+            guard let secondsByEngine else { return totalSeconds }
+            if let engineKey { return secondsByEngine[engineKey] ?? 0 }
+            guard let backend else { return totalSeconds }
+            let elsewhere = secondsByEngine.filter { key, _ in
+                !backend.engineComponentIDs.contains { key.hasPrefix($0 + "=") }
+            }
+            return max(0, totalSeconds - elsewhere.values.reduce(0, +))
+        }
+
+        /// Whether the last run on `backend` crashed. A crash on another one
+        /// says nothing about this one: switching is what Fable advises then.
+        /// Without a backend, any crash counts.
+        func crashed(on backend: GraphicsBackend?) -> Bool {
+            guard let backend else { return !(crashSignatures ?? [:]).isEmpty }
+            return crashSignatures?[backend.rawValue] != nil
         }
 
         /// See ``GameStatsStore/crossBackendCrash(_:)``.

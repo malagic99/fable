@@ -1,7 +1,7 @@
 import Foundation
 
-/// A validated, known-good setup for a specific game: the backend +
-/// performance + a human note. The seed of Fable's compatibility knowledge
+/// A setup for a specific game: the backend + performance + a human note.
+/// Fable's own are validated, unless `isConfirmed` says otherwise. The seed of Fable's compatibility knowledge
 /// base — a recipe beats heuristics, and *adding a game is adding a line of
 /// data*, not writing code, so the catalog can grow from community/agent
 /// reports without touching logic.
@@ -18,11 +18,18 @@ struct GameRecipe: Codable, Hashable, Sendable {
     /// How PlayStation pads should reach the game, when testing showed it
     /// matters. nil = let Fable decide from the executable.
     let controllerMode: ControllerMode?
+    /// Whether Fable has a tested session behind it. A file can't vouch for
+    /// itself, so one that was read never is, and nothing is written about it.
+    let isConfirmed: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case name, executables, backend, metalFX, frameRateCap, note, dependencies, controllerMode
+    }
 
     init(
         name: String, executables: [String], backend: GraphicsBackend,
         metalFX: Bool, frameRateCap: Int?, note: String,
-        dependencies: [String] = [], controllerMode: ControllerMode? = nil
+        dependencies: [String] = [], controllerMode: ControllerMode? = nil, isConfirmed: Bool = true
     ) {
         self.name = name
         self.executables = executables
@@ -32,6 +39,7 @@ struct GameRecipe: Codable, Hashable, Sendable {
         self.note = note
         self.dependencies = dependencies
         self.controllerMode = controllerMode
+        self.isConfirmed = isConfirmed
     }
 
     init(from decoder: Decoder) throws {
@@ -44,6 +52,7 @@ struct GameRecipe: Codable, Hashable, Sendable {
         note = try container.decode(String.self, forKey: .note)
         dependencies = try container.decodeIfPresent([String].self, forKey: .dependencies) ?? []
         controllerMode = try? container.decodeIfPresent(ControllerMode.self, forKey: .controllerMode)
+        isConfirmed = false
     }
 
     /// The performance preset this recipe prescribes.
@@ -56,7 +65,8 @@ struct GameRecipe: Codable, Hashable, Sendable {
         var parts = [backend.shortName]
         if let frameRateCap { parts.append("\(frameRateCap) fps cap") }
         if metalFX { parts.append("MetalFX") }
-        var summary = "Tested: " + parts.joined(separator: " + ") + "."
+        let prefix = isConfirmed ? "Tested:" : L10n.string("recipe.suggested")
+        var summary = prefix + " " + parts.joined(separator: " + ") + "."
         let depNames = dependencies.compactMap { id in
             DependencyCatalog.all.first { $0.id == id }?.name
         }
@@ -70,7 +80,7 @@ struct GameRecipe: Codable, Hashable, Sendable {
     var finding: CompatibilityFinding {
         CompatibilityFinding(
             id: "recipe", severity: .info,
-            title: "Known setup: \(name)", detail: note, suggestion: configSummary
+            title: isConfirmed ? "Known setup: \(name)" : L10n.string("recipe.unconfirmed", name), detail: note, suggestion: configSummary
         )
     }
 }
@@ -102,11 +112,13 @@ enum GameRecipeCatalog {
         ),
         // Placeholder entry, on the developer's word that it runs well: only
         // the backend is stated (the Steam bottle it ran in is Sikarugir).
-        // Cap, MetalFX and playtime get added once they're recorded.
+        // Cap, MetalFX and playtime get added once they're recorded; until
+        // then it is a suggestion and earns no label.
         GameRecipe(
             name: "ACE COMBAT 7: SKIES UNKNOWN", executables: ["ace7game.exe"],
             backend: .sikarugir, metalFX: false, frameRateCap: nil,
-            note: "UE4, launched through Steam in a Sikarugir bottle. Reported running well on Apple Silicon (Oct 2026); recommended frame cap and MetalFX not recorded yet."
+            note: "UE4, launched through Steam in a Sikarugir bottle. Reported running well on Apple Silicon (Oct 2026); recommended frame cap and MetalFX not recorded yet.",
+            isConfirmed: false
         ),
         // Validated by hand on the same runtime (Nov 2026, M4 Pro): menus,
         // movies and the first mission's intro cutscene. Cap and MetalFX
@@ -114,7 +126,7 @@ enum GameRecipeCatalog {
         GameRecipe(
             name: "ACE COMBAT 8: WINGS OF THEVE", executables: ["acecombat8.exe"],
             backend: .sikarugir11, metalFX: false, frameRateCap: nil,
-            note: "UE5 D3D12 with Denuvo — needs Sikarugir 11: on Wine 10 it crashes at Denuvo's first check (page fault at 0x27F0…). Start Steam in the bottle first; the game relaunches itself through Steam and Easy Anti-Cheat, which runs in its offline mode on Wine, so single-player works and online play doesn't. The first launch compiles shaders for a few minutes."
+            note: "Tested up to the first mission. UE5 D3D12 with Denuvo — needs Sikarugir 11: on Wine 10 it crashes at Denuvo's first check (page fault at 0x27F0…). Start Steam in the bottle first; the game relaunches itself through Steam and Easy Anti-Cheat, which runs in its offline mode on Wine, so single-player works and online play doesn't. The first launch compiles shaders for a few minutes."
         ),
         GameRecipe(
             name: "Ace Combat 3 Remix", executables: ["ac3r.exe"],
@@ -127,7 +139,7 @@ enum GameRecipeCatalog {
     // Adding an entry: only from a REAL tested setup — read the bottle's
     // bottle.json (backend/override + performance) and game-stats.json
     // (tracked playtime), don't work from memory; configSummary literally
-    // prints "Tested:". Never seed a recipe you can't defend with playtime.
+    // prints "Tested:". One you can't defend with playtime is not confirmed.
 
     /// The recipe matching a game's executable path (by basename), if any.
     /// Robust to both `/` (Fable's stored form) and `\` (Windows) separators.

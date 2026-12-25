@@ -5,7 +5,7 @@ You got this from a friend. It's a small kit:
 ```
 Fable-<version>.zip     the app
 Steam Ready.fbottle     a ready-made "bottle" with Steam installed (optional)
-Recipes/                per-game tested settings (optional)
+Recipes/                per-game settings someone shared (optional)
 README                  this file
 ```
 
@@ -51,8 +51,9 @@ QR with the Steam mobile app — fastest), and install your games.
 ## 4. Recipes
 
 Double-click any `.fablerecipe` in the Recipes folder, or import them in
-**Settings → Library → Shared Recipes**. A recipe applies a tested setup
-(graphics backend + performance) automatically when you add that game.
+**Settings → Library → Shared Recipes**. A recipe suggests a setup someone
+shared (graphics backend + performance). Fable shows it on the game, unless it
+has a tested setup of its own; click **Use** to apply it.
 
 ## Good to know
 
