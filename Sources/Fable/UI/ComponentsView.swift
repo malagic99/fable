@@ -192,6 +192,12 @@ private struct ComponentRow: View {
             Text(versionText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            // Newer than the version this Fable was made and tested with.
+            if updateManager.available[id] != nil {
+                Text(L10n.string("components.update_untested"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

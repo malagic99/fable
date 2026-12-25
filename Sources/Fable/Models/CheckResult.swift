@@ -150,6 +150,9 @@ enum StepCode: String, CaseIterable, Sendable {
     case testNeverFinished = "test.neverFinished"
     case testOptIn = "test.optIn"
     case testNoneRan = "test.noneRan"
+    case downloadGone = "download.gone"
+    case downloadChanged = "download.changed"
+    case downloadNoAnswer = "download.noAnswer"
 }
 
 extension RuntimeManifest {

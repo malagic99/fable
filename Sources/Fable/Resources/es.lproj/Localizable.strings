@@ -434,6 +434,10 @@
 "update.available"            = "Fable %@ está disponible";
 "update.current"              = "Tienes la %@. Abre la página de la versión para descargar.";
 "update.last_checked_uptodate" = "Comprobado por última vez %@ — actualizado.";
+"update.error.status" = "No se pudo buscar actualizaciones: GitHub respondió con el error %@. Lo que tienes instalado sigue funcionando. Inténtalo más tarde.";
+"update.error.too_many_requests" = "No se pudo buscar actualizaciones: GitHub ha recibido demasiadas solicitudes desde tu red. Lo que tienes instalado sigue funcionando. Inténtalo después de las %@.";
+"update.error.unexpected_answer" = "Fable no pudo leer la respuesta de GitHub, así que no sabe si hay una actualización. Lo que tienes instalado sigue funcionando. Inténtalo más tarde o mira la página de versiones de Fable.";
+"update.error.no_known_wine_file" = "Fable no puede saber si hay un Wine más nuevo: los archivos en GitHub tienen otros nombres o no se pueden comprobar. Tu Wine sigue funcionando. Puede que una versión más nueva de Fable lo resuelva.";
 "game.backend.bottle_default" = "Predeterminado de la botella (%@)";
 "game.perf.shared_footer"     = "Compartido por todos los juegos de “%@” — el rendimiento se define por botella.";
 "game.triggers.footer_default"  = "Usando el perfil de gatillos predeterminado de la botella.";
@@ -445,6 +449,7 @@
 "winetricks.installed_in"     = "%@ instalados en “%@”";
 "winetricks.installed_count"  = "%@ instalados";
 "components.last_checked"      = "Comprobado por última vez %@";
+"components.update_untested"     = "Esta versión aún no se ha probado con Fable. Las botellas que ya usaste siguen con la versión que tienen.";
 "components.d3dmetal.as_shipped" = "tal como viene con el entorno";
 "components.d3dmetal.stranded_overlay" = "Este renderizador es más nuevo de lo que el Wine de GPTK puede aprovechar, así que los juegos modernos no ganan nada aquí. Activa el emparejamiento con Sikarugir en Ajustes → Avanzado para usarlo de verdad.";
 "recipes.imported_count"      = "%@ importadas";
@@ -848,7 +853,7 @@
 "shaders.restore_failed" = "No se pudieron recuperar los sombreadores. ¿Está conectada la unidad con la copia?";
 "shaders.backed_up" = "Sombreadores copiados a %@.";
 "shaders.backup_failed" = "No se pudieron copiar los sombreadores a %@. No se borró nada de este Mac.";
-"log.showing_tail" = "Se muestra el final de un registro grande. Muéstralo en el Finder para verlo entero.";
+"log.showing_tail" = "Se muestra el final de un registro grande. Muéstralo en el Finder para ver el archivo entero. Los registros muy largos pierden su parte central.";
 "log.unavailable" = "(archivo de registro no disponible)";
 "Couldn't Launch" = "No se pudo iniciar";
 "Couldn't Launch Game" = "No se pudo iniciar el juego";

@@ -137,6 +137,10 @@
 "update.available"            = "Fable %@ is available";
 "update.current"              = "You're on %@. Open the release page to download.";
 "update.last_checked_uptodate" = "Last checked %@ — up to date.";
+"update.error.status" = "Couldn't check for updates: GitHub answered with error %@. What you have installed keeps working. Try again later.";
+"update.error.too_many_requests" = "Couldn't check for updates: GitHub has had too many requests from your network. What you have installed keeps working. Try again after %@.";
+"update.error.unexpected_answer" = "Fable couldn't read GitHub's answer, so it can't tell whether there is an update. What you have installed keeps working. Try again later, or look at Fable's release page.";
+"update.error.no_known_wine_file" = "Fable can't tell whether there is a newer Wine: the files on GitHub have new names or can't be checked. Your Wine keeps working. A newer Fable may fix this.";
 "game.backend.bottle_default" = "Bottle default (%@)";
 "game.perf.shared_footer"     = "Shared by every game in “%@” — performance is set per bottle.";
 "game.triggers.footer_default"  = "Using the bottle's default trigger profile.";
@@ -148,6 +152,7 @@
 "winetricks.installed_in"     = "%@ installed in “%@”";
 "winetricks.installed_count"  = "%@ installed";
 "components.last_checked"      = "Last checked %@";
+"components.update_untested"     = "This version hasn't been tested with Fable yet. Bottles you have used stay on the version they have.";
 "components.d3dmetal.as_shipped" = "as shipped with the environment";
 "components.d3dmetal.stranded_overlay" = "This renderer is newer than GPTK's Wine can use, so modern games gain nothing from it here. Turn on the Sikarugir pairing in Settings → Advanced to actually use it.";
 "recipes.imported_count"      = "%@ imported";
@@ -416,7 +421,7 @@
 "shaders.restore_failed" = "Couldn’t bring the shaders back. Is the drive with the backup connected?";
 "shaders.backed_up" = "Shaders backed up to %@.";
 "shaders.backup_failed" = "Couldn’t back the shaders up to %@. Nothing was removed from this Mac.";
-"log.showing_tail" = "Showing the end of a large log. Reveal in Finder for all of it.";
+"log.showing_tail" = "Showing the end of a large log. Reveal in Finder for the whole file. Very long logs lose their middle part.";
 "log.unavailable" = "(log file unavailable)";
 
 /* Per-game controller mode */
