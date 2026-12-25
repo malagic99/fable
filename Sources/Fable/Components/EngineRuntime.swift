@@ -85,7 +85,6 @@ struct EngineRuntime: RuntimeResolving {
             var versions = launchVersions(for: backend)
             if backend == .dxmt, !DXMTManager.isHeldBack {
                 versions[DXMTManager.componentID] = dxmt.installedVersion
-                versions[Sikarugir11Manager.engineComponentID] = (try? sikarugir11.engineRoot())?.lastPathComponent
             }
             if backend == .dxvk {
                 versions[DXVKManager.componentID] = components.installedDirectory(for: DXVKManager.componentID)?.lastPathComponent
@@ -97,11 +96,14 @@ struct EngineRuntime: RuntimeResolving {
     /// The versions a bottle is stamped with, under the pins in effect
     /// (`EnginePins.current`). Without DXMT's, which isn't pinned.
     func launchVersions(for backend: GraphicsBackend) -> [String: String] {
-        if backend == .sikarugir11 {
+        // DXMT runs on a copy of this engine. Neither takes the newest one.
+        if backend.engineComponentIDs == [Sikarugir11Manager.engineComponentID] {
             guard let root = try? sikarugir11.engineRoot() else { return [:] }
             var versions = [Sikarugir11Manager.engineComponentID: root.lastPathComponent]
-            versions[Sikarugir11Manager.templateComponentID] =
-                Sikarugir11Manager.assembledTemplateVersion(engineRoot: root)
+            if backend == .sikarugir11 {
+                versions[Sikarugir11Manager.templateComponentID] =
+                    Sikarugir11Manager.assembledTemplateVersion(engineRoot: root)
+            }
             return versions
         }
         var versions: [String: String] = [:]

@@ -11,8 +11,8 @@ struct PrivateDetails: Sendable {
     var home: String
     /// What the user and this Mac are called.
     var names: [String]
-    /// What they are called too, but only where it stands as a word: a first
-    /// name can be part of an ordinary one.
+    /// What they are called too, but only where it stands as a word, written
+    /// just like this: a first or last name can be part of an ordinary one.
     var words: [String] = []
     /// Launch arguments, environment values and account names that are known.
     var secrets: [String] = []
@@ -35,11 +35,18 @@ struct PrivateDetails: Sendable {
         // one is always too long to be an ordinary word.
         let windowsLength = 15
         let cut = mac.count > windowsLength ? [String(mac.prefix(windowsLength))] : []
-        let first = fullName.split(whereSeparator: \.isWhitespace).first.map(String.init)?
-            .trimmingCharacters(in: .letters.inverted) ?? ""
+        let parts = fullName.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: .letters.inverted) }
+        var words: Set<String> = []
+        if let first = parts.first, first.count >= 4 {
+            words = [first.capitalized, first.uppercased()]
+            if !namesThatAreWords.contains(first.lowercased()) { words.formUnion([first, first.lowercased()]) }
+        }
+        // Too many last names are ordinary words to look for small letters.
+        if parts.count > 1, let last = parts.last, last.count >= 3 {
+            words.formUnion([last.capitalized, last.uppercased()] + (last == last.lowercased() ? [] : [last]))
+        }
         return PrivateDetails(
-            home: home.path, names: [user, fullName, home.lastPathComponent, mac] + cut,
-            words: first.count >= 4 ? [first] : [])
+            home: home.path, names: [user, fullName, home.lastPathComponent, mac] + cut, words: words.sorted())
     }
 
     // MARK: Cleaning
@@ -82,8 +89,25 @@ struct PrivateDetails: Sendable {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard name.count >= 2, !ordinaryNames.contains(name.lowercased()) else { return nil }
         let literal = NSRegularExpression.escapedPattern(for: name)
-        return name.count >= 5 && !isWord ? "(?i)\(literal)" : #"(?i)(?<![\p{L}\p{N}])\#(literal)(?![\p{L}\p{N}])"#
+        if name.count >= 5 && !isWord { return "(?i)\(literal)" }
+        // Wine writes a line break or tab as `\n`, `\r` or `\t`: that letter
+        // isn't part of the name behind it.
+        return (isWord ? "" : "(?i)") + #"(?:(?<![\p{L}\p{N}])|(?<=\\[nrt]))\#(literal)(?![\p{L}\p{N}])"#
     }
+
+    /// First names that are ordinary words in small letters, in the languages
+    /// Fable has. Those words stay; with a capital they are taken out.
+    private static let namesThatAreWords: Set<String> = [
+        "amber", "angel", "april", "august", "autumn", "basil", "bill", "blanca", "blaze", "bond", "buck", "cash",
+        "chance", "chase", "christian", "clara", "clay", "cliff", "colt", "cooper", "crystal", "daisy", "dawn", "dean",
+        "destiny", "domingo", "drew", "duke", "earl", "faith", "frank", "gene", "genesis", "ginger", "grace", "grant",
+        "harmony", "heather", "herb", "holly", "honor", "hope", "hunter", "iris", "jack", "jade", "jewel", "journey",
+        "julio", "junior", "justice", "king", "lance", "leon", "lily", "linda", "luna", "major", "marco", "marina",
+        "mark", "mason", "melody", "mercy", "miles", "norm", "nova", "olive", "page", "parker", "patience", "pearl",
+        "penny", "pilar", "prince", "rich", "river", "robin", "rocky", "rosa", "rose", "ruby", "rusty", "sage", "sandy",
+        "serena", "skip", "stone", "summer", "trinity", "vera", "victor", "victoria", "viola", "violet", "ward", "will",
+        "wolf",
+    ]
 
     private static let ordinaryNames: Set<String> = [
         "wine", "steam", "fable", "windows", "game", "games", "gamer", "player", "user", "users", "admin", "apple",

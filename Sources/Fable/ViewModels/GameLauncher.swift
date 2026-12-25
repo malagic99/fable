@@ -653,8 +653,9 @@ final class GameLauncher: ObservableObject {
         guard let deps else { return }
         // Before pinning, "newest" was the last folder name in plain string
         // order (so 11.9 beat 11.10) — stamp what those bottles really ran.
+        // Sikarugir 11 was never the newest, but the one Fable downloads.
         var previousRule: [String: String] = [:]
-        for id in EngineInventory.pinnableComponentIDs {
+        for id in EngineInventory.pinnableComponentIDs where id != Sikarugir11Manager.engineComponentID {
             previousRule[id] = deps.componentManager.installedVersions(for: id).max()
         }
         // An unreadable record isn't a missing one, and an unknown backend has
@@ -680,16 +681,10 @@ final class GameLauncher: ObservableObject {
     /// when nothing does. A version Fable can still download doesn't count,
     /// unless `afterDownload`: then only what is on disk does.
     func missingEngine(for backend: GraphicsBackend, in bottle: Bottle, afterDownload: Bool = false) -> MissingEngine? {
-        guard let deps else { return nil }
+        guard deps != nil else { return nil }
         let ids = backend.engineComponentIDs.filter { !BottleRuntime.informationalComponentIDs.contains($0) }.sorted()
         guard !ids.isEmpty else { return nil }   // the user's own CrossOver
-        let versions = EnginePins.$current.withValue(bottle.enginePins) {
-            var versions = resolvedEngineVersions(for: backend)
-            // DXMT's copy is made from this one, which needn't be the newest.
-            let wine11 = Sikarugir11Manager.engineComponentID
-            if ids.contains(wine11) { versions[wine11] = (try? deps.sikarugir11Manager.engineRoot())?.lastPathComponent }
-            return versions
-        }
+        let versions = EnginePins.$current.withValue(bottle.enginePins) { resolvedEngineVersions(for: backend) }
         func name(_ id: String, _ version: String) -> String {
             BottleRuntime.displayName(forComponent: id) + " " + BottleRuntime.displayVersion(version, forComponent: id)
         }

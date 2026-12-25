@@ -39,6 +39,31 @@ struct ProblemReportTests {
         #expect(details.cleaned(text) == expected)
     }
 
+    /// Wine writes a line break as `\n`, and its letter isn't the name's.
+    @Test(arguments: [
+        (#"L"hi\nJane\n""#, #"L"hi\n[name]\n""#), (#"L"a\tjane\r\nDoe""#, #"L"a\t[name]\r\n[name]""#),
+        (#"L"hi\nxyz\n""#, #"L"hi\n[name]\n""#), ("Mr. Doe, DOE", "Mr. [name], [name]"),
+        (#"C:\\njanet does doe nJane"#, #"C:\\njanet does doe nJane"#),
+    ])
+    func aNameBehindALineBreakIsTakenOut(text: String, expected: String) {
+        let details = PrivateDetails.of(home: URL(filePath: "/Users/xyz"), user: "xyz", fullName: "Jane Doe", mac: "Studio")
+        #expect(details.cleanedOutput(text) == expected)
+    }
+
+    /// Some names are words as well. Those only go where they have a capital.
+    @Test(arguments: [
+        ("Will Smith", "Fable will download it. This will not work."), ("Mark Lee", "mark the file, benchmark"),
+        ("Grant Black", "access grant failed: black window"), ("Rose Long", "memory rose after a long time"),
+        ("Hope McKing", "hope the king"),
+    ])
+    func aNameThatIsAWordLeavesTheWord(fullName: String, text: String) {
+        let details = PrivateDetails.of(home: URL(filePath: "/Users/xyzzy"), user: "xyzzy", fullName: fullName, mac: "Studio")
+        #expect(details.cleaned(text) == text)
+        for name in fullName.split(separator: " ").map(String.init) {
+            #expect(details.cleaned("by \(name), \(name.uppercased())") == "by [name], [name]")
+        }
+    }
+
     /// A short name, an ordinary word and a Mac's name that isn't cut.
     @Test func ordinaryWordsStay() {
         let text = "Ann ran the game on Steam, STUDI"

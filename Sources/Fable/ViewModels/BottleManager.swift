@@ -105,6 +105,13 @@ final class BottleManager: ObservableObject {
         try refuseWhileUndoing(bottle)
     }
 
+    /// Writes a game's Memory Diet into the bottle's Windows folder.
+    func setMemoryDiet(_ on: Bool, forGameAt executablePath: String, in bottle: Bottle, poolMB: Int) throws {
+        try refuseWhileHeld(bottle)
+        try MemoryDietLocator.setEnabled(
+            on, driveC: driveCDirectory(for: bottle), executablePath: executablePath, poolMB: poolMB)
+    }
+
     func isHeld(_ id: Bottle.ID) -> Bool {
         exportingBottles.contains(id) || undoingBottles.contains(id) || unfinishedUndos.contains(id)
     }

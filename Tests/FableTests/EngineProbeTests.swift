@@ -45,9 +45,9 @@ struct EngineProbeTests {
         }
 
         @discardableResult
-        func addSikarugir11(wine: String) throws -> URL {
+        func addSikarugir11(_ other: String? = nil, wine: String) throws -> URL {
             let version = try #require(try VersionCatalog.loadBundled().components[Sikarugir11Manager.engineComponentID]).version
-            let engine = components.appending(path: "sikarugir11/\(version)", directoryHint: .isDirectory)
+            let engine = components.appending(path: "sikarugir11/\(other ?? version)", directoryHint: .isDirectory)
             try addBundle(in: engine, wine: wine)
             try Data("1.0.27".utf8).write(to: engine.appending(path: Sikarugir11Manager.assembledMarker))
             return engine
@@ -391,6 +391,25 @@ struct EngineProbeTests {
         #expect(bench.runtime.root(ofComponent: "dxmt", version: "2") != nil)
         // What bottles are stamped with stays as it was.
         #expect(bench.runtime.launchVersions(for: .dxmt) == ["sikarugir11": "11.0_1"])
+    }
+
+    /// A newer engine than this Fable downloads can be there, left by a beta.
+    /// Neither runs on it, so neither may be recorded as if it did.
+    @Test(arguments: [GraphicsBackend.dxmt, .sikarugir11], [nil, "8.0"])
+    func aNewerEngineThatDoesntRunIsNotRecorded(backend: GraphicsBackend, pin: String?) throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        try bench.addDXMT(wine: "exit 1")
+        try bench.addSikarugir11("99.0", wine: "exit 1")
+        let pins = pin.map { ["sikarugir11": $0] } ?? [:]
+        EnginePins.$current.withValue(pins) {
+            #expect(bench.runtime.launchVersions(for: backend)["sikarugir11"] == "11.0_1")
+        }
+        #expect(bench.runtime.versions(for: backend, pins: pins)["sikarugir11"] == "11.0_1")
+        // A bottle that was moved to it does run on it.
+        EnginePins.$current.withValue(["sikarugir11": "99.0"]) {
+            #expect(bench.runtime.launchVersions(for: backend)["sikarugir11"] == "99.0")
+        }
     }
 
     /// The libraries are where winetricks puts them, the variables those of a

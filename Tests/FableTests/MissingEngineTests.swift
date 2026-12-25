@@ -212,6 +212,22 @@ struct MissingEngineTests {
         #expect(f.launcher.missingEngine(for: .crossover, in: f.bottle) == nil)
     }
 
+    /// A bottle without a record is stamped at the start of Fable, with the
+    /// engine it runs on and not with a newer one that is there too.
+    @Test(arguments: [GraphicsBackend.sikarugir11, .dxmt])
+    func aBottleIsntStampedWithAnEngineItDoesntRunOn(backend: GraphicsBackend) throws {
+        let f = try Fixture(installed: [], pinned: nil)
+        let version = try #require(f.catalog.components[Sikarugir11Manager.engineComponentID]?.version)
+        for version in [version, "99.0"] {
+            try f.install("sikarugir11", version, bin: "wswine.bundle/bin")
+            try put("x", at: f.folder.appending(path: "Components/sikarugir11/\(version)/\(Sikarugir11Manager.assembledMarker)"))
+        }
+        try f.bottles.setGraphics(backend: backend, for: f.id)
+        try #require(f.bottle.runtime == nil)
+        f.launcher.stampUnpinnedBottles()
+        #expect(f.bottle.runtime?.pins == ["sikarugir11": version])
+    }
+
     /// The pins say something, but this Fable can't read it.
     @Test(.enabled(if: Rosetta.isInstalled()))
     func anUnreadableEngineRecordIsAskedAboutAndKept() async throws {

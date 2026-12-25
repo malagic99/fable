@@ -65,6 +65,26 @@ struct HeldBottleTests {
         }
     }
 
+    /// The switch in a game's settings, which stay open during an export. A
+    /// file written between its two passes made an archive nobody can import.
+    @Test(arguments: Holder.allCases)
+    func theMemoryDietSwitchWaitsToo(holder: Holder) async throws {
+        let f = try Fixture(installed: [], pinned: nil), bottle = f.bottle, bottles = f.bottles
+        try bottles.takeRestorePoint(f.id, reason: .engineMove)
+        let driveC = bottles.driveCDirectory(for: bottle), game = "Games/U/U.exe", before = "[Core.System]\nPaths=x\n"
+        try put("MZ", at: driveC.appending(path: "Games/U/U/Binaries/Win64/U-Win64-Shipping.exe"))
+        let ini = driveC.appending(path: "users/me/AppData/Local/U/Saved/Config/Windows/Engine.ini")
+        try put(before, at: ini)
+        try await whileHeld(f, by: holder) {
+            #expect(throws: BottleError.self) { try bottles.setMemoryDiet(true, forGameAt: game, in: bottle, poolMB: 3072) }
+            #expect(textOf(ini) == before)
+        }
+        try put(before, at: ini)   // an Undo took it away
+        try put("MZ", at: driveC.appending(path: "Games/U/U/Binaries/Win64/U-Win64-Shipping.exe"))
+        try bottles.setMemoryDiet(true, forGameAt: game, in: bottle, poolMB: 3072)
+        #expect(MemoryDiet.appliedPoolMB(textOf(ini) ?? "") == 3072)
+    }
+
     /// The registry step starts Wine several times. Between two of them
     /// nothing runs, so only the hold tells an Undo to wait.
     @Test(arguments: ["shortcut", "graphics choice"])

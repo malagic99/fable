@@ -21,11 +21,12 @@ a full quality check of Fable.
   half-made copy of a bottle, restore point or engine is never used, and is
   cleaned up later, as is the hidden unfinished file of an export. When the
   disk is full, Fable says so.
-- **A bottle can't change while it's in use.** It can't be deleted or changed
-  while something is being installed into it, copied into it or exported, or
-  while Undo puts it back. Fable starts nothing there during an export or Undo
-  either, but it can't stop a desktop shortcut from doing so. If you quit during
-  a copy or an export, Fable asks first.
+- **A bottle can't change while it's in use.** Fable doesn't delete, copy,
+  export or undo it while something is being installed or copied into it. While
+  it is exported, or Undo puts it back, Fable also starts nothing there and
+  leaves its Windows files alone, but it can't stop a desktop shortcut from
+  changing them. Settings you save during an export aren't in that file. If you
+  quit during a copy or an export, Fable asks first.
 - **Fable asks before it uses another engine.** If the engine version a bottle
   stays on isn't on your Mac, Fable used to start the newest one and tell you
   afterwards. Now it asks first, for games, installers and Windows tools.
@@ -34,6 +35,9 @@ a full quality check of Fable.
   is gone says so.
 - **Play time counts for the engine the game really ran on,** also when that
   wasn't the bottle's own. Time from before stays where it is.
+- **A newer Sikarugir 11 on your Mac is no longer mistaken for the one in use.**
+  If a beta left one, DXMT bottles could be noted as running on it and then move
+  to its newer Wine without a question.
 - **Removing unused engines is careful.** An engine that a program still runs
   from stays, and none is offered while Fable can't read which ones your
   bottles need.

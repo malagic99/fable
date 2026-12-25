@@ -376,12 +376,7 @@ struct GameSettingsView: View {
     /// not a per-game setting, so it doesn't wait for Save.
     private func setMemoryDiet(_ on: Bool) {
         do {
-            try MemoryDietLocator.setEnabled(
-                on,
-                driveC: bottleManager.driveCDirectory(for: bottle),
-                executablePath: game.executablePath,
-                poolMB: recommendedPoolMB
-            )
+            try bottleManager.setMemoryDiet(on, forGameAt: game.executablePath, in: bottle, poolMB: recommendedPoolMB)
             dietStatus = MemoryDietLocator.status(
                 driveC: bottleManager.driveCDirectory(for: bottle),
                 executablePath: game.executablePath
