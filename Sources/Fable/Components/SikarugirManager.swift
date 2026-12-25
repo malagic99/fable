@@ -372,7 +372,9 @@ final class SikarugirManager: ObservableObject {
             arguments: ["-dr", "com.apple.quarantine", installRoot.path]
         )
 
-        try? Data("Sikarugir D3DMetal (\(version))".utf8)
+        // Without it the engine doesn't count as installed, so a full disk
+        // has to be said here.
+        try Data("Sikarugir D3DMetal (\(version))".utf8)
             .write(to: installRoot.appending(path: Self.assembledMarker))
         // Record what a correct engine looks like, now that it is one.
         var source = ["renderer": renderer.path.contains("/\(Self.templateComponentID)/") ? "catalog template" : "Sikarugir install"]
@@ -589,16 +591,25 @@ final class SikarugirManager: ObservableObject {
         let backup = root.appending(path: Self.stockFolder, directoryHint: .isDirectory)
         let fm = FileManager.default
 
+        // For a copy at work. One left here was interrupted.
+        let next = root.appending(path: ".d3dmetal-next", directoryHint: .isDirectory)
+        let copy = next.appending(path: "D3DMetal.framework", directoryHint: .isDirectory)
+        try? fm.removeItem(at: next)
+        defer { try? fm.removeItem(at: next) }
+
         let replacement: URL
         switch source {
         case .gptk4:
             // Nothing to gain: the engine's own is as new or newer.
             guard !Self.shipsGPTK4(engineRoot: root) else { return }
             guard let framework = gptk4Framework() else { throw SikarugirError.gptk4Unavailable }
+            try fm.createDirectory(at: next, withIntermediateDirectories: true)
             if !fm.fileExists(atPath: backup.path) {
-                try fm.createDirectory(at: backup, withIntermediateDirectories: true)
-                try fm.copyItem(
-                    at: installed, to: backup.appending(path: "D3DMetal.framework"))
+                // Under its own name only when it is whole: later it would be
+                // put back without another look.
+                try fm.copyItem(at: installed, to: copy)
+                try fm.moveItem(at: next, to: backup)
+                try fm.createDirectory(at: next, withIntermediateDirectories: true)
             }
             replacement = framework
         case .sikarugir:
@@ -608,19 +619,23 @@ final class SikarugirManager: ObservableObject {
                 try? Data(source.rawValue.utf8).write(to: root.appending(path: Self.sourceMarkerName))
                 return
             }
+            try fm.createDirectory(at: next, withIntermediateDirectories: true)
             replacement = stashed
         }
 
-        if fm.fileExists(atPath: installed.path) { try fm.removeItem(at: installed) }
-        try fm.copyItem(at: replacement, to: installed)
+        // Made ready aside and swapped in: without a framework the engine
+        // would still count as installed, and no game would start.
+        try fm.copyItem(at: replacement, to: copy)
         // Rosetta refuses to dlopen a quarantined dylib, and it does it by
         // killing the process rather than returning an error.
         _ = try? await ProcessRunner.run(
             URL(filePath: "/usr/bin/xattr"),
-            arguments: ["-dr", "com.apple.quarantine", installed.path])
+            arguments: ["-dr", "com.apple.quarantine", copy.path])
         _ = try? await ProcessRunner.run(
             URL(filePath: "/usr/bin/codesign"),
-            arguments: ["--force", "--sign", "-", installed.path])
+            arguments: ["--force", "--sign", "-", copy.path])
+        try FolderSwap.put(copy, at: installed)
+        try? fm.removeItem(at: next)
         try? Data(source.rawValue.utf8).write(to: root.appending(path: Self.sourceMarkerName))
         // Fable changed the engine on purpose: the record follows, or the
         // next check would report the swap as damage.

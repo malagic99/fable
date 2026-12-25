@@ -38,7 +38,7 @@ import Testing
     // MARK: A21 — an undo that fails changes nothing
 
     @Test
-    func anUndoThatCannotSaveTheSettingsPutsTheFilesBack() throws {
+    func anUndoThatCannotSaveTheSettingsPutsTheFilesBack() async throws {
         let root = try makeRoot()
         defer { try? fm.removeItem(at: root) }
         let (manager, bottle) = try makeBottle(in: root)
@@ -54,7 +54,7 @@ import Testing
         let aside = root.appending(path: "bottle.json")
         try fm.moveItem(at: settings, to: aside)
         try write("x", to: settings.appending(path: "x"))
-        #expect(throws: (any Error).self) { try manager.undoToRestorePoint(bottle.id) }
+        await #expect(throws: (any Error).self) { try await manager.undoToRestorePoint(bottle.id) }
 
         #expect(read(registry) == "wine 11")
         #expect(manager.bottle(with: bottle.id)?.graphicsBackend == .sikarugir11)
@@ -68,7 +68,7 @@ import Testing
         // Once there is room again, the same undo works.
         try fm.removeItem(at: settings)
         try fm.moveItem(at: aside, to: settings)
-        try manager.undoToRestorePoint(bottle.id)
+        try await manager.undoToRestorePoint(bottle.id)
         #expect(read(registry) == "wine 10")
         #expect(manager.bottle(with: bottle.id)?.graphicsBackend == .sikarugir)
         #expect(BottleManager(bottlesDirectory: manager.bottlesDirectory).bottle(with: bottle.id)?.graphicsBackend == .sikarugir)
@@ -77,7 +77,7 @@ import Testing
     // MARK: A22 — what an undo put aside is not deleted silently
 
     @Test
-    func theStateAnUndoKeptIsReplacedOnlyWhenAgreed() throws {
+    func theStateAnUndoKeptIsReplacedOnlyWhenAgreed() async throws {
         let root = try makeRoot()
         defer { try? fm.removeItem(at: root) }
         let (manager, bottle) = try makeBottle(in: root)
@@ -87,7 +87,7 @@ import Testing
         try write("two weeks later", to: save)
         try manager.addGame(Game(name: "New Game", executablePath: "Games/new.exe"), to: bottle.id)
         let undone = Date(timeIntervalSince1970: 1_800_000_000)
-        try manager.undoToRestorePoint(bottle.id, at: undone)
+        try await manager.undoToRestorePoint(bottle.id, at: undone)
 
         let loss = RestorePointError.wouldLoseUndoneState(date: undone, games: ["New Game"])
         #expect(manager.undoneStateLoss(for: bottle.id) == loss)

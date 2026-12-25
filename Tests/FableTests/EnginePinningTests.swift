@@ -277,7 +277,7 @@ import Testing
 @MainActor
 @Suite struct EngineMoveTests {
     @Test
-    func moveSavesARestorePointOnTheOldPinsAndClearsTheBottlesPins() throws {
+    func moveSavesARestorePointOnTheOldPinsAndClearsTheBottlesPins() async throws {
         let dir = FileManager.default.temporaryDirectory
             .appending(path: "FableTests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -299,7 +299,7 @@ import Testing
         #expect(manager.bottle(with: bottle.id)?.runtime?.policy == .pinned)
 
         // Undo puts the pins back, and survives a reload from disk.
-        try manager.undoToRestorePoint(bottle.id)
+        try await manager.undoToRestorePoint(bottle.id)
         #expect(manager.bottle(with: bottle.id)?.runtime?.pins == pins)
         #expect(BottleManager(bottlesDirectory: dir).bottle(with: bottle.id)?.runtime?.pins == pins)
     }

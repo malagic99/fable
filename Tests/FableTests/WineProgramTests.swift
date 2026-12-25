@@ -130,12 +130,12 @@ import Testing
         try await bottles.whileFilling(bottle.id) {
             try? await bottles.whileFilling(bottle.id) { throw CancellationError() }
             #expect(throws: BottleError.busyInstalling("One")) { try bottles.deleteBottle(bottle.id) }
-            #expect(throws: BottleError.busyInstalling("One")) { try bottles.undoToRestorePoint(bottle.id) }
+            await #expect(throws: BottleError.busyInstalling("One")) { try await bottles.undoToRestorePoint(bottle.id) }
             #expect(throws: BottleError.busyInstalling("One")) { try bottles.cloneBottle(bottle.id, newName: "Two") }
         }
         #expect(bottles.fillingBottles.isEmpty)
         bottles.setExporting(true, bottle.id)
-        #expect(throws: BottleError.busyExporting) { try bottles.undoToRestorePoint(bottle.id) }
+        await #expect(throws: BottleError.busyExporting) { try await bottles.undoToRestorePoint(bottle.id) }
         bottles.setExporting(false, bottle.id)
         try bottles.refuseWhileChanging(bottle)
     }

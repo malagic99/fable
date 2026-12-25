@@ -651,7 +651,7 @@ final class GameLauncher: ObservableObject {
         }
 
         try refuseWhileInstalling(bottle)
-        try refuseWhileExporting(bottle)
+        try refuseWhileHeld(bottle)
         // Pressing Play again while this launch is still working on it.
         guard beginLaunch(game, in: bottle) else { return }
         defer { endLaunch(game) }
@@ -696,7 +696,7 @@ final class GameLauncher: ObservableObject {
 
         // An export can have begun since the check at the top, and what
         // follows writes to the registry.
-        try refuseWhileExporting(bottle)
+        try refuseWhileHeld(bottle)
 
         // Cold bottle (no live server after the drain) → safe to repair the
         // user.reg keyboard layout that crashes WPF apps on non-US locales.
@@ -1096,7 +1096,7 @@ final class GameLauncher: ObservableObject {
     /// starts Wine for it.
     func setPlayStationPadsAsXInput(_ enabled: Bool, for bottle: Bottle) async throws -> PadSwitchResult {
         guard let deps else { return .notSaved }
-        try refuseWhileExporting(bottle)
+        try refuseWhileHeld(bottle)
         try deps.bottleManager.setPlayStationPadsAsXInput(enabled, for: bottle.id)
         let result = await writeOwnPadMode(of: bottle)
         switch result {
@@ -1138,7 +1138,7 @@ final class GameLauncher: ObservableObject {
         // from here to the write. A launch sets the mode itself.
         guard !wineIsAlive, !isLaunching(in: bottle.id),
               !deps.bottleManager.installingBottles.contains(bottle.id),
-              !deps.bottleManager.exportingBottles.contains(bottle.id),
+              !deps.bottleManager.isHeld(bottle.id),
               let saved = deps.bottleManager.bottle(with: bottle.id),
               !saved.games.contains(where: { isRunning($0.id) }) else { return .whenBottleStops }
         return deps.wineManager.writePlayStationPadsAsXInputOffline(saved.playStationPadsAsXInput, at: prefix)
@@ -1301,6 +1301,7 @@ final class GameLauncher: ObservableObject {
         guard isBottleIdle(bottle) else { throw GameLaunchError.runtimeConflict(bottle.name) }
         // No Wine 11 server may hold the prefix while its registry is edited.
         try await prepareExclusivePrefix(for: bottle, runtime: .sikarugir)
+        try refuseWhileHeld(bottle)
         let userReg = deps.bottleManager.prefixDirectory(for: bottle).appending(path: "user.reg")
         if let text = try? String(contentsOf: userReg, encoding: .utf8),
            let cleaned = Self.removingSteamWebHelperOverrides(from: text) {
@@ -1435,7 +1436,7 @@ final class GameLauncher: ObservableObject {
     func whileInstalling<T>(in bottle: Bottle, _ work: @MainActor () async throws -> T) async throws -> T {
         guard let deps else { throw GameLaunchError.notConfigured }
         try refuseWhileInstalling(bottle)
-        try refuseWhileExporting(bottle)
+        try refuseWhileHeld(bottle)
         // A launch can be waiting for its engine's download, with nothing running yet.
         guard !isLaunching(in: bottle.id) else { throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name) }
         deps.bottleManager.setInstalling(true, bottle.id)
@@ -1444,9 +1445,10 @@ final class GameLauncher: ObservableObject {
         return try await work()
     }
 
-    /// An export reads the bottle twice, so nothing may change it meanwhile.
-    func refuseWhileExporting(_ bottle: Bottle) throws {
-        if deps?.bottleManager.exportingBottles.contains(bottle.id) == true { throw BottleError.busyExporting }
+    /// An export reads the bottle twice and an Undo replaces it, so nothing
+    /// may change it meanwhile.
+    func refuseWhileHeld(_ bottle: Bottle) throws {
+        try deps?.bottleManager.refuseWhileHeld(bottle)
     }
 
     private func refuseWhileInstalling(_ bottle: Bottle) throws {
@@ -1513,6 +1515,26 @@ final class GameLauncher: ObservableObject {
         guard let deps else { throw GameLaunchError.notConfigured }
         try await prepareExclusivePrefix(for: bottle, runtime: .off)
         try? await deps.wineManager.forceKillPrefix(deps.bottleManager.prefixDirectory(for: bottle))
+    }
+
+    /// Undo, with everything in the bottle stopped first. The server is only
+    /// told to end, so this waits until the last program has left; one that
+    /// doesn't within `limit` makes it throw, before anything has changed.
+    func undoToRestorePoint(in bottle: Bottle, waitingUpTo limit: Duration = .seconds(10)) async throws -> RestorePoint {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        // A launch can be waiting for its engine's download, with nothing running yet.
+        guard !isLaunching(in: bottle.id) else { throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name) }
+        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+        return try await deps.bottleManager.undoToRestorePoint(bottle.id) {
+            try await self.stopWine(in: bottle)
+            let end = ContinuousClock.now + limit
+            while await Task.detached(priority: .userInitiated, operation: {
+                WineProcesses.isAnythingRunning(inPrefix: prefix)
+            }).value {
+                guard ContinuousClock.now < end else { throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name) }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
     }
 
     /// Saves a restore point when switching from `old` to `new` can't be
@@ -1637,9 +1659,7 @@ final class GameLauncher: ObservableObject {
         guard running[game.id] == nil else { return }
         // An export reads the prefix twice; a game writing to it in between
         // fails the archive's checksum on the recipient's Mac.
-        guard !deps.bottleManager.exportingBottles.contains(bottle.id) else {
-            throw BottleError.busyExporting
-        }
+        try refuseWhileHeld(bottle)
         try refuseWhileInstalling(bottle)
 
         // Self-heal the standard drive mappings (esp. Z: → /) before launch, so

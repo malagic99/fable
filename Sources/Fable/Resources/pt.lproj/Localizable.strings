@@ -496,6 +496,8 @@
 "archive.unconfirmed.import" = "Importar mesmo assim";
 "archive.unconfirmed" = "O Fable não consegue confirmar que este backup está intacto. Ele foi criado por uma versão anterior do Fable, cuja verificação pode falhar em backups bons que contêm arquivos parcialmente vazios.";
 "archive.unconfirmed.safe" = "Ele vira uma garrafa nova; suas outras garrafas não são alteradas.";
+"archive.unreadable_details" = "Esta cópia de segurança está danificada: faltam os dados de que o Fable precisa para a verificar, ou não podem ser lidos. Nada foi importado. Use outra cópia.";
+"error.disk_full" = "O disco está cheio, por isso isto não foi concluído. O que já existia não mudou. Liberte espaço e tente de novo.";
 "nudge.memory_pressure"       = "A memória está no limite — o jogo compartilha um único pool com a GPU. Feche outros apps ou baixe a qualidade das texturas antes que trave. Ative a Dieta de memória no jogo para limitá-la no próximo início.";
 
 /* Experimental: GPTK 4 D3DMetal paired with Sikarugir's Wine */
@@ -581,6 +583,9 @@
 "restore.deleted" = "Apagado o ponto de restauração de “%@”.";
 "restore.saved" = "Guardado antes um ponto de restauração de “%@”. Pode desfazer isto na secção Motor.";
 "restore.error.none" = "Esta garrafa não tem ponto de restauração.";
+"restore.reason.other" = "criado por uma versão mais nova do Fable";
+"restore.damaged" = "O ponto de restauração desta garrafa está danificado, por isso não é possível desfazer nada. A garrafa não foi afetada. Apague o ponto de restauração para libertar o espaço que ocupa.";
+"restore.error.damaged" = "Este ponto de restauração está danificado: faltam-lhe ficheiros. Nada foi alterado e a garrafa fica como está.";
 "engine.renderer" = "Renderizador D3DMetal";
 "engine.unused.footer" = "Nenhuma garrafa as usa. Removê-las liberta %@.";
 "engine.unused.confirm" = "Remover %ld versões de motor não usadas? Não é possível anular.";
@@ -795,6 +800,7 @@
 "stop.others_running" = "O Fable não sabe qual programa é “%1$@”: há mais alguma coisa em execução em “%2$@”. Feche o jogo na própria janela.";
 "bottle.error.installing" = "Algo ainda está sendo instalado em “%@”. Espere terminar.";
 "bottle.error.exporting" = "Esta garrafa está sendo exportada. Espere a exportação terminar.";
+"bottle.error.undoing" = "“%@” está voltando a como estava. Espere terminar.";
 "restore.kept" = "Foi mantido o ponto de restauração de “%@” de antes da mudança para um Wine mais novo: é a única forma de voltar ao Wine anterior. Desfazer volta a esse ponto.";
 "restore.delete.title" = "Apagar o ponto de restauração de “%@”?";
 "restore.delete.confirm" = "Apagar ponto de restauração";

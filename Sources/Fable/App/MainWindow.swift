@@ -258,9 +258,11 @@ struct FableApp: App {
                     activityMonitor.start()
                     // Keep wine launch logs from eating the disk (a single
                     // spammy channel can balloon one log to tens of GB).
+                    // An export begun from here on is at work, not left over.
+                    let started = Date.now
                     Task.detached(priority: .utility) {
                         LogPruner.prune()
-                        InstallLeftovers.remove()
+                        InstallLeftovers.remove(now: started)
                     }
                 }
                 // When detection notices a game start/stop (e.g. launched from

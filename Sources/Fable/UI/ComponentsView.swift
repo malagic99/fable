@@ -242,9 +242,9 @@ private struct ComponentRow: View {
                     try await updateManager.install(component, id: id)
                 }
                 // Updated DXMT DLLs must be re-copied into bottles that
-                // use it.
+                // use it. The next launch does it for one in use now.
                 if id == DXMTManager.componentID {
-                    for bottle in bottleManager.bottles where bottle.graphicsBackend == .dxmt {
+                    for bottle in bottleManager.bottles where bottle.graphicsBackend == .dxmt && !bottleManager.isHeld(bottle.id) {
                         try dxmtManager.enable(
                             in: bottle, bottleManager: bottleManager, wineManager: wineManager
                         )

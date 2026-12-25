@@ -22,7 +22,7 @@ import Testing
     }
 
     @Test
-    func undoSwapsThePrefixAndTheSettingsAndCanItselfBeUndone() throws {
+    func undoSwapsThePrefixAndTheSettingsAndCanItselfBeUndone() async throws {
         let (manager, dir) = try makeManager()
         defer { try? fm.removeItem(at: dir) }
         var bottle = try manager.createBottle(name: "Steam Ready")
@@ -37,7 +37,7 @@ import Testing
         try write("wine 11", to: registry)
         bottle = try #require(manager.bottle(with: bottle.id))
 
-        let restored = try manager.undoToRestorePoint(bottle.id)
+        let restored = try await manager.undoToRestorePoint(bottle.id)
         #expect(restored.reason == .backendSwitch(from: .sikarugir, to: .dxmt))
         #expect(read(registry) == "wine 10")
         #expect(manager.bottle(with: bottle.id)?.graphicsBackend == .sikarugir)
@@ -47,7 +47,7 @@ import Testing
         let point = try #require(manager.restorePoint(for: bottle.id))
         #expect(point.reason == .undo)
         #expect(point.bottle.graphicsBackend == .dxmt)
-        try manager.undoToRestorePoint(bottle.id)
+        try await manager.undoToRestorePoint(bottle.id)
         #expect(read(registry) == "wine 11")
         #expect(manager.bottle(with: bottle.id)?.graphicsBackend == .dxmt)
         // No working folders are left behind.
@@ -57,7 +57,7 @@ import Testing
     }
 
     @Test
-    func aNewerRestorePointReplacesTheOlderAndDeleteRemovesIt() throws {
+    func aNewerRestorePointReplacesTheOlderAndDeleteRemovesIt() async throws {
         let (manager, dir) = try makeManager()
         defer { try? fm.removeItem(at: dir) }
         let bottle = try manager.createBottle(name: "B")
@@ -75,7 +75,7 @@ import Testing
 
         try manager.deleteRestorePoint(bottle.id)
         #expect(manager.restorePoint(for: bottle.id) == nil)
-        #expect(throws: RestorePointError.self) { try manager.undoToRestorePoint(bottle.id) }
+        await #expect(throws: RestorePointError.self) { try await manager.undoToRestorePoint(bottle.id) }
     }
 
     @Test
@@ -186,7 +186,7 @@ import Testing
 
         // After an undo, the same switch asks before it deletes the state the
         // undo kept.
-        try manager.undoToRestorePoint(bottle.id)
+        try await manager.undoToRestorePoint(bottle.id)
         await #expect(throws: try #require(manager.undoneStateLoss(for: bottle.id))) {
             try await launcher.saveRestorePointIfNeeded(
                 in: current, from: .sikarugir, to: .sikarugir11, installsDXVK: false)

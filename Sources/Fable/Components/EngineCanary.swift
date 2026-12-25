@@ -495,9 +495,9 @@ enum CanaryStore {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: file),
-              let results = try? decoder.decode([String: CanaryResult].self, from: data)
+              let results = try? decoder.decode([String: Readable<CanaryResult>].self, from: data)
         else { return [:] }
-        return results
+        return results.compactMapValues(\.value)
     }
 
     /// Keeps `result`, unless its test never got going: that says nothing

@@ -17,7 +17,6 @@ struct BottleEngineSection: View {
     @State private var isConfirmingMove = false
     @State private var isConfirmingUndo = false
     @State private var isConfirmingDelete = false
-    @State private var isRestoring = false
     @State private var isChecking = false
     /// One line per engine from the last check, nil before the first.
     @State private var checkResults: [RuntimeIntegrity.CheckLine]?
@@ -28,6 +27,7 @@ struct BottleEngineSection: View {
     /// The latest benchmark of this bottle's engine: run now, or stored.
     @State private var benchmark: BenchmarkResult?
 
+    private var isRestoring: Bool { bottleManager.undoingBottles.contains(bottle.id) }
     private var runtime: BottleRuntime? { bottle.runtime }
     private var updates: [EngineInventory.Update] {
         EngineInventory.updates(for: bottle, componentManager: componentManager)
@@ -111,6 +111,19 @@ struct BottleEngineSection: View {
                 } message: {
                     Text(L10n.string(point.reason.isOneWay ? "restore.delete.message_one_way" : "restore.delete.message"))
                 }
+            } else if bottleManager.hasDamagedRestorePoint(bottle.id) {
+                Text(L10n.string("restore.damaged")).font(.callout)
+                // Its games and saves may still be in there: ask first.
+                Button(L10n.string("restore.delete_button"), role: .destructive) { isConfirmingDelete = true }
+                    .confirmationDialog(
+                        L10n.string("restore.delete.title", bottle.name),
+                        isPresented: $isConfirmingDelete
+                    ) {
+                        Button(L10n.string("restore.delete.confirm"), role: .destructive) { deleteRestorePoint() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text(L10n.string("restore.delete.message"))
+                    }
             }
 
             HStack {
@@ -207,6 +220,7 @@ struct BottleEngineSection: View {
         case .backendSwitch(let from, let to): L10n.string("restore.reason.backend_switch", from.shortName, to.shortName)
         case .dxvkInstall: L10n.string("restore.reason.dxvk_install")
         case .undo: L10n.string("restore.reason.undo")
+        case .other: L10n.string("restore.reason.other")
         }
     }
 
@@ -221,12 +235,9 @@ struct BottleEngineSection: View {
     }
 
     private func undo() {
-        isRestoring = true
         Task {
-            defer { isRestoring = false }
             do {
-                try await gameLauncher.stopWine(in: bottle)
-                let restored = try bottleManager.undoToRestorePoint(bottle.id)
+                let restored = try await gameLauncher.undoToRestorePoint(in: bottle)
                 toastCenter.success(L10n.string(
                     "restore.undone", bottle.name, restored.date.formatted(date: .abbreviated, time: .shortened)))
             } catch {
@@ -437,11 +448,7 @@ struct UnusedEnginesSection: View {
 
     private func refresh() async {
         let found = EngineInventory.unusedVersions(
-            bottles: bottleManager.bottles,
-            restorePoints: bottleManager.restorePointBottles(),
-            componentManager: componentManager,
-            keep: catalogVersions
-        )
+            bottleManager: bottleManager, componentManager: componentManager, keep: catalogVersions)
         let dirs = found.map(\.directory)
         let bytes = await Task.detached {
             dirs.reduce(Int64(0)) { $0 + EngineInventory.diskSize(of: $1) }
@@ -451,27 +458,15 @@ struct UnusedEnginesSection: View {
     }
 
     private func remove() {
-        // Recompute right before deleting: a bottle may have been stamped
-        // or moved since the list was drawn.
-        let current = EngineInventory.unusedVersions(
-            bottles: bottleManager.bottles,
-            restorePoints: bottleManager.restorePointBottles(),
-            componentManager: componentManager,
-            keep: catalogVersions
-        )
-        var failed: [String] = []
-        for item in current {
-            do {
-                try FileManager.default.removeItem(at: item.directory)
-            } catch {
-                failed.append(item.version)
+        Task {
+            let (removed, failed) = await EngineInventory.removeUnusedVersions(
+                bottleManager: bottleManager, componentManager: componentManager, keep: catalogVersions)
+            if failed.isEmpty {
+                toastCenter.success(L10n.string("engine.unused.removed", removed.count))
+            } else {
+                toastCenter.error(L10n.string("engine.unused.failed", failed.joined(separator: ", ")))
             }
+            await refresh()
         }
-        if failed.isEmpty {
-            toastCenter.success(L10n.string("engine.unused.removed", current.count))
-        } else {
-            toastCenter.error(L10n.string("engine.unused.failed", failed.joined(separator: ", ")))
-        }
-        Task { await refresh() }
     }
 }

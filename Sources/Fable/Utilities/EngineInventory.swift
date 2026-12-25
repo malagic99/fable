@@ -72,6 +72,48 @@ enum EngineInventory {
         return result
     }
 
+    /// ``unusedVersions(bottles:restorePoints:componentManager:keep:)`` for
+    /// the bottles on this Mac. None while the settings of a bottle or a
+    /// restore point can't be read: it may need any of them.
+    static func unusedVersions(
+        bottleManager: BottleManager, componentManager: ComponentManager, keep: [String: String]
+    ) -> [Unused] {
+        guard bottleManager.knowsEveryEngineInUse() else { return [] }
+        return unusedVersions(
+            bottles: bottleManager.bottles, restorePoints: bottleManager.restorePointBottles(),
+            componentManager: componentManager, keep: keep)
+    }
+
+    /// Removes the unused versions, except those a program runs from right
+    /// now. Returns the versions removed and those still there.
+    static func removeUnusedVersions(
+        bottleManager: BottleManager, componentManager: ComponentManager, keep: [String: String]
+    ) async -> (removed: [String], failed: [String]) {
+        func unused() -> [Unused] {
+            unusedVersions(bottleManager: bottleManager, componentManager: componentManager, keep: keep)
+        }
+        let candidates = unused().map(\.directory)
+        let running = await Task.detached {
+            Set(candidates.filter { WineProcesses.isAnythingRunning(from: $0) })
+        }.value
+        var removed: [String] = [], failed: [String] = [], aside: [URL] = []
+        // Asked again: a bottle may have been moved to one of them meanwhile.
+        for item in unused() where candidates.contains(item.directory) {
+            if !running.contains(item.directory), let folder = try? componentManager.setAside(item.directory) {
+                aside.append(folder)
+                removed.append(item.version)
+            } else {
+                failed.append(item.version)
+            }
+        }
+        let folders = aside
+        await Task.detached(priority: .utility) {
+            // What can't be deleted now, `InstallLeftovers` tries again.
+            for folder in folders { try? FileManager.default.removeItem(at: folder) }
+        }.value
+        return (removed, failed)
+    }
+
     /// Bytes on disk under `directory` (allocated size, so APFS clones and
     /// sparse files count what they really take).
     nonisolated static func diskSize(of directory: URL) -> Int64 {

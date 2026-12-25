@@ -51,7 +51,7 @@ struct BottleDetailView: View {
                     // Self-heal: keep the prefix's Retina mode matching the
                     // bottle's saved setting (off-by-default fixes corner-render).
                     if bottle.status == .ready && !isAnyGameRunning(in: bottle)
-                        && !bottleManager.exportingBottles.contains(bottle.id) {
+                        && !bottleManager.isHeld(bottle.id) {
                         Task {
                             await wineManager.reconcileRetinaMode(
                                 bottle.retinaMode, at: bottleManager.prefixDirectory(for: bottle)
@@ -384,6 +384,7 @@ struct BottleDetailView: View {
             }
         }
         .formStyle(.grouped)
+        .disabled(bottleManager.undoingBottles.contains(bottle.id))
         .fableThemedFormBackground()
         // A settings column stretched across a huge window reads as void;
         // cap it and center for balance.
@@ -406,7 +407,8 @@ struct BottleDetailView: View {
                     } label: {
                         Label("Duplicate", systemImage: "doc.on.doc")
                     }
-                    .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle))
+                    .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle)
+                              || bottleManager.undoingBottles.contains(bottle.id))
                     .help(L10n.string(isAnyGameRunning(in: bottle)
                           ? "bottle.help.stop_before_duplicate"
                           : "bottle.help.duplicate"))
@@ -435,7 +437,7 @@ struct BottleDetailView: View {
                     }
                 }
                 .disabled(bottle.status != .ready || isAnyGameRunning(in: bottle)
-                          || bottleManager.exportingBottles.contains(bottle.id))
+                          || bottleManager.isHeld(bottle.id))
                 .help("Pack this bottle into a shareable .fbottle archive — the Friend Kit donor")
 
                 Button(role: .destructive) {
@@ -444,8 +446,8 @@ struct BottleDetailView: View {
                     Label("Delete", systemImage: "trash")
                 }
                 // Not under a running game (its wineserver would lose the
-                // prefix) or an export (which is reading it).
-                .disabled(isAnyGameRunning(in: bottle) || bottleManager.exportingBottles.contains(bottle.id))
+                // prefix), an export (which is reading it) or an Undo.
+                .disabled(isAnyGameRunning(in: bottle) || bottleManager.isHeld(bottle.id))
                 .help("Delete this bottle")
             }
         }
@@ -753,7 +755,7 @@ struct BottleDetailView: View {
             do {
                 // winecfg/regedit run the DEFAULT wine — drain a game
                 // runtime's wineserver first or fail with 'version mismatch'.
-                try gameLauncher.refuseWhileExporting(bottle)
+                try gameLauncher.refuseWhileHeld(bottle)
                 try await gameLauncher.prepareExclusivePrefix(for: bottle, runtime: .off)
                 try wineManager.openTool(tool, inPrefix: bottleManager.prefixDirectory(for: bottle))
                 errorMessage = nil
@@ -796,7 +798,7 @@ struct BottleDetailView: View {
     }
 
     private func setGraphicsBackend(_ backend: GraphicsBackend, bottle: Bottle, replacingUndo: Bool = false) {
-        do { try gameLauncher.refuseWhileExporting(bottle) } catch {
+        do { try gameLauncher.refuseWhileHeld(bottle) } catch {
             errorMessage = error.localizedDescription
             return
         }

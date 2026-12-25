@@ -33,6 +33,7 @@ final class BottleDiskUsageStore: ObservableObject {
     /// cached size from the post-clean state. Returns bytes freed.
     @discardableResult
     func cleanTempFiles(in bottle: Bottle, manager: BottleManager) async throws -> Int64 {
+        try manager.refuseWhileUndoing(bottle)
         let prefix = manager.prefixDirectory(for: bottle)
         let id = bottle.id
         let freed = try await Task.detached(priority: .utility) {

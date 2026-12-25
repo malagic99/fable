@@ -496,6 +496,8 @@
 "archive.unconfirmed.import" = "Importar de todos modos";
 "archive.unconfirmed" = "Fable no puede confirmar que esta copia de seguridad esté intacta. La creó una versión anterior de Fable, cuya comprobación puede fallar con copias correctas que contienen archivos parcialmente vacíos.";
 "archive.unconfirmed.safe" = "Se convierte en una botella nueva; tus otras botellas no se tocan.";
+"archive.unreadable_details" = "Esta copia de seguridad está dañada: faltan los datos que Fable necesita para comprobarla o no se pueden leer. No se ha importado nada. Usa otra copia.";
+"error.disk_full" = "El disco está lleno, así que esto no se ha terminado. Lo que ya había no ha cambiado. Libera espacio e inténtalo de nuevo.";
 "nudge.memory_pressure"       = "La memoria se está agotando — el juego comparte un solo grupo con la GPU. Cierra otras apps o baja la calidad de texturas antes de que se bloquee. Activa la Dieta de memoria en el juego para limitarla en el próximo arranque.";
 
 /* Experimental: GPTK 4 D3DMetal paired with Sikarugir's Wine */
@@ -581,6 +583,9 @@
 "restore.deleted" = "Se eliminó el punto de restauración de «%@».";
 "restore.saved" = "Antes se guardó un punto de restauración de «%@». Puedes deshacerlo desde su sección Motor.";
 "restore.error.none" = "Esta botella no tiene punto de restauración.";
+"restore.reason.other" = "creado por una versión más nueva de Fable";
+"restore.damaged" = "El punto de restauración de esta botella está dañado, así que no se puede deshacer nada. La botella no está afectada. Elimina el punto de restauración para liberar su espacio.";
+"restore.error.damaged" = "Este punto de restauración está dañado: le faltan archivos. No se ha cambiado nada y la botella sigue como está.";
 "engine.renderer" = "Renderizador D3DMetal";
 "engine.unused.footer" = "Ninguna botella los usa. Eliminarlos libera %@.";
 "engine.unused.confirm" = "¿Eliminar %ld versiones de motor sin usar? No se puede deshacer.";
@@ -795,6 +800,7 @@
 "stop.others_running" = "Fable no sabe qué programa es “%1$@”: hay algo más en ejecución en “%2$@”. Cierra el juego en su propia ventana.";
 "bottle.error.installing" = "Todavía se está instalando algo en “%@”. Espera a que termine.";
 "bottle.error.exporting" = "Esta botella se está exportando. Espera a que termine la exportación.";
+"bottle.error.undoing" = "“%@” está volviendo a como estaba. Espera a que termine.";
 "restore.kept" = "Se mantuvo el punto de restauración de «%@» de antes de pasar a un Wine más nuevo: es la única forma de volver al Wine anterior. Deshacer vuelve a ese punto.";
 "restore.delete.title" = "¿Eliminar el punto de restauración de «%@»?";
 "restore.delete.confirm" = "Eliminar punto de restauración";
