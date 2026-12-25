@@ -50,7 +50,7 @@ struct CanaryResult: Codable, Equatable, Sendable {
 
     var schemaVersion = currentSchemaVersion
     var backend: GraphicsBackend
-    /// ``BottleRuntime/engineKey(for:)`` of the engine tested.
+    /// ``EngineCanary/testedKey(engineKey:backend:driveC:)`` of what was tested.
     var engineKey: String?
     /// The engine's manifest id at the time, so a result can be tied to the
     /// exact files it was run on.
@@ -60,11 +60,14 @@ struct CanaryResult: Codable, Equatable, Sendable {
     var rungs: [CanaryRung]
     var fableVersion: String?
 
+    /// The rungs that decide. One for something the backend doesn't have is
+    /// only there to say so.
+    var judged: [CanaryRung] { rungs.filter { EngineCanary.isRequired($0.id, for: backend) } }
     /// True when every rung passed. A skipped, unsupported or inconclusive
     /// rung keeps this false: nothing unproven counts.
-    var allPassed: Bool { !rungs.isEmpty && rungs.allSatisfy { $0.status == .passed } }
+    var allPassed: Bool { !judged.isEmpty && judged.allSatisfy { $0.status == .passed } }
     /// The first rung that did not pass.
-    var firstProblem: CanaryRung? { rungs.first { $0.status != .passed } }
+    var firstProblem: CanaryRung? { judged.first { $0.status != .passed } }
     var hasFailure: Bool { rungs.contains { $0.status == .failed } }
     /// The test program never got to run for a reason that may be the Mac's
     /// (no Rosetta, a full disk, too busy), so the engine isn't judged.
@@ -87,23 +90,53 @@ enum EngineCanary {
 
     /// Backends whose engine the canary can exercise as Fable launches it.
     /// DXMT is tested with its package staged into the throwaway prefix, as a
-    /// launch stages it into the bottle. DXVK still isn't (its DLLs come from
-    /// the bottle's own setup), and CrossOver is the user's own install:
-    /// those are reported unsupported, not passed.
+    /// launch stages it into the bottle. DXVK is tested with the libraries
+    /// that are in the bottle, copied into the throwaway prefix. Wine's own
+    /// Direct3D has no test, and CrossOver is the user's own install: those
+    /// are reported unsupported, not passed.
     static func supports(_ backend: GraphicsBackend) -> Bool {
         switch backend {
-        case .sikarugir, .sikarugir11, .gptk: true
+        case .sikarugir, .sikarugir11, .gptk, .dxvk: true
         // Held back: a DXMT bottle runs Wine's own Direct3D, which isn't
         // what the DXMT test checks.
         case .dxmt: !DXMTManager.isHeldBack
-        case .off, .dxvk, .crossover: false
+        case .off, .crossover: false
         }
     }
 
-    /// Extra arguments for the program after the result file's name. DXMT
-    /// has no D3D12, so its run skips those rungs instead of testing Wine's.
+    /// DXMT and DXVK have no Direct3D 12.
+    static func hasDirect3D12(_ backend: GraphicsBackend) -> Bool { ![.dxmt, .dxvk].contains(backend) }
+
+    /// Extra arguments for the program after the result file's name. Without
+    /// D3D12, the run skips those rungs instead of testing Wine's.
     static func programArguments(for backend: GraphicsBackend) -> [String] {
-        backend == .dxmt ? ["no-d3d12"] : []
+        hasDirect3D12(backend) ? [] : ["no-d3d12"]
+    }
+
+    /// Whether a rung decides the result. DXVK's D3D12 rung only says that it
+    /// isn't covered.
+    static func isRequired(_ id: CanaryRung.ID, for backend: GraphicsBackend) -> Bool {
+        backend != .dxvk || id != .direct3D12
+    }
+
+    /// What a result is filed under and looked up by: the engine, and for DXVK
+    /// also the libraries in the bottle, which no engine key names. nil when
+    /// there is nothing that could have been tested.
+    static func testedKey(engineKey: String?, backend: GraphicsBackend, driveC: URL?) -> String? {
+        guard backend == .dxvk, let driveC else { return engineKey }
+        guard let engineKey, let id = DXVKManager.Libraries(inBottle: driveC).id else { return nil }
+        return "\(engineKey),\(DXVKManager.componentID)=\(id)"
+    }
+
+    /// Whether `trial`, the test of a newer engine, keeps a bottle on the one
+    /// it has. DXVK's libraries stay the same when the bottle moves, so if
+    /// they stop at the same step on the engine it has now (`current`), or
+    /// aren't there at all, the newer engine isn't to blame.
+    static func blocksMove(_ trial: CanaryResult, current: CanaryResult?) -> Bool {
+        guard trial.hasFailure || trial.neverStarted else { return false }
+        guard trial.backend == .dxvk, let now = current?.firstProblem, let then = trial.firstProblem else { return true }
+        let isTheSame = now.id == then.id && now.status == then.status && now.code == then.code
+        return !(isTheSame && (then.status == .failed || then.code == StepCode.engineNotInstalled.rawValue))
     }
 
     /// The rungs a backend is judged on. DXMT is DirectX 11 only, so it has
@@ -145,7 +178,13 @@ enum EngineCanary {
     /// For DXMT the renderer rung doesn't need d3d12, there is no D3D12 rung,
     /// and the D3D11 rung also needs DXMT's Metal bridge in the process: a
     /// device from Wine's own d3d11 is exactly the failure DXMT once had.
-    static func rungs(output: String, exit: Exit, errorTail: String, backend: GraphicsBackend = .sikarugir) -> [CanaryRung] {
+    ///
+    /// For DXVK the renderer rung passes only when `dxvk` shows that the
+    /// libraries were DXVK's. If they weren't, nothing after it says anything
+    /// about DXVK, so nothing after it is judged.
+    static func rungs(
+        output: String, exit: Exit, errorTail: String, backend: GraphicsBackend = .sikarugir, dxvk: DXVKManager.Trace? = nil
+    ) -> [CanaryRung] {
         var facts: [String: String] = [:]
         var crash: String?
         for line in output.split(whereSeparator: \.isNewline) {
@@ -212,16 +251,33 @@ enum EngineCanary {
             result.append(CanaryRung(id: id, status: .passed, detail: detail?(facts)))
         }
 
-        let isDXMT = backend == .dxmt
+        let isDXMT = backend == .dxmt, isDXVK = backend == .dxvk
         rung(.windowsProgram, keys: ["pe"])
-        rung(.rendererLoads, keys: isDXMT ? ["dll.dxgi", "dll.d3d11"] : ["dll.d3d12", "dll.dxgi", "dll.d3d11"])
-        if !isDXMT { rung(.direct3D12, keys: ["d3d12.device", "d3d12.queue"]) }
+        rung(.rendererLoads, keys: hasDirect3D12(backend) ? ["dll.d3d12", "dll.dxgi", "dll.d3d11"] : ["dll.dxgi", "dll.d3d11"]) { _ in
+            dxvk?.version.map { "DXVK \($0)" }
+        }
+        if isDXVK, result.last?.status == .passed, let problem = (dxvk ?? .init("")).problem {
+            result[result.count - 1] = CanaryRung(
+                id: .rendererLoads, status: problem.status, detail: problem.detail, code: StepCode.dllNotDXVK.rawValue)
+            stopped = true
+        }
+        if isDXVK {
+            result.append(CanaryRung(id: .direct3D12, status: .unsupported, detail: "DXVK has no DirectX 12"))
+        } else if !isDXMT {
+            rung(.direct3D12, keys: ["d3d12.device", "d3d12.queue"])
+        }
         rung(.adapter, keys: ["adapter"]) { facts in
             // "ok vendor=… device=… vram_mb=… name=AMD Compatibility Mode"
             facts["adapter"]?.range(of: "name=").map { String(facts["adapter"]![$0.upperBound...]) }
         }
         rung(.direct3D11, keys: isDXMT ? ["d3d11.device", "winemetal"] : ["d3d11.device"])
         rung(.present, keys: ["present"])
+        // The error code alone never says why DXVK gave up.
+        if isDXVK, let refusal = dxvk?.refusal, let index = result.firstIndex(where: {
+            $0.status == .failed && [.adapter, .direct3D11, .present].contains($0.id)
+        }) {
+            result[index].detail = [result[index].detail, "DXVK says: \(refusal)"].compactMap { $0 }.joined(separator: ". ")
+        }
         return result
     }
 
@@ -305,7 +361,7 @@ enum EngineCanary {
     static func execute(
         _ invocation: Invocation, timeout: Double = timeoutSeconds, stop: StopSignal? = nil,
         inherited: [String: String] = ProcessInfo.processInfo.environment
-    ) async -> (exit: Exit, output: String, errorTail: String, hasStoppedWine: Bool) {
+    ) async -> (exit: Exit, output: String, errorTail: String, errors: String, hasStoppedWine: Bool) {
         await Task.detached(priority: .userInitiated) {
             let errorFile = errorFile(besideResult: invocation.resultFile)
             var exit: Exit
@@ -327,7 +383,8 @@ enum EngineCanary {
             func text(_ file: URL) -> String {
                 (try? ends(of: file)).map { String(decoding: $0, as: UTF8.self) } ?? ""
             }
-            return (exit, text(invocation.resultFile), errorTail(of: text(errorFile)), hasStopped)
+            let errors = text(errorFile)
+            return (exit, text(invocation.resultFile), errorTail(of: errors), errors, hasStopped)
         }.value
     }
 
@@ -515,7 +572,7 @@ extension CanaryResult {
             return L10n.string("canary.summary.unsupported", backend.shortName)
         }
         if allPassed {
-            return L10n.string("canary.summary.passed", String(rungs.count), when)
+            return L10n.string("canary.summary.passed", String(judged.count), when)
         }
         let problem = firstProblem.map { L10n.string("canary.rung.\($0.id.rawValue)") } ?? ""
         return L10n.string(hasFailure ? "canary.summary.failed" : "canary.summary.incomplete", when, problem)

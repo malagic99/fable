@@ -16,6 +16,8 @@ struct EngineProbeRequest: Sendable {
     var writesResultFile = true
     var backend: GraphicsBackend
     var pins: [String: String] = [:]
+    /// For DXVK: whose libraries to test. nil for the lab's.
+    var dxvk: DXVKManager.Libraries?
     /// The case's variables, on top of what a launch sets.
     var environment: [String: String] = [:]
     /// Seconds for the program, and as many for getting the engine ready
@@ -48,6 +50,8 @@ struct EngineProbeRun: Sendable {
     var output = ""
     /// ``EngineCanary/errorTail(of:)``.
     var errorTail = ""
+    /// Where Direct3D came from, for Fable's own program on DXVK.
+    var dxvk: DXVKManager.Trace?
     /// ``EngineRuntime/versions(for:pins:)`` of the run.
     var versions: [String: String] = [:]
     /// ``RuntimeManifest/id`` in the engine's own record, if it has one.
@@ -226,6 +230,13 @@ enum EngineProbe {
         }
         let wine = try await engine(
             for: bottle, in: folder, on: runtime, allowsDownloads: request.allowsDownloads, run: &run)
+        if backend == .dxvk {
+            guard let libraries = request.dxvk ?? runtime.dxvkLibraries(pins: request.pins), libraries.areInstalled else {
+                let reason = request.dxvk == nil ? "The lab's DXVK is missing or has no 64-bit libraries." : L10n.string("canary.dxvk_missing")
+                throw NotRun(exit: .couldNotStart(reason), code: .engineNotInstalled)
+            }
+            try await Task.detached { try libraries.stage(into: folder.driveC) }.value
+        }
         let baseEnvironment = runtime.wine.environment(forPrefix: folder.prefix)
         if backend == .sikarugir11 {
             try await writeRegistryOverrides(
@@ -240,6 +251,8 @@ enum EngineProbe {
                 environment: request.environment),
             in: bottle, folder, on: runtime, run: &run)
         if !request.writesResultFile { plan.consoleProgram = nil }
+        let isTraced = backend == .dxvk && request.writesResultFile
+        if isTraced { DXVKManager.addTrace(to: &plan.environment) }
         if let files = request.filesFolder {
             try Data(plan.launchDetails.utf8).write(to: files.appending(path: "launch.txt"))
         }
@@ -255,6 +268,7 @@ enum EngineProbe {
         run.exit = outcome.exit
         run.output = outcome.output
         run.errorTail = outcome.errorTail
+        if isTraced { run.dxvk = DXVKManager.Trace(outcome.errors) }
         // Not even Wine itself.
         if case .couldNotStart = outcome.exit { run.failureCode = StepCode.runCouldNotStart.rawValue }
         return outcome.hasStoppedWine

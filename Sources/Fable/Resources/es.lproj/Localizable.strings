@@ -648,6 +648,7 @@
 "canary.summary.incomplete" = "La prueba del motor no terminó todas las comprobaciones (%@). La primera sin resultado: %@.";
 "canary.summary.unsupported" = "Fable aún no puede probar así el motor %@, así que no se afirma nada sobre él.";
 "canary.move_blocked" = "El motor más reciente falló su prueba en este Mac, así que la botella no se ha movido. El resultado aparece en Motor.";
+"canary.dxvk_missing" = "DXVK no está en esta botella, así que no había nada que probar. Añade «dxvk» a la botella en Winetricks y vuelve a probar.";
 "canary.rung.windowsProgram" = "Wine arranca y ejecuta un programa de Windows";
 "canary.rung.rendererLoads" = "Las bibliotecas de Direct3D se cargan";
 "canary.rung.direct3D12" = "Se crea un dispositivo DirectX 12";

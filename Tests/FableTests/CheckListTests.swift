@@ -107,7 +107,7 @@ struct CheckListTests {
             arguments: ["for", file, "LICENSE"], currentDirectory: Self.root)
         let found = try #require(try JSONDecoder().decode(Answer<Covering>.self, from: Data(output.standardOutput.utf8)).data)
         #expect(found.checks.filter { $0.permission == "free" }.map(\.id)
-            == ["unit", "engine-sikarugir", "engine-sikarugir11", "engine-dxmt", "engine-gptk"])
+            == ["unit", "engine-sikarugir", "engine-sikarugir11", "engine-dxmt", "engine-gptk", "engine-dxvk"])
         #expect(found.notCovered == ["LICENSE"])
     }
 

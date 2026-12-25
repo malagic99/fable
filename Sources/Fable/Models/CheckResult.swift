@@ -129,6 +129,7 @@ enum StepCode: String, CaseIterable, Sendable {
     case engineNotInstalled = "engine.notInstalled"
     case engineDiffers = "engine.differs"
     case dllNotLoaded = "dll.notLoaded"
+    case dllNotDXVK = "dll.notDXVK"
     case d3d12Failed = "d3d12.failed"
     case d3d11Failed = "d3d11.failed"
     case d3d11NotDXMT = "d3d11.notDXMT"

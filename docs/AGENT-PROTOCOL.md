@@ -182,7 +182,7 @@ Add an entry only with evidence, and only with what you know. Update the entry w
 ## 7. Done means
 
 - Every check that `scripts/check.py for` names for your changed files has run after your last change. Name each one that hasn't, and why.
-- A check that already failed before your change is still not a pass. Hand in both runs and their comparison, which has to say `same`, and name its entry in [known-issues.json](known-issues.json). If there is none, report it as a new problem. `engine-gptk` is one: see `gptk-engine-test-fails`.
+- A check that already failed before your change is still not a pass. Hand in both runs and their comparison, which has to say `same`, and name its entry in [known-issues.json](known-issues.json). If there is none, report it as a new problem. `engine-gptk` is one: see `gptk-engine-test-fails`. `engine-dxvk` is another: see `dxvk-needs-geometry-shaders`.
 - You hand in each `result.json`, with its status and commit. If `dirty` is true, say so: the commit alone isn't what you tested.
 - Skipped, unsupported and inconclusive steps are named, never counted as passed.
 - For a bug: a test that fails without the fix. For an engine change: the comparison with the run from before.

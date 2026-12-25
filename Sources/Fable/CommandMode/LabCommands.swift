@@ -5,7 +5,7 @@ enum LabCommands {
     /// What the engine test needs, and the default Wine, which makes bottles.
     private static let usual = [
         WineManager.componentID, SikarugirManager.componentID, Sikarugir11Manager.templateComponentID, Sikarugir11Manager.engineComponentID,
-        DXMTManager.componentID, GPTKManager.componentID,
+        DXMTManager.componentID, GPTKManager.componentID, DXVKManager.componentID,
     ]
     private static let known = usual + RuntimeIntegrity.engineComponentIDs.filter { !usual.contains($0) }
 
@@ -105,7 +105,11 @@ enum LabCommands {
         let source = AppPaths.usualApplicationSupport
         let ids = try chosenEngines(arguments.options["--engines"], in: source)
         do {
-            let lab = try await Lab.make(at: place, copying: ids, from: source, stop: mode.stop, progress: mode.progress)
+            // winetricks leaves a cut-off download where a whole one would be.
+            // That must not keep the engines out of a lab.
+            let lab = try await Lab.make(
+                at: place, copying: ids, optional: arguments.options["--engines"] == nil ? [DXVKManager.componentID] : [],
+                from: source, stop: mode.stop, progress: mode.progress)
             let info = LabInfo(lab, try lab.record())
             return CommandMode.Finding(data: info, problems: info.engines.filter { $0.matchedRecord == false }.map {
                 CommandMode.Problem(
@@ -125,9 +129,11 @@ enum LabCommands {
             guard known.contains(id) else {
                 throw CommandMode.UsageError(message: "“\(id)” isn't an engine. Allowed: \(known.joined(separator: ", "))")
             }
-            guard try !Lab.finishedVersions(of: id, in: source).isEmpty else {
+            guard try !Lab.copyableVersions(of: id, in: source).isEmpty else {
                 throw CommandMode.Problem(
-                    code: StepCode.engineNotInstalled.rawValue, subject: id, message: "This engine isn't installed, so no lab was made.")
+                    code: StepCode.engineNotInstalled.rawValue, subject: id, message: id == DXVKManager.componentID
+                        ? "Fable has no copy of DXVK, so no lab was made. It downloads one when DXVK is first put into a bottle."
+                        : "This engine isn't installed, so no lab was made.")
             }
         }
         return ids

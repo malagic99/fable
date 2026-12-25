@@ -129,7 +129,7 @@ throwaway prefix. It climbs five rungs — a Windows program runs, the
 Direct3D libraries load, a D3D12 device and queue are created cold, an
 adapter is reported, a D3D11 device is created — in about 7 seconds on the
 Wine 10 engine. Supported: Sikarugir Wine 10 and 11, GPTK. Not yet: DXMT and
-DXVK (their Direct3D lives in the bottle), CrossOver, the 32-bit
+DXVK (their Direct3D lives in the bottle; both were added later), CrossOver, the 32-bit
 installer-engine rung, and the label level between "untested" and "played".
 The developer-tools gap below was fixed in v1.2.1. Both shipped in v1.3.0.
 
@@ -208,7 +208,11 @@ pre-releases, then v1.4.2 and v1.4.3; stable since v1.4.4 (2026-12-23).
   limit: Wine 11.10 passes it too, so it proves the engine's 32-bit side
   works, not that it avoids InstallShield's failure. The evidence for that is
   still the installer runs (5 of 5, against 2 of 5).
-- Not done: engine tests for DXVK and CrossOver (carried from v1.3). Smart Bottle's own backend pick
+- DXVK's engine test (carried from v1.3) was built on 2026-12-25, after
+  v1.4.5. It proves that DXVK's own libraries were used, and fails with
+  DXVK 3.0: DXVK needs geometry shaders, which MoltenVK lacks. So it has
+  never passed on a real DXVK yet. CrossOver gets none.
+- Not done: Smart Bottle's own backend pick
   doesn't read the engine test yet; the recommendation shows in the Tune
   sheet.
 

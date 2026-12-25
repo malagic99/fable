@@ -68,10 +68,16 @@ struct EngineRuntime: RuntimeResolving {
 
     func dxmtPackage() -> URL? { dxmt.packageRoot() }
 
+    /// A lab's DXVK. The app has none of its own: it is in the bottles.
+    func dxvkLibraries(pins: [String: String]) -> DXVKManager.Libraries? {
+        EnginePins.$current.withValue(pins) { components.installedDirectory(for: DXVKManager.componentID) }
+            .map(DXVKManager.Libraries.init(unpacked:))
+    }
+
     // MARK: Versions
 
     /// Component id to version: what a launch on `backend` under `pins` runs.
-    /// With DXMT's package, and the template of Sikarugir 11. Empty when the
+    /// With DXMT's package, a lab's DXVK, and the template of Sikarugir 11. Empty when the
     /// engine isn't installed.
     func versions(for backend: GraphicsBackend, pins: [String: String]) -> [String: String] {
         EnginePins.$current.withValue(pins) {
@@ -80,6 +86,9 @@ struct EngineRuntime: RuntimeResolving {
             if backend == .dxmt, !DXMTManager.isHeldBack {
                 versions[DXMTManager.componentID] = dxmt.installedVersion
                 versions[Sikarugir11Manager.engineComponentID] = (try? sikarugir11.engineRoot())?.lastPathComponent
+            }
+            if backend == .dxvk {
+                versions[DXVKManager.componentID] = components.installedDirectory(for: DXVKManager.componentID)?.lastPathComponent
             }
             return versions
         }
