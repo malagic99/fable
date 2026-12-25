@@ -154,7 +154,8 @@ enum LabCommands {
                 let now = Lab.kind(of: folder) == nil ? nil : try RuntimeManifest(version: engine.version, filesAt: folder)
                 engine.filesID = now?.id
                 engine.changed = engine.originalFilesID.map { $0 != engine.filesID }
-                if engine.changed == true, let now { compare(&engine, now, in: lab) }
+                // With the whole engine gone, all its files are missing.
+                if engine.changed == true { compare(&engine, now?.entries ?? [:], in: lab) }
                 return engine
             }
         }.value
@@ -163,12 +164,12 @@ enum LabCommands {
         return CommandMode.Finding(data: info)
     }
 
-    private nonisolated static func compare(_ engine: inout EngineInfo, _ now: RuntimeManifest, in lab: Lab) {
+    private nonisolated static func compare(_ engine: inout EngineInfo, _ now: [String: RuntimeManifest.Entry], in lab: Lab) {
         do {
             let copied = try lab.files(of: engine.component, engine.version)
             // Programs in the lab can write to it, too.
             guard copied.id == engine.originalFilesID else { throw CocoaError(.fileReadCorruptFile) }
-            engine.differences = Differences(RuntimeIntegrity.compare(manifest: copied, disk: now.entries))
+            engine.differences = Differences(RuntimeIntegrity.compare(manifest: copied, disk: now))
         } catch CocoaError.fileReadNoSuchFile {
             // The lab is older than these records.
             engine.differencesUnknown = "noRecord"

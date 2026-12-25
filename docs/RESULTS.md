@@ -119,14 +119,16 @@ Fable's engine test climbs these in order. What it couldn't get to, or couldn't 
 
 **The benchmark** has `libraries`, `device`, `window`, `swapchain`, `shaders`, `pipeline`, `present`, `phase.draws` and `phase.shade`. The two phases give the measurements `draws` (many small draw calls, mostly work for the processor) and `shade` (one heavy shader, for the graphics chip): the median time of a frame, in milliseconds.
 
-**On DXVK** the test covers DirectX 11 in a 64-bit program. DirectX 9 and 10, and 32-bit programs, aren't tested. The test turns on two logs that a game doesn't get, Wine's `+loaddll` and DXVK's own, and nothing else is different from a launch. When DXVK turns the graphics driver down, `detail` has its reason.
+**On DXVK** the test covers DirectX 11 in a 64-bit program. DirectX 9 and 10, and 32-bit programs, aren't tested. The test turns on two logs that a game doesn't get, Wine's `+loaddll` and DXVK's own. When DXVK turns the graphics driver down, `detail` has its reason.
+
+**The settings** of the test, the benchmark and a program of your own are those of a bottle in which nothing was set: no frame cap and no MetalFX. A new bottle in Fable gets the ones recommended for your Mac, which can be both.
 
 Both get one more step, `programEnded`, only when every step passed and the program then hung, crashed or stopped short, or a signal ended Wine. It is `inconclusive`.
 
 **A program of your own** has `programStarted`, `programEnded` and `exitCode`. Fable sees it only from outside:
 
 - Only the EXE is copied into the throwaway bottle, not the files beside it. It gets no keyboard input.
-- Only the lowest 8 bits of its exit code arrive: 256 reads as 0, and a crash (0xc0000005) as 5.
+- Only the lowest 8 bits of its exit code arrive: 263 reads as 7, and a crash (0xc0000005) as 5. A code that isn't 0 but has none of those bits, such as 256, reads as 1. Stay within 0 to 255.
 - `programStarted` passes once Wine has ended by itself. If a signal ended Wine, it is `inconclusive`, `programEnded` is `failed` with `run.crashed`, and no exit code is compared. An exit code you didn't expect can be Wine's own, when it couldn't start the program: see `stderr.txt`.
 - At the time limit `programEnded` is `failed`, and so is the run. If the engine wasn't even ready by then, the program never ran, and the run is `inconclusive`.
 - Its standard output is in `output.txt`, with Windows line endings. Its standard error is in `stderr.txt`, among Wine's messages. Text it hadn't written out yet when it was stopped is lost, and so is what it writes straight to a console window.
@@ -298,6 +300,7 @@ The `data` of the answer to `results compare`.
 ```
 
 - `verdict` is `same`, `differs` or `notComparable`. `same` means the same statuses and codes, not the same error number: when a step failed in both, compare its `detail` yourself. `notComparable` comes with a `reason`: the two ran different checks or programs, or the Swift tests with different filters, or one of them has no verdict.
+- `differs` doesn't say which is better. A step that went from `passed` to `failed` got worse, and the other way round better. One that is `skipped` or `inconclusive` on a side settles nothing. Of the benchmark's milliseconds, fewer are better.
 - `cause` says how much of what was recorded changed: `oneChange`, `severalChanges` or `noRecordedChange`. `oneChange` doesn't prove that it was the cause: look at `unknown` too.
 - These count as one change: an engine's version, files and template; Fable's version and commit; another backend and the engine it brings; a game's bottle: which one, its state, its version of Windows and the game's program file.
 - `environment` can also name what changed in the case: `program.name`, `program.arguments`, `program.expectedExitCode`, `timeoutSeconds`, `variables.NAME`, or `caseSHA256` when a `case.json` beside a result is missing or was changed.

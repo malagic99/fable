@@ -136,7 +136,17 @@ struct Lab: Sendable {
         try checkAllowed(place)
         try checkAllowed(place, real: source, home: AppPaths.accountHome)
         guard let root = place.asOnDisk else { throw LabError.notALab }
-        let engines = try ids.flatMap { try copyableVersions(of: $0, in: source) }
+        // The outer one's next run, or its deletion, would take it along.
+        var parent = root.deletingLastPathComponent()
+        while parent.path != "/" {
+            guard (try? Lab(root: parent).record()) == nil else {
+                throw LabError.notAllowed("This folder is inside another lab: \(parent.path)")
+            }
+            parent = parent.deletingLastPathComponent()
+        }
+        // One named twice is still copied once.
+        var chosen: Set<String> = []
+        let engines = try ids.filter { chosen.insert($0).inserted }.flatMap { try copyableVersions(of: $0, in: source) }
 
         let fm = FileManager.default
         let isNewFolder = information(on: root) == nil

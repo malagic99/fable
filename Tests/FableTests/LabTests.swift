@@ -151,6 +151,25 @@ struct LabTests {
     }
 
     @Test
+    func anEngineNamedTwiceIsCopiedOnce() async throws {
+        let place = try LabPlace()
+        try place.addEngines()
+        let lab = try await place.makeLab(["gptk", "dxmt", "gptk"])
+        #expect(try lab.record().engines.mapValues { $0.keys.sorted() } == ["gptk": ["3.0"], "dxmt": ["0.80"]])
+    }
+
+    /// The outer one's next run empties `work`, and with it went the inner lab.
+    @Test(arguments: ["work/inner", "inner", "data/Bottles/inner"])
+    func aLabIsNeverMadeInsideAnother(path: String) async throws {
+        let place = try LabPlace()
+        let inner = try await place.makeLab([]).root.appending(path: path)
+        await #expect { try await Lab.make(at: inner, copying: [], from: place.real, stop: StopSignal()) { _ in } } throws: {
+            if case LabError.notAllowed = $0 { true } else { false }
+        }
+        #expect(!FileManager.default.fileExists(atPath: inner.path))
+    }
+
+    @Test
     func aFolderWithOtherFilesIsLeftAlone() async throws {
         let place = try LabPlace()
         try place.write("mine", "the lab/notes.txt")
@@ -295,6 +314,11 @@ struct LabTests {
         let gone = try #require(try await run("lab", "show", "--lab", place.lab.path).data["engines"] as? [[String: Any]])[1]
         #expect(gone["changed"] as? Bool == true)
         #expect(gone["filesID"] == nil)
+        // All that was copied is missing, and named.
+        let differences = try #require(gone["differences"] as? [String: [String: Any]])
+        let copied = try lab.files(of: "gptk", "3.0").entries.keys.sorted()
+        #expect(differences.mapValues { $0["count"] as? Int } == ["changed": 0, "missing": copied.count, "added": 0])
+        #expect(!copied.isEmpty && differences["missing"]?["names"] as? [String] == copied)
     }
 
     @Test @MainActor

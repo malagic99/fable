@@ -68,16 +68,18 @@ struct EngineProbeRun: Sendable {
     var watch: GameWatch?
 }
 
-/// Runs a program on an engine exactly as Fable starts a game there: the plan
-/// comes from ``GameLauncher/composeLaunchPlan``, so a probe can't test a
-/// different configuration than the one Fable runs.
+/// Runs a program on an engine as Fable starts a game there: the plan comes
+/// from ``GameLauncher/composeLaunchPlan``, with the settings of a bottle that
+/// nobody has set anything in. The ones Fable recommends for a new bottle,
+/// such as a frame cap, aren't among them: a benchmark would measure the cap.
 ///
-/// One thing differs. A launch gives a console program a window of its own
+/// One more thing differs. A launch gives a console program a window of its own
 /// (`wineconsole`), and what it prints goes there and nowhere else. Fable's
 /// test programs run that way too, and write their answer to a file. Any
 /// other console program runs without the window, so that its standard output
 /// can be kept. Its exit code comes through either way, but only the lowest
-/// 8 bits: 256 arrives as 0, and a crash (0xc0000005) as 5.
+/// 8 bits: 263 arrives as 7, and a crash (0xc0000005) as 5. Where those are 0
+/// and the code isn't, as with 256, it arrives as 1.
 @MainActor
 enum EngineProbe {
     /// All that a program in a lab gets from the shell, with LC_*.
