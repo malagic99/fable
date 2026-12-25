@@ -228,9 +228,10 @@ struct CompatibilityBanner: View {
 
     private func applyToBottle(_ backend: GraphicsBackend) {
         do {
-            if game.graphicsBackend != nil {
+            if game.graphicsBackend != nil || game.unknownBackend != nil {
                 var updated = game
                 updated.graphicsBackend = nil
+                updated.kept.settle(Game.CodingKeys.graphicsBackend)
                 try bottleManager.updateGame(updated, in: bottle.id)
             }
             try bottleManager.setGraphics(backend: backend, for: bottle.id)
@@ -267,6 +268,7 @@ struct CompatibilityBanner: View {
                     }
                 }
                 toastCenter.success(L10n.string("toast.dependencies.ready", game.name))
+            } catch is CancellationError {
             } catch {
                 toastCenter.error(error.localizedDescription)
             }
@@ -286,6 +288,7 @@ struct CompatibilityBanner: View {
                 }
                 done()
                 toastCenter.success(L10n.string("toast.dxvk.installed_launch", game.name))
+            } catch is CancellationError {
             } catch {
                 toastCenter.error(L10n.string("toast.dxvk.install_failed", error.localizedDescription))
             }

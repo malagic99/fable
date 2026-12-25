@@ -425,12 +425,7 @@ struct UnusedEnginesSection: View {
     }
 
     private func refresh() async {
-        let found = EngineInventory.unusedVersions(
-            bottles: bottleManager.bottles,
-            restorePoints: bottleManager.restorePointBottles(),
-            componentManager: componentManager,
-            keep: catalogVersions
-        )
+        let found = bottleManager.unusedEngines(componentManager: componentManager, keep: catalogVersions)
         let dirs = found.map(\.directory)
         let bytes = await Task.detached {
             dirs.reduce(Int64(0)) { $0 + EngineInventory.diskSize(of: $1) }
@@ -442,12 +437,7 @@ struct UnusedEnginesSection: View {
     private func remove() {
         // Recompute right before deleting: a bottle may have been stamped
         // or moved since the list was drawn.
-        let current = EngineInventory.unusedVersions(
-            bottles: bottleManager.bottles,
-            restorePoints: bottleManager.restorePointBottles(),
-            componentManager: componentManager,
-            keep: catalogVersions
-        )
+        let current = bottleManager.unusedEngines(componentManager: componentManager, keep: catalogVersions)
         var failed: [String] = []
         for item in current {
             do {

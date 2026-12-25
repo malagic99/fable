@@ -16,6 +16,16 @@ a full quality check of Fable.
 - **A bottle can't change while it's in use.** It can't be deleted or changed
   while something is being installed into it, copied into it or exported. If
   you quit during a copy or an export, Fable asks first.
+- **Fable asks before it uses another engine.** If the engine version a bottle
+  stays on isn't on your Mac, Fable used to start the newest one and tell you
+  afterwards. Now it asks first, for games, installers and Windows tools.
+  Cancel starts and changes nothing. A desktop shortcut whose engine is gone
+  says so.
+- **A bottle Fable can't read no longer vanishes.** It is in the list with the
+  reason and a button that shows its folder. Fable doesn't touch it.
+- **Fable versions no longer erase each other's settings.** From this version
+  on, Fable keeps what a newer or beta version saved in a bottle, even if it
+  doesn't understand it. Older versions still drop it.
 - **Adding games copies everything.** Empty folders and linked files come
   along, and games copied from a disc can save their settings.
 - **Installers that hand over to a second window are waited for.** Finish Now
@@ -63,7 +73,8 @@ a full quality check of Fable.
 Not tested: real games. Starting and stopping was checked with small Windows
 programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT. Game runs from a terminal
 were tried with such programs and one real game; nobody has judged how it looks,
-sounds or plays there.
+sounds or plays there. The question about a missing engine and the list of
+bottles that can't be read haven't been looked at on screen.
 
 ## v1.4.5 — 2026-12-23
 

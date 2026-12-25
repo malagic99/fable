@@ -174,11 +174,11 @@ Fable starts the game as the app would, and looks at it from outside twice a sec
 |---|---|
 | `run.timedOut` | The time limit was reached. `inconclusive` if the engine wasn't ready yet, if Fable's test program hadn't reported anything, or if no program of the game was there |
 | `run.crashed` | The program, Wine or the Swift tests crashed. For a game: Wine reported a crash, see `detail` |
-| `run.couldNotStart` | The program never got to run, or the engine's files couldn't be compared with the case. For a game also: its bottle can't be read, or something still runs in it. `inconclusive`, but `failed` when the game's program isn't in the bottle |
+| `run.couldNotStart` | The program never got to run, or the engine's files couldn't be compared with the case. For a game also: its bottle or the engine it is pinned to can't be read, or something still runs in it. `inconclusive`, but `failed` when the game's program isn't in the bottle |
 | `run.interrupted` | Someone stopped the run. Always `inconclusive` |
 | `run.endedEarly` | The program ended before it reported this step, or the Swift tests before all of them were done |
 | `rosetta.missing` | Rosetta isn't installed, and the engines need it. `inconclusive` |
-| `engine.notInstalled` | The engine isn't in the lab. `skipped` |
+| `engine.notInstalled` | The engine isn't in the lab, or not in the version the game's bottle is pinned to. `skipped` |
 | `engine.differs` | The engine's files aren't the ones the case names, so nothing ran. `inconclusive` |
 | `dll.notLoaded` | A Direct3D library didn't load |
 | `d3d12.failed` | No Direct3D 12 device or command queue. In the benchmark also: shaders, pipeline or a phase failed |

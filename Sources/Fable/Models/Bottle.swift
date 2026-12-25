@@ -44,6 +44,13 @@ struct Game: Codable, Identifiable, Hashable, Sendable {
     /// How PlayStation pads reach this game. `automatic` decides from the
     /// recipe and the executable; see `ControllerRouting`.
     var controllerMode: ControllerMode = .automatic
+    /// What its record holds that this Fable doesn't understand.
+    var kept = KeptFields()
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, name, executablePath, arguments, environment, graphicsBackend, triggerProfile
+        case steamAppID, storeAppID, controllerMode
+    }
 
     init(
         id: UUID = UUID(),
@@ -67,18 +74,35 @@ struct Game: Codable, Identifiable, Hashable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        var kept = try KeptFields(from: decoder, known: CodingKeys.allCases)
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
         executablePath = try container.decode(String.self, forKey: .executablePath)
         arguments = try container.decodeIfPresent(String.self, forKey: .arguments) ?? ""
         environment = try container.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
-        graphicsBackend = try container.decodeIfPresent(GraphicsBackend.self, forKey: .graphicsBackend)
-        triggerProfile = try container.decodeIfPresent(TriggerProfile.self, forKey: .triggerProfile)
+        // One value this Fable can't read (a newer one's) is no reason to lose
+        // the whole bottle. `kept` holds it until the user chooses another.
+        graphicsBackend = try kept.readOptional(.graphicsBackend, from: container)
+        triggerProfile = try kept.readOptional(.triggerProfile, from: container)
         steamAppID = try container.decodeIfPresent(Int.self, forKey: .steamAppID)
-        storeAppID = try? container.decodeIfPresent(Int.self, forKey: .storeAppID)
-        // An unknown value (a newer Fable's) falls back to automatic instead
-        // of failing the whole bottle.
-        controllerMode = (try? container.decodeIfPresent(ControllerMode.self, forKey: .controllerMode)) ?? .automatic
+        storeAppID = try kept.readOptional(.storeAppID, from: container)
+        controllerMode = try kept.read(.controllerMode, from: container, standIn: .automatic)
+        self.kept = kept
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(executablePath, forKey: .executablePath)
+        try container.encode(arguments, forKey: .arguments)
+        try container.encode(environment, forKey: .environment)
+        try kept.write(graphicsBackend, .graphicsBackend, to: &container)
+        try kept.write(triggerProfile, .triggerProfile, to: &container)
+        try container.encodeIfPresent(steamAppID, forKey: .steamAppID)
+        try kept.write(storeAppID, .storeAppID, to: &container)
+        try kept.write(controllerMode, .controllerMode, to: &container)
+        try kept.writeUnknown(to: encoder, known: CodingKeys.allCases)
     }
 
     /// The trigger profile actually in effect: the game's override, else the
@@ -186,6 +210,28 @@ struct ShelvedGame: Codable, Hashable, Sendable {
     /// Whether this is the game itself, not a mod's launcher beside it. Only
     /// the game itself may be pointed at another program Steam starts.
     var isMain: Bool
+    var kept = KeptFields()
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case appID, game, isMain }
+}
+
+extension ShelvedGame {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            appID: try container.decode(Int.self, forKey: .appID),
+            game: try container.decode(Game.self, forKey: .game),
+            isMain: try container.decode(Bool.self, forKey: .isMain),
+            kept: try KeptFields(from: decoder, known: CodingKeys.allCases))
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(appID, forKey: .appID)
+        try container.encode(game, forKey: .game)
+        try container.encode(isMain, forKey: .isMain)
+        try kept.writeUnknown(to: encoder, known: CodingKeys.allCases)
+    }
 }
 
 /// A Wine prefix and its metadata. Stored on disk as
@@ -222,7 +268,16 @@ struct Bottle: Codable, Identifiable, Hashable, Sendable {
     /// to keep or remove, and removing it must not bring it back.
     var steamSyncedAppIDs: Set<Int>? = nil
     /// Games Fable took off the list because they were deleted in Steam.
+    /// Entries it can't read are in `kept`.
     var steamShelvedGames: [ShelvedGame]? = nil
+    /// What its file holds that this Fable doesn't understand.
+    var kept = KeptFields()
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, name, windowsVersion, createdAt, status, games, graphicsBackend, dxmtConfig, performance
+        case installedWinetricksVerbs, retinaMode, playStationPadsAsXInput, triggerProfile, runtime
+        case steamSyncedAppIDs, steamShelvedGames
+    }
 
     init(
         id: UUID = UUID(),
@@ -256,36 +311,41 @@ struct Bottle: Codable, Identifiable, Hashable, Sendable {
         self.runtime = runtime
     }
 
-    private enum LegacyKeys: String, CodingKey {
+    private enum LegacyKeys: String, CodingKey, CaseIterable {
         case dxmtEnabled
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        // The migrated ones aren't kept: what they said is in newer fields.
+        var kept = try KeptFields(
+            from: decoder, known: CodingKeys.allCases, retired: LegacyKeys.allCases.map(\.rawValue))
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
-        windowsVersion = try container.decode(WindowsVersion.self, forKey: .windowsVersion)
+        // One value this Fable can't read (a newer one's) is no reason to lose
+        // the whole bottle. `kept` holds it until the user chooses another.
+        windowsVersion = try kept.read(.windowsVersion, from: container, standIn: .win10)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         // Fields added later get defaults so older bottles keep working.
+        // A status this Fable doesn't know does stop the bottle loading: it
+        // may say that the bottle can't be used, or is being changed.
         status = try container.decodeIfPresent(BottleStatus.self, forKey: .status) ?? .ready
         games = try container.decodeIfPresent([Game].self, forKey: .games) ?? []
-        if let backend = try container.decodeIfPresent(GraphicsBackend.self, forKey: .graphicsBackend) {
-            graphicsBackend = backend
+        if try container.decodeIfPresent(JSONValue.self, forKey: .graphicsBackend) != nil {
+            // For an unknown engine this is only what the picker shows.
+            // Nothing starts on it: see `unknownBackend(for:)`.
+            graphicsBackend = try kept.read(.graphicsBackend, from: container, standIn: .off)
         } else {
             // Pre-GPTK bottles stored a DXMT boolean.
             let legacy = try decoder.container(keyedBy: LegacyKeys.self)
             let dxmtEnabled = try legacy.decodeIfPresent(Bool.self, forKey: .dxmtEnabled) ?? false
             graphicsBackend = dxmtEnabled ? .dxmt : .off
         }
-        dxmtConfig = try container.decodeIfPresent(DXMTConfig.self, forKey: .dxmtConfig) ?? DXMTConfig()
-        if let perf = try container.decodeIfPresent(PerformanceOptions.self, forKey: .performance) {
-            performance = perf
-        } else {
-            // Older bottles only carried a frame-rate cap on DXMTConfig.
-            var migrated = PerformanceOptions()
-            migrated.frameRateCap = dxmtConfig.maxFrameRate
-            performance = migrated
-        }
+        dxmtConfig = try kept.read(.dxmtConfig, from: container, standIn: DXMTConfig())
+        // Older bottles only carried a frame-rate cap on DXMTConfig.
+        var migrated = PerformanceOptions()
+        migrated.frameRateCap = dxmtConfig.maxFrameRate
+        performance = try kept.read(.performance, from: container, standIn: migrated)
         installedWinetricksVerbs = try container.decodeIfPresent(
             Set<String>.self, forKey: .installedWinetricksVerbs
         ) ?? []
@@ -293,11 +353,80 @@ struct Bottle: Codable, Identifiable, Hashable, Sendable {
         // winemac.drv default and keeps existing games rendering correctly).
         retinaMode = try container.decodeIfPresent(Bool.self, forKey: .retinaMode) ?? false
         playStationPadsAsXInput = try container.decodeIfPresent(Bool.self, forKey: .playStationPadsAsXInput) ?? false
-        triggerProfile = try container.decodeIfPresent(TriggerProfile.self, forKey: .triggerProfile) ?? TriggerProfile()
-        // A record this Fable can't read must not stop the bottle loading;
-        // it gets re-stamped at the next launch.
-        runtime = try? container.decodeIfPresent(BottleRuntime.self, forKey: .runtime)
-        steamSyncedAppIDs = try? container.decodeIfPresent(Set<Int>.self, forKey: .steamSyncedAppIDs)
-        steamShelvedGames = try? container.decodeIfPresent([ShelvedGame].self, forKey: .steamShelvedGames)
+        triggerProfile = try kept.read(.triggerProfile, from: container, standIn: TriggerProfile())
+        // A record this Fable can't read must not stop the bottle loading.
+        // It stays in the file: see `engineRecordIsUnreadable`.
+        runtime = try kept.readWhole(.runtime, from: container)
+        steamSyncedAppIDs = try kept.readOptional(.steamSyncedAppIDs, from: container)
+        steamShelvedGames = try kept.readEntries(.steamShelvedGames, from: container)
+        self.kept = kept
     }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try kept.write(windowsVersion, .windowsVersion, to: &container)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(status, forKey: .status)
+        try container.encode(games, forKey: .games)
+        try kept.write(graphicsBackend, .graphicsBackend, to: &container)
+        try kept.write(dxmtConfig, .dxmtConfig, to: &container)
+        try kept.write(performance, .performance, to: &container)
+        try container.encode(installedWinetricksVerbs, forKey: .installedWinetricksVerbs)
+        try container.encode(retinaMode, forKey: .retinaMode)
+        try container.encode(playStationPadsAsXInput, forKey: .playStationPadsAsXInput)
+        try kept.write(triggerProfile, .triggerProfile, to: &container)
+        try kept.write(runtime, .runtime, to: &container)
+        try kept.write(steamSyncedAppIDs, .steamSyncedAppIDs, to: &container)
+        try kept.writeEntries(steamShelvedGames, .steamShelvedGames, to: &container)
+        try kept.writeUnknown(to: encoder, known: CodingKeys.allCases)
+    }
+}
+
+// MARK: Values this Fable can't read
+
+extension Game {
+    /// It has an engine of its own, which this Fable doesn't know.
+    var unknownBackend: String? { kept.unread(CodingKeys.graphicsBackend, now: graphicsBackend)?.shownText }
+}
+
+extension Bottle {
+    /// The graphics engine `game` is set to, by itself or through the bottle,
+    /// when this Fable doesn't know it. Nothing may start then: another engine
+    /// could change the bottle for good.
+    func unknownBackend(for game: Game) -> String? {
+        game.unknownBackend ?? (game.graphicsBackend == nil ? unknownBackend : nil)
+    }
+
+    /// The bottle's own.
+    var unknownBackend: String? {
+        kept.unread(CodingKeys.graphicsBackend, now: graphicsBackend)?.shownText
+    }
+
+    var windowsVersionIsUnknown: Bool { kept.unread(CodingKeys.windowsVersion, now: windowsVersion) != nil }
+
+    /// Which engines it is pinned to is on disk, but in a form this Fable
+    /// can't read. Not the same as having no pins.
+    var engineRecordIsUnreadable: Bool { kept.unread(CodingKeys.runtime, now: runtime) != nil }
+
+    /// The games deleted in Steam are on disk in a form that isn't even a
+    /// list to this Fable, so it can't add one.
+    var steamShelfIsUnreadable: Bool { kept.unread(CodingKeys.steamShelvedGames, now: steamShelvedGames) != nil }
+
+    /// Without what this Fable doesn't understand, for a bottle that is given
+    /// away: Fable can't tell whether any of it is private. The choice of
+    /// engine stays, because starting on another one could harm the bottle.
+    func withoutUnknownFields() -> Bottle {
+        var bottle = self
+        bottle.kept.keepOnly([CodingKeys.windowsVersion, CodingKeys.graphicsBackend])
+        bottle.runtime?.kept = KeptFields()
+        bottle.runtime?.lastLaunch?.kept = KeptFields()
+        for index in bottle.games.indices { bottle.games[index].kept.keepOnly([Game.CodingKeys.graphicsBackend]) }
+        return bottle
+    }
+}
+
+private extension JSONValue {
+    var shownText: String { if case .string(let text) = self { text } else { "?" } }
 }

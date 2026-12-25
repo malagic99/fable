@@ -375,6 +375,24 @@ struct CaseRunner {
                 value.stepIDs, .skipped, .engineNotInstalled, "Not in this lab: \(missing.sorted().joined(separator: ", "))")
             return attempt
         }
+        // Another version would do for Wine, but it can't tell how the game
+        // does on the bottle's own.
+        if value.engines == nil, !allowsDifferentEngine, let game {
+            guard !game.bottle.engineRecordIsUnreadable else {
+                attempt.steps = Self.notReached(
+                    value.stepIDs, .inconclusive, .runCouldNotStart, "Which engine the bottle is pinned to can't be read")
+                return attempt
+            }
+            let absent = value.backend.engineComponentIDs.sorted().filter { id in
+                !BottleRuntime.informationalComponentIDs.contains(id) && pins[id].map { $0 != versions[id] } == true
+            }
+            guard absent.isEmpty else {
+                attempt.steps = Self.notReached(
+                    value.stepIDs, .skipped, .engineNotInstalled, "The bottle is pinned to an engine that isn't in this lab: "
+                        + absent.map { "\($0) \(pins[$0] ?? "")" }.joined(separator: ", "))
+                return attempt
+            }
+        }
         let (engines, unread) = await self.engines(versions, of: value.backend)
         attempt.engines = engines
         attempt.notRecorded += unread.keys.sorted().map { "engines.\($0).filesID" }

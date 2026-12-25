@@ -28,6 +28,9 @@ struct BottleRuntime: Codable, Hashable, Sendable {
         /// Component id → version that was resolved for the launch.
         var versions: [String: String]
         var date: Date
+        var kept = KeptFields()
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case backend, versions, date }
     }
 
     /// Recorded as evidence but never pinned. Sikarugir's Wine 11 template
@@ -42,6 +45,10 @@ struct BottleRuntime: Codable, Hashable, Sendable {
     /// `"sikarugir": "WS12WineSikarugir10.0_4"`.
     var pins: [String: String]
     var lastLaunch: Launch?
+    /// What its record holds that this Fable doesn't understand.
+    var kept = KeptFields()
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case schemaVersion, policy, pins, lastLaunch }
 
     init(
         policy: Policy = .pinned,
@@ -56,12 +63,22 @@ struct BottleRuntime: Codable, Hashable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        var kept = try KeptFields(from: decoder, known: CodingKeys.allCases)
         schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
         // An unknown policy from a newer Fable reads as pinned: the cautious one.
-        let rawPolicy = try container.decodeIfPresent(String.self, forKey: .policy)
-        policy = rawPolicy.flatMap(Policy.init(rawValue:)) ?? .pinned
+        policy = try kept.read(.policy, from: container, standIn: .pinned)
         pins = try container.decodeIfPresent([String: String].self, forKey: .pins) ?? [:]
-        lastLaunch = try? container.decodeIfPresent(Launch.self, forKey: .lastLaunch)
+        lastLaunch = try kept.readWhole(.lastLaunch, from: container)
+        self.kept = kept
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try kept.write(policy, .policy, to: &container)
+        try container.encode(pins, forKey: .pins)
+        try kept.write(lastLaunch, .lastLaunch, to: &container)
+        try kept.writeUnknown(to: encoder, known: CodingKeys.allCases)
     }
 
     /// The pins to apply while resolving engines: none when following newest.
@@ -133,6 +150,25 @@ struct BottleRuntime: Codable, Hashable, Sendable {
             }
         }
         return result
+    }
+}
+
+extension BottleRuntime.Launch {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            backend: try container.decode(GraphicsBackend.self, forKey: .backend),
+            versions: try container.decode([String: String].self, forKey: .versions),
+            date: try container.decode(Date.self, forKey: .date),
+            kept: try KeptFields(from: decoder, known: CodingKeys.allCases))
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(backend, forKey: .backend)
+        try container.encode(versions, forKey: .versions)
+        try container.encode(date, forKey: .date)
+        try kept.writeUnknown(to: encoder, known: CodingKeys.allCases)
     }
 }
 

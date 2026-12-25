@@ -138,8 +138,10 @@ enum BottleArchive {
     /// Steam client stays on the wall — every game's files are left out, so
     /// its entry goes too — and the owner's list of installed Steam apps is
     /// dropped (it also stopped the friend's own installs being added).
+    /// So is what this Fable doesn't understand, because it could be private.
+    /// A full backup keeps that: it is the owner's own.
     static func donorBottle(_ bottle: Bottle) -> Bottle {
-        var donor = bottle
+        var donor = bottle.withoutUnknownFields()
         donor.games.removeAll { !DonorExport.isSteamClient($0) }
         donor.steamSyncedAppIDs = nil
         donor.steamShelvedGames = nil

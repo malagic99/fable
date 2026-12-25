@@ -189,8 +189,7 @@ struct GameLauncherView: View {
             do {
                 // The shortcut runs Wine without Fable, so anything a launch
                 // sets up in the prefix has to be in place first.
-                try await gameLauncher.prepareEngine(for: game, in: bottle)
-                let plan = try gameLauncher.makeLaunchPlan(game, in: bottle)
+                let plan = try await gameLauncher.makeShortcutPlan(game, in: bottle)
                 let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
                     ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Desktop")
                 let app = try ShortcutGenerator.createApp(named: game.name, plan: plan, in: desktop)

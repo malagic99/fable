@@ -39,6 +39,20 @@ struct RestorePoint: Codable, Equatable {
     var bottle: Bottle
 }
 
+extension RestorePoint {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            schemaVersion: try container.decode(Int.self, forKey: .schemaVersion),
+            date: try container.decode(Date.self, forKey: .date),
+            // A reason this Fable can't read (a newer one's, or a switch to an
+            // engine it doesn't know) counts as a move that can't be reversed.
+            // Without this the point didn't load, and the next one replaced it.
+            reason: (try? container.decode(Reason.self, forKey: .reason)) ?? .engineMove,
+            bottle: try container.decode(Bottle.self, forKey: .bottle))
+    }
+}
+
 /// Restore points on disk: `<bottle>/restore-point/prefix` and
 /// `<bottle>/restore-point/restore-point.json`. Pure file operations on
 /// URLs, so they're tested against a temp directory; `BottleManager` wraps

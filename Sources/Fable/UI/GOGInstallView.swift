@@ -233,6 +233,8 @@ struct GOGInstallView: View {
                     )
                 }
                 phase = .done(gameDir)
+            } catch is CancellationError {
+                phase = .done(gameDir)
             } catch {
                 // The game is extracted and playable; dependencies can
                 // be retried later. Report but continue.

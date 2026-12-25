@@ -44,7 +44,9 @@ struct LabGameTests {
             return value
         }
 
-        func run(_ value: CheckCase, allowsDifferentBottle: Bool = false) async throws -> CheckResult {
+        func run(
+            _ value: CheckCase, allowsDifferentEngine: Bool = false, allowsDifferentBottle: Bool = false
+        ) async throws -> CheckResult {
             let lab = fixture.lab
             let runtime = EngineRuntime(catalog: try .loadBundled(), components: ComponentManager(
                 componentsDirectory: lab.data.appending(path: "Components"), downloadsDirectory: lab.data.appending(path: "Downloads")))
@@ -57,7 +59,7 @@ struct LabGameTests {
                 return EngineProbeRun(exit: .timedOut, watch: self.watch)
             }
             return try await runner.run(
-                value, program: nil, allowsDifferentEngine: false, allowsDifferentBottle: allowsDifferentBottle, keepsPrefix: false,
+                value, program: nil, allowsDifferentEngine: allowsDifferentEngine, allowsDifferentBottle: allowsDifferentBottle, keepsPrefix: false,
                 stop: StopSignal(), progress: { _ in })
         }
     }
@@ -108,6 +110,38 @@ struct LabGameTests {
         #expect(room.requests.last?.source.game.arguments == "-x")
         #expect(room.requests.last?.source.game.environment == ["MINE": "1"])
         #expect(CheckComparison.compare(first, second, cases: (value, value)).verdict == .same)
+    }
+
+    /// It used to run on whichever version the lab had, and say nothing.
+    @Test
+    func aBottlesOwnEngineIsntReplacedByAnother() async throws {
+        let room = try Room()
+        room.bottle.runtime = BottleRuntime(pins: ["gptk": "2.0"])
+        try room.save()
+        let refused = try await room.run(room.value())
+        #expect(refused.status == .skipped)
+        #expect(refused.steps.first?.code == StepCode.engineNotInstalled.rawValue)
+        #expect(refused.steps.first?.detail?.contains("gptk 2.0") == true)
+        #expect(CheckCommands.finding(of: refused).exitCode == .notJudged)
+        #expect(room.requests.isEmpty)
+        #expect(try await room.run(room.value(), allowsDifferentEngine: true).status == .passed)
+
+        // A pin for another backend is no reason, and neither is the right one.
+        room.bottle.runtime = BottleRuntime(pins: ["gptk": "3.0-3", "wine": "1.0"])
+        try room.save()
+        #expect(try await room.run(room.value()).status == .passed)
+
+        let file = room.folder.appending(path: "bottle.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["runtime"] = "fromLater"
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        #expect(try await room.run(room.value()).steps.first?.code == StepCode.runCouldNotStart.rawValue)
+        #expect(room.requests.count == 2)
+
+        // The backend itself can be one only another Fable knows.
+        json["graphicsBackend"] = "metal5"
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        #expect(try await room.fixture.command("game", "run", "A: Game").problems == ["backend.unknown"])
     }
 
     @Test

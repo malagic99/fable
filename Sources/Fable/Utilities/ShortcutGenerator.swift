@@ -66,9 +66,23 @@ enum ShortcutGenerator {
             lines.append("export \(key)=\(shellQuote(plan.environment[key]!))")
         }
         lines.append("")
+        // The engine this was made with can have been removed since. There is
+        // no Fable here to ask, and another engine could harm the bottle: say
+        // so, in a notice that closes by itself, and start nothing.
+        let wine = shellQuote(plan.wine.path)
+        let log = shellQuote(plan.logFile.path)
+        let notice = ["on run argv",
+                      "display alert (item 1 of argv) message (item 2 of argv) as critical giving up after 60",
+                      "end run"].map { "-e " + shellQuote($0) }
+            + [L10n.string("shortcut.engine_missing.title"), L10n.string("shortcut.engine_missing.message")].map(shellQuote)
+        lines.append("if [ ! -x \(wine) ]; then")
+        lines.append("  echo \(shellQuote("Not started: this shortcut's engine is gone: " + plan.wine.path)) >> \(log)")
+        lines.append("  /usr/bin/osascript \(notice.joined(separator: " ")) >/dev/null 2>&1")
+        lines.append("  exit 1")
+        lines.append("fi")
         lines.append("cd \(shellQuote(plan.workingDirectory.path))")
         let argv = ([plan.wine.path] + plan.wineArguments).map(shellQuote).joined(separator: " ")
-        lines.append("exec \(argv) >> \(shellQuote(plan.logFile.path)) 2>&1")
+        lines.append("exec \(argv) >> \(log) 2>&1")
         lines.append("")
         return lines.joined(separator: "\n")
     }

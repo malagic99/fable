@@ -32,6 +32,11 @@ enum BottleError: LocalizedError, Equatable {
 @MainActor
 final class BottleManager: ObservableObject {
     @Published private(set) var bottles: [Bottle] = []
+    /// Bottles on disk that couldn't be read. They are only shown: nothing
+    /// here changes, replaces or removes their folders.
+    @Published private(set) var unreadableBottles: [BottleFolder.Unreadable] = []
+    /// The folder with the bottles exists, but macOS wouldn't list it.
+    @Published private(set) var couldNotListBottles = false
     /// Bottles being exported. Their prefix is read twice (checksum, then
     /// tar), so nothing may launch, install, undo or delete in them meanwhile.
     @Published private(set) var exportingBottles: Set<Bottle.ID> = []
@@ -111,6 +116,26 @@ final class BottleManager: ObservableObject {
         bottles.compactMap { RestorePoints.load(bottleDirectory: directory(for: $0))?.bottle }
     }
 
+    /// Engine versions that can go. None while a bottle can't be read: it may
+    /// be pinned to any of them.
+    func unusedEngines(componentManager: ComponentManager, keep: [String: String]) -> [EngineInventory.Unused] {
+        guard knowsAllEngines else { return [] }
+        return EngineInventory.unusedVersions(
+            bottles: bottles, restorePoints: restorePointBottles(), componentManager: componentManager, keep: keep)
+    }
+
+    /// Whether every bottle's engines are known, its restore point's included.
+    /// While they aren't, no engine can be called unused.
+    private var knowsAllEngines: Bool {
+        !couldNotListBottles && unreadableBottles.isEmpty && bottles.allSatisfy { bottle in
+            let saved = directory(for: bottle)
+            guard !bottle.engineRecordIsUnreadable else { return false }
+            guard FileManager.default.fileExists(
+                atPath: RestorePoints.folder(in: saved).appending(path: "prefix").path) else { return true }
+            return RestorePoints.load(bottleDirectory: saved).map { !$0.bottle.engineRecordIsUnreadable } ?? false
+        }
+    }
+
     func prefixDirectory(for bottle: Bottle) -> URL {
         directory(for: bottle).appending(path: "prefix", directoryHint: .isDirectory)
     }
@@ -123,6 +148,12 @@ final class BottleManager: ObservableObject {
             NSLog("Fable: skipping %@: %@", skipped.folder, skipped.reason.text)
         }
         bottles = found.bottles
+        couldNotListBottles = found.couldNotList
+        // A folder with neither settings nor a Windows drive isn't a bottle.
+        unreadableBottles = found.unreadable.filter {
+            $0.reason != .noSettings || FileManager.default.fileExists(
+                atPath: bottlesDirectory.appending(path: $0.folder).appending(path: "prefix").path)
+        }
 
         // Cloned bottles used to keep their games' ids, and playtime, notes,
         // the running state and one-tile identity are all keyed by game id,
@@ -175,10 +206,7 @@ final class BottleManager: ObservableObject {
         }
 
         let bottle = Bottle(name: trimmed, windowsVersion: windowsVersion)
-        try FileManager.default.createDirectory(
-            at: directory(for: bottle),
-            withIntermediateDirectories: true
-        )
+        try makeFolder(for: bottle)
         try save(bottle)
         bottles.append(bottle)
         return bottle
@@ -254,10 +282,7 @@ final class BottleManager: ObservableObject {
         clone.status = source.status == .ready ? .ready : .broken
 
         let fm = FileManager.default
-        try fm.createDirectory(
-            at: directory(for: clone),
-            withIntermediateDirectories: true
-        )
+        try makeFolder(for: clone)
         let sourcePrefix = prefixDirectory(for: source)
         let destPrefix = prefixDirectory(for: clone)
         if fm.fileExists(atPath: sourcePrefix.path) {
@@ -301,13 +326,14 @@ final class BottleManager: ObservableObject {
         // The donor's pins name engine versions this Mac may not have; stamp
         // fresh from what's installed here.
         imported.runtime = nil
+        imported.kept.settle(Bottle.CodingKeys.runtime)
 
         let fm = FileManager.default
         // The scratch folder goes either way; on failure, so does the
-        // half-made bottle (a fresh id, so nothing else lives there).
+        // half-made bottle, once its folder is this import's own.
         defer { try? fm.removeItem(at: unpacked.workingDirectory) }
+        try makeFolder(for: imported)
         do {
-            try fm.createDirectory(at: directory(for: imported), withIntermediateDirectories: true)
             if fm.fileExists(atPath: unpacked.prefixDirectory.path) {
                 try fm.moveItem(at: unpacked.prefixDirectory, to: prefixDirectory(for: imported))
                 // Stale wineserver bookkeeping from the donor machine.
@@ -320,6 +346,13 @@ final class BottleManager: ObservableObject {
         }
         bottles.append(imported)
         return imported
+    }
+
+    /// A new bottle's own folder. Fails when there is one already: it can hold
+    /// a bottle that couldn't be read.
+    private func makeFolder(for bottle: Bottle) throws {
+        try FileManager.default.createDirectory(at: bottlesDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory(for: bottle), withIntermediateDirectories: false)
     }
 
     /// The same games with new ids and nothing else changed.
@@ -392,7 +425,7 @@ final class BottleManager: ObservableObject {
             // (the clone inherits the donor's backend) — not what "a Steam
             // bottle" means, and it can't go back to Wine 10 cleanly.
             candidate.id != excludeID && candidate.status == .ready
-                && candidate.graphicsBackend != .sikarugir11
+                && candidate.graphicsBackend != .sikarugir11 && candidate.unknownBackend == nil
                 && FileManager.default.fileExists(
                     atPath: SteamPaths.uiMarker(inDriveC: driveCDirectory(for: candidate)).path)
         }
@@ -616,6 +649,9 @@ final class BottleManager: ObservableObject {
         let ids = Set(gone.map(\.game.id)), apps = Set(gone.filter(\.isMain).map(\.appID))
         bottle.games.removeAll { ids.contains($0.id) }
         bottle.steamSyncedAppIDs?.subtract(apps)
+        // There is no room beside a shelf this Fable can't read at all. The
+        // games stay on the list, with their settings.
+        guard !bottle.steamShelfIsUnreadable else { return false }
         // One place on the shelf per game and program: the newest settings count.
         bottle.steamShelvedGames = (bottle.steamShelvedGames ?? []).filter { old in
             !gone.contains { $0.appID == old.appID && $0.game.executablePath.lowercased() == old.game.executablePath.lowercased() }
@@ -807,6 +843,10 @@ final class BottleManager: ObservableObject {
             throw BottleError.notFound
         }
         bottles[bottleIndex].games[gameIndex] = game
+        // A choice made here replaces an unknown one for good.
+        if game.graphicsBackend != nil {
+            bottles[bottleIndex].games[gameIndex].kept.settle(Game.CodingKeys.graphicsBackend)
+        }
         try save(bottles[bottleIndex])
     }
 
@@ -848,6 +888,8 @@ final class BottleManager: ObservableObject {
         graphicsQueue[id] = nil
         graphicsRequests[id] = nil   // settled: one still downloading no longer counts
         bottles[index].graphicsBackend = backend
+        // Also when it is the one shown in place of an unknown one.
+        bottles[index].kept.settle(Bottle.CodingKeys.graphicsBackend)
         if let config {
             bottles[index].dxmtConfig = config
         }
@@ -887,12 +929,14 @@ final class BottleManager: ObservableObject {
     }
 
     /// Applies a performance preset, but only if the user hasn't customized
-    /// performance yet (so we never clobber a manual tune) and the preset
+    /// performance yet (so we never clobber a manual tune, nor one that only
+    /// another Fable can read) and the preset
     /// isn't a no-op. Returns true if applied.
     @discardableResult
     func applyPerformanceIfDefault(_ options: PerformanceOptions, for id: Bottle.ID) -> Bool {
         guard let index = bottles.firstIndex(where: { $0.id == id }),
               bottles[index].performance == PerformanceOptions(),
+              !bottles[index].kept.holds(Bottle.CodingKeys.performance),
               options != PerformanceOptions() else { return false }
         bottles[index].performance = options
         try? save(bottles[index])
@@ -909,28 +953,23 @@ final class BottleManager: ObservableObject {
     }
 
     /// Auto-picks a graphics backend for a game about to launch from an
-    /// untouched bottle, so unconfigured bottles "just work". Persists the pick
-    /// as a per-game override (+ matching performance preset) and returns the
-    /// game to launch. A near-instant no-op once a bottle has any deliberate
-    /// backend or the game has an explicit override — see SmartBackendSelector
-    /// for the (conservative) decision rules.
-    func prepareSmartBackend(
+    /// untouched bottle, so unconfigured bottles "just work". Changes nothing:
+    /// `applySmartBackend` saves the pick. A near-instant nil once a bottle has
+    /// any deliberate backend or the game has an explicit override — see
+    /// SmartBackendSelector for the (conservative) decision rules.
+    func smartBackend(
         for game: Game,
         in bottle: Bottle,
         crossOverAvailable: Bool,
         sikarugirAvailable: Bool
-    ) async -> Game {
+    ) async -> GraphicsBackend? {
         guard SmartBackendSelector.canAutoPick(game: game, bottleBackend: bottle.graphicsBackend) else {
-            return game
+            return nil
         }
 
         // 1. A validated recipe is authoritative and needs no scan.
         if let backend = SmartBackendSelector.recipeBackend(game: game, bottleBackend: bottle.graphicsBackend) {
-            return applyAutoBackend(
-                backend,
-                recipe: GameRecipeCatalog.recipe(forExecutablePath: game.executablePath),
-                to: game, in: bottle
-            )
+            return backend
         }
 
         // 2. Otherwise scan for markers that demand a modern backend (off-main).
@@ -939,27 +978,25 @@ final class BottleManager: ObservableObject {
         let findings = await Task.detached(priority: .userInitiated) {
             CompatibilityScanner.scan(gameDirectory: installDir)
         }.value
-        if let backend = SmartBackendSelector.markerBackend(
+        return SmartBackendSelector.markerBackend(
             game: game, bottleBackend: bottle.graphicsBackend, findings: findings,
             crossOverAvailable: crossOverAvailable, sikarugirAvailable: sikarugirAvailable
-        ) {
-            return applyAutoBackend(backend, recipe: nil, to: game, in: bottle)
-        }
-        return game
+        )
     }
 
     /// Persists an auto-picked backend as the game's override plus the matching
     /// performance preset (the recipe's exact tuning when known, else the
     /// backend's steady-FPS default). Returns the updated game, or the original
-    /// unchanged if the write failed.
-    private func applyAutoBackend(
-        _ backend: GraphicsBackend, recipe: GameRecipe?, to game: Game, in bottle: Bottle
-    ) -> Game {
-        var updated = game
+    /// unchanged if the write failed. What the user changed since the pick
+    /// stays, and a backend chosen since wins over it.
+    func applySmartBackend(_ backend: GraphicsBackend, to game: Game, in bottle: Bottle) -> Game {
+        guard let current = self.bottle(with: bottle.id),
+              var updated = current.games.first(where: { $0.id == game.id }) else { return game }
+        guard SmartBackendSelector.canAutoPick(game: updated, bottleBackend: current.graphicsBackend) else { return updated }
         updated.graphicsBackend = backend
         do {
             try updateGame(updated, in: bottle.id)
-            if let recipe {
+            if let recipe = GameRecipeCatalog.recipe(forExecutablePath: game.executablePath), recipe.backend == backend {
                 applyPerformanceIfDefault(recipe.performance, for: bottle.id)
             } else if backend.usesD3DMetal {
                 applyRecommendedPerformanceIfDefault(for: bottle.id)
@@ -982,7 +1019,7 @@ final class BottleManager: ObservableObject {
     /// changed it) and updates metadata if it drifted.
     func reconcileWindowsVersion(for id: Bottle.ID) {
         guard let index = bottles.firstIndex(where: { $0.id == id }),
-              bottles[index].status == .ready,
+              bottles[index].status == .ready, !bottles[index].windowsVersionIsUnknown,
               let actual = WinePrefixInspector.windowsVersion(
                 ofPrefix: prefixDirectory(for: bottles[index])
               ),
@@ -998,6 +1035,7 @@ final class BottleManager: ObservableObject {
         }
         guard bottles[index].runtime != runtime else { return }
         bottles[index].runtime = runtime
+        bottles[index].kept.settle(Bottle.CodingKeys.runtime)
         try save(bottles[index])
     }
 
@@ -1097,5 +1135,12 @@ final class BottleManager: ObservableObject {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(bottle)
         try data.write(to: directory(for: bottle).appending(path: Self.metadataFilename), options: .atomic)
+        // What the file no longer holds is forgotten here too. Otherwise an
+        // unknown value that was replaced would return once its replacement
+        // is cleared.
+        if let index = bottles.firstIndex(of: bottle),
+           let written = try? JSONDecoder().decode(Bottle.self, from: data), written != bottle {
+            bottles[index] = written
+        }
     }
 }

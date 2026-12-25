@@ -51,9 +51,11 @@ extension EngineProbe {
         let source = request.source, begin = Date()
         var bottle = source.bottle
         bottle.graphicsBackend = request.backend
+        bottle.kept.settle(Bottle.CodingKeys.graphicsBackend)
         bottle.runtime = BottleRuntime(pins: request.pins)
         var game = source.game
         game.graphicsBackend = nil
+        game.kept.settle(Game.CodingKeys.graphicsBackend)
 
         try await fill(folder, from: source, sharing: request.runsInBottle, stop: stop)
         // Last, because Wine may run from here on.

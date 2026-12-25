@@ -550,7 +550,25 @@
 "launch.first_launch_shaders" = "Primeiro arranque de “%@”: está a compilar os shaders agora, por isso pode ficar alguns minutos num ecrã preto ou de carregamento. É normal — os arranques seguintes são muito mais rápidos.";
 
 /* Engine pinning */
-"launch.pinned_engine_missing" = "“%1$@” está fixada num motor que já não está instalado (%2$@), por isso arrancou com o mais recente. O registo tem os detalhes.";
+"launch.engine_missing.title" = "O motor de “%@” não está instalado";
+"launch.engine_missing.message" = "Esta garrafa fica no %1$@, que não está neste Mac. Nada foi iniciado ainda. Você pode usar o %2$@ desta vez, mas outro motor pode mudar a garrafa para sempre, e os jogos dela podem parar de funcionar. Por segurança, cancele e duplique a garrafa antes. De qualquer forma, a garrafa continua fixada no %1$@.";
+"launch.engine_missing.go_on" = "Usar %@ desta vez";
+"launch.engine_missing.error" = "“%1$@” fica no %2$@, que não está neste Mac. Nada foi iniciado. Clique em Jogar na janela do Fable para escolher o que fazer.";
+"launch.engine_missing.shortcut" = "Nenhum atalho foi criado. “%1$@” fica no %2$@, que não está neste Mac, e um atalho não pode perguntar antes de usar outro motor. Jogue pelo Fable.";
+"launch.engine_unreadable.title" = "O Fable não sabe qual motor “%@” usa";
+"launch.engine_unreadable.message" = "Um Fable mais novo pode ter salvado essa informação. Nada foi iniciado ainda. Você pode usar o %@ desta vez, mas outro motor pode mudar a garrafa para sempre, e os jogos dela podem parar de funcionar. Por segurança, cancele e atualize o Fable antes.";
+"launch.engine_unreadable.error" = "O Fable não sabe qual motor “%@” usa. Um Fable mais novo pode ter salvado essa informação. Nada foi iniciado. Clique em Jogar na janela do Fable para escolher o que fazer.";
+"launch.engine_unreadable.shortcut" = "Nenhum atalho foi criado. O Fable não sabe qual motor “%@” usa. Um Fable mais novo pode ter salvado essa informação. Atualize o Fable e tente de novo.";
+"launch.unknown_backend" = "“%1$@” usa um motor gráfico que este Fable não conhece (%2$@), por isso os jogos não podem iniciar. Atualize o Fable ou escolha outro nos ajustes gráficos.";
+"backend.unknown" = "Desconhecido para este Fable (%@)";
+"shortcut.engine_missing.title" = "O jogo não foi iniciado";
+"shortcut.engine_missing.message" = "O motor que este atalho usa não está mais neste Mac. Abra o Fable e jogue por lá, ou crie um atalho novo.";
+"bottle.unreadable.settings" = "O Fable não consegue ler o arquivo de ajustes desta garrafa (bottle.json). Ele pode estar danificado, ou um Fable mais novo o salvou. Os jogos continuam na pasta dela, e o Fable não mexe neles. Atualize o Fable ou recoloque uma cópia boa do arquivo e abra o Fable de novo.";
+"bottle.unreadable.no_settings" = "O arquivo de ajustes desta garrafa (bottle.json) sumiu. Os jogos continuam na pasta dela, e o Fable não mexe neles. Recoloque uma cópia do arquivo e abra o Fable de novo.";
+"bottle.unreadable.folder" = "O Fable não consegue abrir a pasta desta garrafa. O disco dela pode não estar conectado, ou o macOS não permite. Resolva isso e abra o Fable de novo.";
+"bottle.unreadable.wrong_folder" = "Esta pasta é uma cópia de outra garrafa, ou foi renomeada. O Fable não mexe nela, para que as duas não se misturem. Se você a renomeou, volte ao nome anterior e abra o Fable de novo. Para copiar uma garrafa, use Duplicar no Fable.";
+"bottle.unreadable.list.title" = "Suas garrafas não podem ser mostradas";
+"bottle.unreadable.list" = "O Fable não consegue abrir a pasta onde elas estão. O disco pode não estar conectado, ou o macOS não permite. Resolva isso e abra o Fable de novo.";
 "engine.update_available" = "%1$@ mais recente instalado: %2$@ → %3$@";
 "engine.move.title" = "Passar “%@” para o motor mais recente?";
 "engine.move.message" = "O Fable guarda primeiro uma cópia desta garrafa como “%@”. Se um jogo falhar com o motor novo, jogue a partir da cópia.";
