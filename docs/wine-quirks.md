@@ -31,7 +31,8 @@ regression or upgrading the Wine build is a lookup, not an archaeology dig.
 | `Components/SteamRedistInstaller.swift` | Running Steam's bundled `_CommonRedist`. |
 | `Components/AntiCheatDatabase.swift` + `ViewModels/QuirkService.swift` | Preemptive per-game quirks (anti-cheat verdicts now, ProtonDB next) surfaced in the compatibility banner *before* you install. Offline by default; online sources will need opt-in + caching. |
 | `Components/GameDoctor.swift` | Fable Doctor — matching a game's log against known failure signatures and saying what to do. Data-driven rules; adding a diagnosis is adding one. |
-| `Utilities/LogPruner.swift` | Capping runaway Wine logs. |
+| `Utilities/LogLimiter.swift` | Keeping a Wine log short while a game writes to it. |
+| `Utilities/LogPruner.swift` | Shortening old runaway logs, and the total budget. |
 
 ## The quirks
 
@@ -63,7 +64,7 @@ regression or upgrading the Wine build is a lookup, not an archaeology dig.
 | **MetalFX + 60 fps cap** | AAA D3DMetal FPS decays over a session (unified-memory creep) | `D3DM_ENABLE_METALFX=1` + `D3DM_MAX_FPS` | `PerformanceOptions` / recipes |
 | **GOG/Inno installers** | InnoSetup installer SIGKILLs WoW64 | Extract via bundled `innoextract`; quarantine xattr → SIGKILL | `GameInstaller` |
 | **MSI packages** | `wine package.msi` fails — an MSI is a Windows Installer *database*, not a program, so Wine has nothing to exec | Route through Wine's built-in `msiexec /i`, passing the **bare filename** with cwd set to the package's folder (no unix→Windows path translation; sibling `.cab` files stay reachable). Classification is by content, defaulting to "run it" so an unparseable header can't break a working install. Exit 3010 = installed-but-wants-reboot → treated as success | `InstallerKind` + `GameInstaller.wineArguments` |
-| **runaway logs** | A spammy channel balloons one log to tens of GB | Per-file 200 MB + 500 MB total budget, skip active logs | `LogPruner` |
+| **runaway logs** | A spammy channel balloons one log to tens of GB | While the game runs, a log that takes up more than 64 MB keeps its first 8 and its last 32 MB; a line in between says how much is missing ([why a hole](ARCHITECTURE.md#logs-while-a-game-runs)). At startup, finished logs over 200 MB are shortened the same way, then a 500 MB total budget, oldest first. Logs in use are skipped | `LogLimiter`, `LogPruner` |
 | **mixed wineservers** | winetricks/installers fail `version mismatch NNN/NNN` while a game's (Sikarugir) wineserver holds the prefix — and vice-versa for launches after a helper ran | `PrefixRuntimeGate`: helpers call `gameLauncher.prepareExclusivePrefix(for:runtime:.off)` (refuses while games run, else drains foreign servers); `launchSmart` drains before starting a backend runtime. ANY new wine-spawning helper MUST call the gate | `PrefixRuntimeGate` + Doctor `wineserver-mismatch` |
 | **Stopping a bottle whose engine is broken** | The engine's own wineserver fails, and its programs keep running in the prefix | Any engine's wineserver can stop (`-k`) and wait for (`-w`) another engine's Wine in the same prefix: measured with all five, 2026-12-24. A lab's bottle asks the default Wine's first, then the others, and also looks for programs that are left. Starting programs is another matter, see the row above | `LabBottles.stopWine` |
 | **First start on another engine** | The first program on an engine that is new to the bottle waits while Wine converts the prefix, and looks like a running game all the while (3 to 18 s, 2026-12-24) | `game run` starts `cmd /c exit` first, without Wine's offer to install Mono, and the game only after it | `GameProbe.swift` |
