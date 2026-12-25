@@ -198,7 +198,7 @@ struct CaseRunner {
                 filesFolder: folder, allowsDifferentEngine: allowsDifferentEngine, keepsPrefix: keepsPrefix,
                 stop: stop, progress: progress)
             let result = try Self.saving(id) {
-                let result = try result(of: attempt, id: id, startedAt: startedAt)
+                let result = try self.result(of: attempt, id: id, startedAt: startedAt)
                 try ResultFolder.save(result, case: attempt.value, in: folder)
                 return result
             }
