@@ -434,6 +434,10 @@
 "update.available"            = "Fable %@ está disponível";
 "update.current"              = "Você está na %@. Abra a página da versão para baixar.";
 "update.last_checked_uptodate" = "Verificado pela última vez %@ — atualizado.";
+"update.error.status" = "Não foi possível procurar atualizações: o GitHub respondeu com o erro %@. O que você tem instalado continua funcionando. Tente mais tarde.";
+"update.error.too_many_requests" = "Não foi possível procurar atualizações: o GitHub recebeu solicitações demais da sua rede. O que você tem instalado continua funcionando. Tente depois das %@.";
+"update.error.unexpected_answer" = "O Fable não conseguiu ler a resposta do GitHub, então não sabe se há uma atualização. O que você tem instalado continua funcionando. Tente mais tarde ou veja a página de versões do Fable.";
+"update.error.no_known_wine_file" = "O Fable não consegue saber se há um Wine mais novo: os arquivos no GitHub têm outros nomes ou não podem ser verificados. Seu Wine continua funcionando. Uma versão mais nova do Fable pode resolver isso.";
 "game.backend.bottle_default" = "Padrão da garrafa (%@)";
 "game.perf.shared_footer"     = "Compartilhado por todos os jogos de “%@” — o desempenho é definido por garrafa.";
 "game.triggers.footer_default"  = "Usando o perfil de gatilhos padrão da garrafa.";
@@ -445,6 +449,7 @@
 "winetricks.installed_in"     = "%@ instalados em “%@”";
 "winetricks.installed_count"  = "%@ instalados";
 "components.last_checked"      = "Verificado pela última vez %@";
+"components.update_untested"     = "Esta versão ainda não foi testada com o Fable. As garrafas que você já usou continuam com a versão que têm.";
 "components.d3dmetal.as_shipped" = "como fornecido com o ambiente";
 "components.d3dmetal.stranded_overlay" = "Este renderizador é mais novo do que o Wine do GPTK consegue usar, então jogos modernos não ganham nada aqui. Ative o emparelhamento com Sikarugir em Configurações → Avançado para usá-lo de fato.";
 "recipes.imported_count"      = "%@ importadas";

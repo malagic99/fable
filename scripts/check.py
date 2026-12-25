@@ -487,7 +487,26 @@ def release_build(run, _):
 
 def package(run, _):
     if run.perform("make-app", ["scripts/make-app.sh"], "build.failed"):
-        run.perform("check-app", ["scripts/check-app.sh", "Fable.app"], "test.failed")
+        if run.perform("check-app", ["scripts/check-app.sh", "Fable.app"], "test.failed"):
+            # So that release.sh can tell whether it publishes this very app.
+            run.perform("record", [sys.executable, "scripts/build-info.py", "checked", "Fable.app",
+                                   str(run.folder / "app.json")], "test.failed")
+
+
+def download_addresses(run, _):
+    """One step for each address. The script's own exit code follows from them."""
+    with open(run.folder / "addresses.json", "wb") as output:
+        ending, code = run_program([sys.executable, "scripts/check-downloads.py"], run.check["timeoutSeconds"], output, None)
+    if run.ended("addresses", ending, code) is None:
+        return
+    try:
+        found = json.loads((run.folder / "addresses.json").read_text(encoding="utf-8"))
+        for address in found:
+            run.step(address["url"], address["status"], address.get("code"), address.get("detail"))
+    except (ValueError, LookupError, TypeError):
+        found = None
+    if not found:
+        run.step("addresses", "inconclusive", "run.couldNotStart", f"no proper answer, exit code {code}")
 
 
 def cli_readonly(run, _):
@@ -541,7 +560,7 @@ def limited(rules, proof, **parameters):
 
 
 CHECKS = {"unit": unit, "localization": localization, "release-build": release_build,
-          "package": package, "cli-readonly": cli_readonly}
+          "package": package, "cli-readonly": cli_readonly, "download-addresses": download_addresses}
 
 
 def engine_check(check, lab):
