@@ -800,7 +800,7 @@ struct BottleDetailView: View {
     private func graphicsFooter(for backend: GraphicsBackend) -> String {
         switch backend {
         case .off:
-            "Best for D3D9-era games. DirectX renders through Wine's built-in path."
+            "For older DirectX 9–11 games. DirectX renders through Wine's built-in path. If an old game crashes at the start, try Sikarugir."
         case .dxmt:
             DXMTManager.isHeldBack
                 ? L10n.string("dxmt.held_back")
@@ -808,7 +808,7 @@ struct BottleDetailView: View {
         case .gptk:
             "Runs games on Apple's Game Porting Toolkit Wine with D3DMetal (D3D9–12). Downloads ~240 MB on first use. Wine 7.7 base — fails on modern UE5 SEH unwinding."
         case .dxvk:
-            "DirectX 9–11 → Vulkan → MoltenVK → Metal, on Wine 11.10. For DirectX 9–11 games, such as older ones Wine's built-in graphics can't draw. DirectX 12 games need Sikarugir. Fable installs DXVK in the bottle the first time."
+            "DirectX 9–11 → Vulkan → MoltenVK → Metal, on Wine 11.10. Not recommended: DXVK 1.10.3, 2.7.1 and 3.0 all failed in Fable's tests, because MoltenVK, which runs Vulkan on the Mac, lacks geometry shaders. Use Sikarugir instead. Choosing DXVK installs its newest version in the bottle. Test Engine then shows whether DirectX 11 works with it, but not DirectX 9 or 10."
         case .crossover:
             "Runs games on your installed CrossOver, with its Wine and the D3DMetal it includes. Requires CrossOver (codeweavers.com)."
         case .sikarugir:

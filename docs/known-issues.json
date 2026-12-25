@@ -55,10 +55,19 @@
   },
   {
     "id": "dxvk-needs-geometry-shaders",
-    "symptom": "The engine test fails on DXVK at adapter with adapter.missing: \"Device does not support required feature 'geometryShader'\". Programs get no Direct3D device from DXVK.",
-    "applies": "DXVK 3.0 on Fable's Wine 11.10 (MoltenVK 1.4.1), seen on an M4 Pro. It is what winetricks downloaded in June 2026: it always takes the newest DXVK, so other bottles can have another version. Older versions weren't tested",
+    "symptom": "Programs get no Direct3D device from DXVK. The engine test fails: with DXVK 2.7.1 and 3.0 at adapter with adapter.missing, \"Device does not support required feature 'geometryShader'\", and with 1.10.3 at rendererLoads with dll.notDXVK, because the test doesn't recognise that version's log.",
+    "applies": "DXVK 1.10.3, 2.7.1 and 3.0 on Fable's Wine 11.10 (MoltenVK 1.4.1), seen on an M4 Pro. winetricks always takes the newest DXVK, so a bottle can have another version. Versions between these, and 3.2.1, weren't tested",
     "status": "open",
-    "evidence": "Four runs of the engine test in a lab on 2026-12-25, all the same. DXVK's own libraries were loaded and turned the Mac's graphics driver down, because MoltenVK has no geometry shaders. Two small DirectX 9 programs, 64-bit and 32-bit, got no device for the same reason. Use Sikarugir, DXMT or Wine's built-in graphics instead.",
+    "evidence": "Engine tests in labs on 2026-12-25 (DirectX 11, 64-bit), and a small DirectX 9 program in 64-bit and 32-bit. No version gave a device. 2.7.1 and 3.0 turn the Mac's graphics driver down, because MoltenVK has no geometry shaders; 1.10.3 accepts it, and MoltenVK then refuses the device for that feature and one more. The same DirectX 9 program drew correctly on Sikarugir 10 and 11. Use Sikarugir instead, or DXMT for DirectX 10 and 11.",
+    "date": "2026-12-25",
+    "checkedBy": "agent"
+  },
+  {
+    "id": "builtin-32bit-directx9-crash",
+    "symptom": "A 32-bit DirectX 9 program crashes on Wine's built-in graphics right after it gets its Direct3D device: \"Unhandled page fault on read access\".",
+    "applies": "Fable's Wine 11.10_1 with the built-in backend, seen on an M4 Pro. The same program in 64-bit draws correctly there. Tried with one small test program, not with a real game",
+    "status": "open",
+    "evidence": "Four runs in a lab on 2026-12-25 crashed, each at the same address where the log had it. The cause isn't known. The 32-bit program drew correctly on Sikarugir 10 and 11: use Sikarugir instead.",
     "date": "2026-12-25",
     "checkedBy": "agent"
   }

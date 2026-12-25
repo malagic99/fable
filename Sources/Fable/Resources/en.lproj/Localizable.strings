@@ -122,6 +122,7 @@
 "backend.group.other" = "Other engines";
 "backend.note.checked" = "checked on this Mac";
 "backend.note.test_failed" = "engine test failed";
+"backend.note.failed_elsewhere" = "failed in Fable’s tests";
 "backend.note.needs_install" = "needs a one-time install";
 "backend.recommended.recipe" = "Recommended: %@ — a tested setup for this game uses it.";
 "backend.recommended.marker" = "Recommended: %1$@ — the game’s folder shows %2$@, which needs a modern DirectX 12 path.";

@@ -121,7 +121,7 @@ struct Game: Codable, Identifiable, Hashable, Sendable {
 /// | Older DirectX 9–11 (1999–2012)         | `.off`       | Wine's built-in wined3d is enough |
 /// | DirectX 10/11 (2012–2020)              | `.dxmt`      | Best D3D11→Metal, modern Wine|
 /// | DirectX 12 / modern AAA / Steam client | `.sikarugir` | Free matched Wine-10 + D3DMetal: modern SEH + D3D12→Metal, and it renders Steam's CEF client |
-/// | Vulkan-friendly / DXVK titles          | `.dxvk`      | DirectX 9–11→Vulkan→Metal, modern Wine |
+/// | None at present                        | `.dxvk`      | DirectX 9–11→Vulkan→Metal. No version tested could draw: MoltenVK lacks geometry shaders |
 /// | You already own CrossOver              | `.crossover` | Routes through its engine     |
 /// | Denuvo titles Wine 10 can't start      | `.sikarugir11` | Sikarugir's Wine 11 engine + its D3DMetal renderer, downloaded by Fable |
 /// | Legacy fallback                        | `.gptk`      | Apple GPTK on Wine 7.7 — superseded by `.sikarugir` for anything needing modern SEH |

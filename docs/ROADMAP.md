@@ -210,8 +210,10 @@ pre-releases, then v1.4.2 and v1.4.3; stable since v1.4.4 (2026-12-23).
   still the installer runs (5 of 5, against 2 of 5).
 - DXVK's engine test (carried from v1.3) was built on 2026-12-25, after
   v1.4.5. It proves that DXVK's own libraries were used, and fails with
-  DXVK 3.0: DXVK needs geometry shaders, which MoltenVK lacks. So it has
-  never passed on a real DXVK yet. CrossOver gets none.
+  DXVK 2.7.1 and 3.0: they need geometry shaders, which MoltenVK lacks. With
+  1.10.3 it stops earlier, because it doesn't recognise that version's log; that
+  version got no device either. So it has never passed on a real DXVK yet, and
+  Fable itself no longer recommends DXVK for any game. CrossOver gets none.
 - Not done: Smart Bottle's own backend pick
   doesn't read the engine test yet; the recommendation shows in the Tune
   sheet.

@@ -360,13 +360,13 @@ struct GameSettingsView: View {
         }
         switch backendOverride {
         case .off:
-            return "Wine's built-in graphics — safest for D3D9-era games."
+            return "Wine's built-in graphics, for older DirectX 9–11 games. If an old game crashes at the start, try Sikarugir."
         case .dxmt:
             return "DXMT routing forced on. It runs on Sikarugir's Wine 11 engine; Fable downloads DXMT and that engine on first launch if they're missing."
         case .gptk:
             return "Game Porting Toolkit Wine forced on. The other backends in this bottle won't run while this one is open."
         case .dxvk:
-            return "DXVK routing forced on, for DirectX 9–11 games. DXVK must be in this bottle: Fable installs it when you choose DXVK on the bottle's page."
+            return "DXVK routing forced on. Not recommended: all three DXVK versions we tested failed. Use Sikarugir instead. DXVK must be in this bottle: Fable installs it when you choose DXVK on the bottle's page."
         case .crossover:
             return "Routes through your installed CrossOver. Different wineserver — can't share the bottle with other backends running."
         case .sikarugir:

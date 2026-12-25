@@ -51,6 +51,17 @@ import Testing
         #expect(noted.components(separatedBy: " · ").count == 3)
     }
 
+    @Test
+    func dxvkSaysThatItFailedUntilATestOnThisMacSaysMore() {
+        let warning = L10n.string("backend.note.failed_elsewhere")
+        #expect(warning != "backend.note.failed_elsewhere")
+        #expect(BackendChoices.label(.dxvk, engineTest: nil).hasSuffix(" · " + warning))
+        for test in [BackendChoices.EngineTest.checked, .failed] {
+            #expect(!BackendChoices.label(.dxvk, engineTest: test).contains(warning))
+        }
+        #expect(GraphicsBackend.allCases.filter { BackendChoices.label($0, engineTest: nil).contains(warning) } == [.dxvk])
+    }
+
     private func finding(_ id: String, _ severity: CompatibilityFinding.Severity = .caveat) -> CompatibilityFinding {
         CompatibilityFinding(id: id, severity: severity, title: "T-\(id)", detail: "d", suggestion: "s")
     }

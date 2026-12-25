@@ -103,7 +103,7 @@ struct WinetricksSheetView: View {
     private var browser: some View {
         VStack(spacing: 0) {
             HStack {
-                TextField("Search verbs", text: $searchText, prompt: Text("dotnet, corefonts, dxvk…"))
+                TextField("Search verbs", text: $searchText, prompt: Text("dotnet, corefonts, physx…"))
                     .textFieldStyle(.roundedBorder)
                 Picker("Category", selection: $selectedCategory) {
                     Text("All").tag(WinetricksVerb.Category?.none)

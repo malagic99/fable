@@ -103,6 +103,10 @@ quality is FEX insurance. Every hour on D3DMetal-specific plumbing is not.
 Weight the recipe and tuning work accordingly — this is the cheapest hedge
 available, and it costs nothing if FEX never lands.
 
+**Update, 2026-12-25:** for now only DXMT is such a hatch. DXVK 1.10.3, 2.7.1
+and 3.0 all failed on MoltenVK, which lacks geometry shaders: see
+`dxvk-needs-geometry-shaders` in [known-issues.json](known-issues.json).
+
 ---
 
 ## Phase 0 — de-Rosetta the codebase ✅ **done 2026-08-04**

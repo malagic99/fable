@@ -36,7 +36,7 @@ The established architectural direction includes **FRICL — Fable Runtime Integ
 | Export deleted the old archive before writing (scan Medium #5) | **Done** — export writes `.partial`, then renames |
 | Other 2026-12-04 scan Highs/Mediums | Fixed in PRs 164–165, 167–169; verify any not listed here |
 | Installer-engine 32-bit check | **Built** 2026-12-22, for the release after v1.4.3; what it can't prove is in [ROADMAP.md](ROADMAP.md) |
-| DXVK engine test | **Built** 2026-12-25. DXVK 3.0 fails it: no geometry shaders in MoltenVK (CrossOver's was dropped: it becomes a legacy option, see May) |
+| DXVK engine test | **Built** 2026-12-25. DXVK 1.10.3, 2.7.1 and 3.0 fail it, see `dxvk-needs-geometry-shaders` in [known-issues.json](known-issues.json). Fable itself no longer recommends DXVK (CrossOver's was dropped: it becomes a legacy option, see May) |
 | Per-game controller routing | **Done** — PR #170, shipped in v1.4.2 |
 | Steam's black window on Wine 11 | **Worked around** — Open Steam Window (PR #177), shipped in v1.4.3; the engine bug is open |
 | Shared game IDs after cloning; two Fable instances on the same data | **Done** — PR #173 (after v1.4.2) |
@@ -98,7 +98,7 @@ The established architectural direction includes **FRICL — Fable Runtime Integ
 Work:
 1. Reconcile the remaining v1.4 backlog with the current branch (see §2 table).
 2. ~~Complete the installer-engine 32-bit check if still outstanding.~~ Built 2026-12-22.
-3. ~~Complete the DXVK engine test if still outstanding.~~ Built 2026-12-25; it fails with DXVK 3.0, see [known-issues.json](known-issues.json). CrossOver gets none: it becomes a legacy option (see May).
+3. ~~Complete the DXVK engine test if still outstanding.~~ Built 2026-12-25; it fails with DXVK 1.10.3, 2.7.1 and 3.0, see [known-issues.json](known-issues.json). CrossOver gets none: it becomes a legacy option (see May).
 4. Review engine installation, update, replacement and removal.
 5. Review bottle operations for interrupted writes and partial completion.
 6. Verify restore-point creation, retention and recovery.

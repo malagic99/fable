@@ -148,15 +148,15 @@ import Testing
     }
 
     @Test
-    func cleanInstallPrefersSikarugirThenCrossOverThenGptk() {
-        // No findings → the free flagship (Sikarugir) when present, CrossOver
-        // next, GPTK (Wine 7.7) only as the legacy fallback.
+    func cleanInstallPrefersSikarugirThenAnInstalledCrossOver() {
+        // No findings → the free flagship (Sikarugir), also when neither is
+        // here: Play downloads it.
         func rec(sik: Bool, cx: Bool) -> GraphicsBackend? {
             CompatibilityScanner.recommendedBackend(for: [], crossOverAvailable: cx, sikarugirAvailable: sik)
         }
         #expect(rec(sik: true, cx: true) == .sikarugir)
         #expect(rec(sik: false, cx: true) == .crossover)
-        #expect(rec(sik: false, cx: false) == .gptk)
+        #expect(rec(sik: false, cx: false) == .sikarugir)
     }
 
     @Test

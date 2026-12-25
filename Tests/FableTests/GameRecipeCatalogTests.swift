@@ -30,12 +30,17 @@ import Testing
 
     @Test
     func recipeSurfacesAsAnInfoFindingWithConfigSummary() {
-        let r = try? #require(GameRecipeCatalog.recipe(forExecutablePath: "ss2.exe"))
-        #expect(r?.backend == .dxvk)
+        let r = try? #require(GameRecipeCatalog.recipe(forExecutablePath: "deathloop.exe"))
         let finding = try? #require(r?.finding)
         #expect(finding?.severity == .info)
-        #expect(finding?.title.contains("System Shock 2") == true)
-        #expect(finding?.suggestion.contains("DXVK") == true)
+        #expect(finding?.title.contains("DEATHLOOP") == true)
+        #expect(finding?.suggestion.contains("Sikarugir") == true)
+    }
+
+    /// A recipe says "Tested:", and no DXVK that was tested could draw.
+    @Test
+    func noRecipeUsesDXVK() {
+        #expect(GameRecipeCatalog.all.allSatisfy { $0.backend != .dxvk })
     }
 
     @Test
