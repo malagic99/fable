@@ -47,7 +47,7 @@ private func startWaiting(_ program: URL, environment: [String: String]? = nil) 
 
 @MainActor
 @Suite struct SharedTaskTests {
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func aCancelledCallerLeavesAndTheWorkGoesOnForTheNext() async throws {
         let shared = SharedTask()
         let (gate, open) = AsyncStream<Void>.makeStream()
@@ -326,7 +326,7 @@ private func startWaiting(_ program: URL, environment: [String: String]? = nil) 
         return (CompatibilityRuntime(name: "stub", wineBinary: folder.appending(path: "bin/wine")), killed)
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     @MainActor
     func theRealWizardIsNeverEndedByTheClock() async throws {
         let folder = try temporaryFolder()

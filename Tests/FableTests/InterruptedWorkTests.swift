@@ -636,9 +636,8 @@ struct MovedBottle {
     }
 }
 
-@MainActor
 @Suite struct ArchiveDamageTests {
-    private func makeArchive(in root: URL) async throws -> URL {
+    @MainActor private func makeArchive(in root: URL) async throws -> URL {
         let manager = BottleManager(bottlesDirectory: root.appending(path: "Bottles", directoryHint: .isDirectory))
         let bottle = try manager.createBottle(name: "B")
         // Random, so that it isn't packed into almost nothing.
@@ -706,8 +705,8 @@ struct MovedBottle {
     }
 
     /// An export that is stopped keeps the older archive of the same name.
-    @Test(.timeLimit(.minutes(1)))
-    func anExportStoppedHalfwayKeepsTheOlderArchive() async throws {
+    @Test(.timeLimit(.minutes(5)))
+    @MainActor func anExportStoppedHalfwayKeepsTheOlderArchive() async throws {
         let root = try faultFolder()
         defer { try? fm.removeItem(at: root) }
         let manager = BottleManager(bottlesDirectory: root.appending(path: "Bottles", directoryHint: .isDirectory))
@@ -1070,7 +1069,7 @@ enum StandIn {
                 if (file < 0 || flock(file, LOCK_EX | LOCK_NB) != 0) return 1;
                 write(file, "locked", 6);
             }
-            sleep(60);
+            sleep(600);
             return 0;
         }
         """

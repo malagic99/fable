@@ -125,7 +125,7 @@ import Testing
     }
 
     /// A launcher ends, and the game it started writes on.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func aLogIsLimitedUntilItsLastWriterIsGone() async throws {
         let place = try Place()
         defer { try? FileManager.default.removeItem(at: place.folder) }

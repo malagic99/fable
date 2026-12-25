@@ -115,53 +115,6 @@ struct TogetherTests {
         #expect(try Data(contentsOf: f.file) == before)
     }
 
-    // MARK: A shortened log, and the record and report
-
-    private nonisolated static let crash = "wine: Unhandled page fault on read access to 0 at address 1 (thread 0024), starting debugger..."
-
-    /// 300 MB long and 70 MB on disk, with the crash at `crashAt`.
-    private nonisolated static func longLog(crashAt: UInt64, in folder: URL) throws -> URL {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let log = folder.appending(path: "B-G.log")
-        try Data("fable: the beginning\n".utf8).write(to: log)
-        let file = try FileHandle(forUpdating: log)
-        defer { try? file.close() }
-        let line = Data((String(repeating: "x", count: 63) + "\n").utf8)
-        let part = (0..<16_384).reduce(into: Data()) { data, _ in data.append(line) }
-        try file.seekToEnd()
-        for _ in 0..<30 { try file.write(contentsOf: part) }
-        try file.seek(toOffset: 260 << 20)
-        for _ in 0..<40 { try file.write(contentsOf: part) }
-        try file.write(contentsOf: Data("the end\n".utf8))
-        try file.seek(toOffset: crashAt)
-        try file.write(contentsOf: Data("\n\(crash)\n".utf8))
-        return log
-    }
-
-    @Test(arguments: [false, true])
-    nonisolated func aShortenedLogStillTellsWhatHappened(crashIsGone: Bool) throws {
-        let fm = FileManager.default, folder = fm.temporaryDirectory.appending(path: "fable-long-\(UUID().uuidString)", directoryHint: .isDirectory)
-        defer { try? fm.removeItem(at: folder) }
-        let log = try Self.longLog(crashAt: (crashIsGone ? 20 : 280) << 20, in: folder)
-        let details = PrivateDetails(home: "/Users/jdoe", names: [])
-        func check(_ state: Comment) throws {
-            let found = RunRecorder.crash(in: log)
-            #expect(found.line == (crashIsGone ? nil : Self.crash), state)
-            // Gone isn't the same as never there.
-            #expect(found.isUnknown == crashIsGone, state)
-            #expect(ProblemReport.end(of: log, details: details).hasSuffix("the end"), state)
-            let start = try #require(try FileHandle(forReadingFrom: log).read(upToCount: 20))
-            #expect(String(decoding: start, as: UTF8.self) == "fable: the beginning", state)
-        }
-        let file = try FileHandle(forUpdating: log)
-        defer { try? file.close() }
-        #expect(try LogLimiter.emptyMiddle(of: file.fileDescriptor))
-        #expect(try #require(log.resourceValues(forKeys: [.fileSizeKey]).fileSize) > RunRecorder.longestSearchedLog)
-        try check("while the game or its Steam still runs")
-        #expect(try LogLimiter.shorten(file.fileDescriptor))
-        try check("afterwards")
-    }
-
     // MARK: Bottles that can't be read, and what clears up
 
     @Test
@@ -238,5 +191,54 @@ struct TogetherTests {
         let copy = try f.bottles.cloneBottle(f.id, newName: "Copy")
         let read = BottleManager(bottlesDirectory: f.bottles.bottlesDirectory).bottle(with: copy.id)
         #expect(f.bottles.bottle(with: copy.id) == read && read?.kept == f.bottle.kept)
+    }
+}
+
+/// A shortened log, and the record and report made from it. Not on the main
+/// thread, where the other tests would wait for all that writing.
+struct ShortenedLogTests {
+    private static let crash = "wine: Unhandled page fault on read access to 0 at address 1 (thread 0024), starting debugger..."
+
+    /// 300 MB long and 70 MB on disk, with the crash at `crashAt`.
+    private static func longLog(crashAt: UInt64, in folder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let log = folder.appending(path: "B-G.log")
+        try Data("fable: the beginning\n".utf8).write(to: log)
+        let file = try FileHandle(forUpdating: log)
+        defer { try? file.close() }
+        let line = Data((String(repeating: "x", count: 63) + "\n").utf8)
+        let part = (0..<16_384).reduce(into: Data()) { data, _ in data.append(line) }
+        try file.seekToEnd()
+        for _ in 0..<30 { try file.write(contentsOf: part) }
+        try file.seek(toOffset: 260 << 20)
+        for _ in 0..<40 { try file.write(contentsOf: part) }
+        try file.write(contentsOf: Data("the end\n".utf8))
+        try file.seek(toOffset: crashAt)
+        try file.write(contentsOf: Data("\n\(crash)\n".utf8))
+        return log
+    }
+
+    @Test(arguments: [false, true])
+    func aShortenedLogStillTellsWhatHappened(crashIsGone: Bool) throws {
+        let fm = FileManager.default, folder = fm.temporaryDirectory.appending(path: "fable-long-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: folder) }
+        let log = try Self.longLog(crashAt: (crashIsGone ? 20 : 280) << 20, in: folder)
+        let details = PrivateDetails(home: "/Users/jdoe", names: [])
+        func check(_ state: Comment) throws {
+            let found = RunRecorder.crash(in: log)
+            #expect(found.line == (crashIsGone ? nil : Self.crash), state)
+            // Gone isn't the same as never there.
+            #expect(found.isUnknown == crashIsGone, state)
+            #expect(ProblemReport.end(of: log, details: details).hasSuffix("the end"), state)
+            let start = try #require(try FileHandle(forReadingFrom: log).read(upToCount: 20))
+            #expect(String(decoding: start, as: UTF8.self) == "fable: the beginning", state)
+        }
+        let file = try FileHandle(forUpdating: log)
+        defer { try? file.close() }
+        #expect(try LogLimiter.emptyMiddle(of: file.fileDescriptor))
+        #expect(try #require(log.resourceValues(forKeys: [.fileSizeKey]).fileSize) > RunRecorder.longestSearchedLog)
+        try check("while the game or its Steam still runs")
+        #expect(try LogLimiter.shorten(file.fileDescriptor))
+        try check("afterwards")
     }
 }

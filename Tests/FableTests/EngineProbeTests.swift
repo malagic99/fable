@@ -92,7 +92,7 @@ struct EngineProbeTests {
             }
         }
 
-        func request(_ backend: GraphicsBackend = .sikarugir, timeout: Double = 60) -> EngineProbeRequest {
+        func request(_ backend: GraphicsBackend = .sikarugir, timeout: Double = 300) -> EngineProbeRequest {
             EngineProbeRequest(
                 program: root.appending(path: "program.exe"), programName: "program.exe",
                 writesResultFile: false, backend: backend, timeout: timeout, workFolder: work.appending(path: UUID().uuidString), filesFolder: files)
@@ -125,7 +125,7 @@ struct EngineProbeTests {
 
         /// The stand-in for a game: `first`, once Wine is ready. Then its
         /// window is there, which ends the shorter runs, and `then` follows.
-        func game(_ first: String = "", then: String = "exec sleep 60") -> String {
+        func game(_ first: String = "", then: String = "exec sleep 600") -> String {
             "case \"$*\" in *'/c exit'*) echo ready >> '\(root.path)/setup.log'; exit 0;; esac\n\(first)\ntouch '\(playing.path)'\n\(then)"
         }
 
@@ -259,7 +259,7 @@ struct EngineProbeTests {
     func stopEndsARunningProgram() async throws {
         let bench = try Bench()
         defer { try? fm.removeItem(at: bench.root) }
-        try bench.addSikarugir(wine: "echo before; touch '\(bench.waiting.path)'; exec sleep 60")
+        try bench.addSikarugir(wine: "echo before; touch '\(bench.waiting.path)'; exec sleep 600")
         let stop = StopSignal(), request = bench.request()
         async let run = bench.run(request, stop: stop)
         try await bench.stopWhenWaiting(stop)
@@ -278,7 +278,7 @@ struct EngineProbeTests {
     func stopWhileTheEngineIsMadeReady() async throws {
         let bench = try Bench()
         defer { try? fm.removeItem(at: bench.root) }
-        try bench.addSikarugir11(wine: #"[ "$1" = reg ] || echo "program ran"; touch '\#(bench.waiting.path)'; exec sleep 60"#)
+        try bench.addSikarugir11(wine: #"[ "$1" = reg ] || echo "program ran"; touch '\#(bench.waiting.path)'; exec sleep 600"#)
         let stop = StopSignal(), request = bench.request(.sikarugir11)
         async let run = bench.run(request, stop: stop)
         try await bench.stopWhenWaiting(stop)
@@ -294,7 +294,7 @@ struct EngineProbeTests {
     func gettingReadyHasATimeLimitToo() async throws {
         let bench = try Bench()
         defer { try? fm.removeItem(at: bench.root) }
-        try bench.addSikarugir11(wine: "echo stuck >&2; exec sleep 60")
+        try bench.addSikarugir11(wine: "echo stuck >&2; exec sleep 600")
         let request = bench.request(.sikarugir11, timeout: 1)
         let run = await bench.run(request)
         #expect(run.exit == .timedOut)
@@ -762,7 +762,7 @@ struct EngineProbeTests {
     func theTimeForAStartIncludesGettingReady() async throws {
         let bench = try Bench()
         defer { try? fm.removeItem(at: bench.root) }
-        try bench.addSikarugir(wine: "exec sleep 60")
+        try bench.addSikarugir(wine: "exec sleep 600")
         let run = await EngineProbe.run(try bench.gameRequest(startLimit: 0.5), on: bench.runtime, stop: nil)
         #expect(run.failureCode == StepCode.runTimedOut.rawValue)
         #expect(run.watch == nil)

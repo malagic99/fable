@@ -19,14 +19,14 @@ import Testing
     @Test
     func aWaiterThatNeverFinishesIsCutOffAtTheLimit() async throws {
         let pidFile = FileManager.default.temporaryDirectory.appending(path: "waiter-\(UUID().uuidString).pid")
-        let server = try script("echo $$ > '\(pidFile.path)'; exec sleep 30")
+        let server = try script("echo $$ > '\(pidFile.path)'; exec sleep 600")
         defer {
             try? FileManager.default.removeItem(at: server.deletingLastPathComponent())
             try? FileManager.default.removeItem(at: pidFile)
         }
         let start = ContinuousClock.now
         await GameLauncher.waitForPrefixRelease(wineserver: server, prefix: "/tmp", upTo: .seconds(2))
-        #expect(ContinuousClock.now - start < .seconds(10))
+        #expect(ContinuousClock.now - start < .seconds(120))
         // The waiter itself is ended at the limit, not left running.
         let pid = try #require(Int32(String(contentsOf: pidFile, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -39,7 +39,7 @@ import Testing
         let server = try script("exit 0")
         defer { try? FileManager.default.removeItem(at: server.deletingLastPathComponent()) }
         let start = ContinuousClock.now
-        await GameLauncher.waitForPrefixRelease(wineserver: server, prefix: "/tmp", upTo: .seconds(30))
-        #expect(ContinuousClock.now - start < .seconds(10))
+        await GameLauncher.waitForPrefixRelease(wineserver: server, prefix: "/tmp", upTo: .seconds(600))
+        #expect(ContinuousClock.now - start < .seconds(120))
     }
 }

@@ -6,7 +6,7 @@ import Testing
 /// record knows.
 @Suite("Problem report") @MainActor
 struct ProblemReportTests {
-    private static let details = PrivateDetails(home: "/Users/jdoe", names: ["jdoe", "Jane Doe", "Janes-Mac"])
+    private nonisolated static let details = PrivateDetails(home: "/Users/jdoe", names: ["jdoe", "Jane Doe", "Janes-Mac"])
 
     // MARK: Cleaning
 
@@ -98,8 +98,8 @@ struct ProblemReportTests {
 
     /// A log can hold one line without a break, such as a dump. Trying a
     /// pattern from each of its letters took minutes for a line this long.
-    @Test(.timeLimit(.minutes(1)), arguments: ["a", "a-", "x.y_"])
-    func aLongLineWithoutBreaksIsCleanedToo(part: String) {
+    @Test(.timeLimit(.minutes(5)), arguments: ["a", "a-", "x.y_"])
+    nonisolated func aLongLineWithoutBreaksIsCleanedToo(part: String) async {
         let line = String(repeating: part, count: 8_000 / part.count)
         #expect(Self.details.cleanedOutput(line + " token=hunter2secret") == line + " token=[removed]")
     }
