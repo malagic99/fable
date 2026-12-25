@@ -933,6 +933,8 @@ struct BottleDetailView: View {
         Task {
             do {
                 try await gameLauncher.confirmDefaultWine(for: bottle)
+                // Again: an Undo while the question was open brings back the old one.
+                try bottleManager.setRetinaMode(enabled, for: bottle.id)
                 try await wineManager.setRetinaMode(
                     enabled, at: bottleManager.prefixDirectory(for: bottle)
                 )

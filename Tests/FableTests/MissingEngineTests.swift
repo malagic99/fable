@@ -7,8 +7,9 @@ import Testing
 /// they ran.
 @MainActor
 struct MissingEngineTests {
+    /// `TogetherTests` uses it too.
     @MainActor
-    private final class Fixture {
+    final class Fixture {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "fable-missing-\(UUID().uuidString)", directoryHint: .isDirectory)
         let bottles: BottleManager, launcher = GameLauncher(), toasts = ToastCenter(), id: Bottle.ID

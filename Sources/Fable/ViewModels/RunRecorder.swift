@@ -187,12 +187,23 @@ final class RunRecorder: ObservableObject {
     private nonisolated static func read(
         _ log: URL, backend: GraphicsBackend, details: PrivateDetails
     ) -> (findings: [String]?, renderer: String, crash: String?, notRecorded: [String]) {
-        guard let size = try? log.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
-            return (nil, RunRecord.unknown, nil, ["crash", "findings"])
-        }
-        let isTooLong = size > longestSearchedLog
+        guard FileManager.default.fileExists(atPath: log.path) else { return (nil, RunRecord.unknown, nil, ["crash", "findings"]) }
+        let crash = crash(in: log)
         return (GameDoctor.diagnose(logFile: log).map(\.id), RendererLine.renderer(inLogAt: log, backend: backend),
-                isTooLong ? nil : EngineProbe.crash(in: log).map(details.cleanedOutput), isTooLong ? ["crash"] : [])
+                crash.line.map(details.cleanedOutput), crash.isUnknown ? ["crash"] : [])
+    }
+
+    /// Wine's line about a crash. `isUnknown`: there is none, but not all of
+    /// the log could be searched.
+    nonisolated static func crash(in log: URL) -> (line: String?, isUnknown: Bool) {
+        let values = try? log.resourceValues(forKeys: [.fileSizeKey, .fileAllocatedSizeKey])
+        guard let length = values?.fileSize else { return (nil, true) }
+        // A log whose middle was taken out keeps its length while anything of
+        // the game still runs, but there is no more to read than it takes up.
+        let isTooLong = min(length, values?.fileAllocatedSize ?? length) > longestSearchedLog
+        let line = isTooLong ? nil : EngineProbe.crash(in: log)
+        // It could have been in the part that is gone.
+        return (line, line == nil && (isTooLong || LogLimiter.leftOut(ofLogAt: log) > 0))
     }
 
     // MARK: The record
@@ -215,12 +226,14 @@ final class RunRecorder: ObservableObject {
                 macOS: CaseRunner.macOS, mac: "\(HardwareProfile.current.modelIdentifier) · \(HardwareProfile.current.summary)",
                 backend: game.graphicsBackend ?? bottle.graphicsBackend,
                 engines: plan.engineVersions.mapValues { .init(version: $0) },
-                bottle: .init(id: bottle.id, name: name(bottle.name), windows: bottle.windowsVersion.rawValue),
+                bottle: .init(id: bottle.id, name: name(bottle.name), windows: name(bottle.unknownWindowsVersion ?? bottle.windowsVersion.rawValue)),
                 variableNames: names.prefix(RunRecord.mostNames).map(name),
                 droppedVariables: dropped.prefix(RunRecord.mostNames).map(name),
                 // Checking an engine's files takes seconds, and a game waits
                 // for nothing here.
                 notRecorded: ["bottle.stateID", "locale", "rosetta", "shaderCache", "systemLoad"]
+                    // It asked for an engine, but which one can't be read.
+                    + (bottle.engineRecordIsUnreadable ? ["missingPins"] : [])
                     + plan.engineVersions.keys.sorted().map { "engines.\($0).filesID" }))
     }
 

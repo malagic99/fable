@@ -194,6 +194,13 @@ enum LogLimiter {
         return Array(text.padding(toLength: noteLength - 1, withPad: " ", startingAt: 0).utf8) + [10]
     }
 
+    /// How many bytes of a log were left out. 0 when all of it is there.
+    static func leftOut(ofLogAt log: URL) -> Int64 {
+        guard let file = try? FileHandle(forReadingFrom: log) else { return 0 }
+        defer { try? file.close() }
+        return (try? leftOut(of: file.fileDescriptor, Limits())) ?? 0
+    }
+
     /// What the note in a log says, or 0 without one.
     private static func leftOut(of file: Int32, _ limits: Limits) throws -> Int64 {
         var bytes = [UInt8](repeating: 0, count: noteLength)
