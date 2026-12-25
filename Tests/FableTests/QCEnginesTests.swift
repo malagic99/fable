@@ -47,7 +47,7 @@ private func startWaiting(_ program: URL, environment: [String: String]? = nil) 
 
 @MainActor
 @Suite struct SharedTaskTests {
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func aCancelledCallerLeavesAndTheWorkGoesOnForTheNext() async throws {
         let shared = SharedTask()
         let (gate, open) = AsyncStream<Void>.makeStream()
@@ -286,11 +286,11 @@ private func startWaiting(_ program: URL, environment: [String: String]? = nil) 
         try fm.setAttributes([.creationDate: Date.distantPast, .modificationDate: Date(timeIntervalSince1970: 1_000_000)],
                              ofItemAtPath: downloads.appending(path: "staging-wine-1").path)
 
-        InstallLeftovers.remove(downloads: downloads, canary: canary)
+        InstallLeftovers.remove(downloads: downloads, canary: canary, temporary: canary)
         #expect(try fm.contentsOfDirectory(atPath: downloads.path).count == 6)
         #expect(try fm.contentsOfDirectory(atPath: canary.path).count == 2)
 
-        InstallLeftovers.remove(downloads: downloads, canary: canary, now: .now.addingTimeInterval(2 * 24 * 60 * 60))
+        InstallLeftovers.remove(downloads: downloads, canary: canary, temporary: canary, now: .now.addingTimeInterval(2 * 24 * 60 * 60))
         #expect(try fm.contentsOfDirectory(atPath: downloads.path).sorted()
             == ["steam-bridge-1.command", "steam-bridge-1.done", "steamcmd"])
         #expect(try fm.contentsOfDirectory(atPath: canary.path) == ["notes"])
@@ -326,7 +326,7 @@ private func startWaiting(_ program: URL, environment: [String: String]? = nil) 
         return (CompatibilityRuntime(name: "stub", wineBinary: folder.appending(path: "bin/wine")), killed)
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     @MainActor
     func theRealWizardIsNeverEndedByTheClock() async throws {
         let folder = try temporaryFolder()

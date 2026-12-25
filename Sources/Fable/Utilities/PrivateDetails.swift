@@ -11,6 +11,9 @@ struct PrivateDetails: Sendable {
     var home: String
     /// What the user and this Mac are called.
     var names: [String]
+    /// What they are called too, but only where it stands as a word, written
+    /// just like this: a first or last name can be part of an ordinary one.
+    var words: [String] = []
     /// Launch arguments, environment values and account names that are known.
     var secrets: [String] = []
 
@@ -21,11 +24,30 @@ struct PrivateDetails: Sendable {
         var host = [CChar](repeating: 0, count: 256)
         gethostname(&host, host.count - 1)
         let mac = String(decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        return PrivateDetails(home: home.path, names: [
-            NSUserName(), NSFullUserName(), home.lastPathComponent, mac.components(separatedBy: ".")[0],
-        ])
+        return of(
+            home: FileManager.default.homeDirectoryForCurrentUser, user: NSUserName(), fullName: NSFullUserName(),
+            mac: mac.components(separatedBy: ".")[0])
     }()
+
+    static func of(home: URL, user: String, fullName: String, mac: String) -> PrivateDetails {
+        // Windows programs see only so much of the Mac's name, in capitals. A
+        // name that isn't cut is known already, so what is left of a longer
+        // one is always too long to be an ordinary word.
+        let windowsLength = 15
+        let cut = mac.count > windowsLength ? [String(mac.prefix(windowsLength))] : []
+        let parts = fullName.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: .letters.inverted) }
+        var words: Set<String> = []
+        if let first = parts.first, first.count >= 4 {
+            words = [first.capitalized, first.uppercased()]
+            if !namesThatAreWords.contains(first.lowercased()) { words.formUnion([first, first.lowercased()]) }
+        }
+        // Too many last names are ordinary words to look for small letters.
+        if parts.count > 1, let last = parts.last, last.count >= 3 {
+            words.formUnion([last.capitalized, last.uppercased()] + (last == last.lowercased() ? [] : [last]))
+        }
+        return PrivateDetails(
+            home: home.path, names: [user, fullName, home.lastPathComponent, mac] + cut, words: words.sorted())
+    }
 
     // MARK: Cleaning
 
@@ -34,8 +56,10 @@ struct PrivateDetails: Sendable {
     func cleaned(_ text: String) -> String {
         var text = CommandMode.shorteningHome(home, in: text)
         for (pattern, replacement) in Self.people { text = Self.replace(pattern, in: text, with: replacement) }
-        for name in names.sorted(by: { $0.count > $1.count }) {
-            guard let pattern = Self.pattern(forName: name) else { continue }
+        // The longest first; a first name is part of others.
+        let known = names.map { ($0, false) } + words.map { ($0, true) }
+        for (name, isWord) in known.sorted(by: { $0.0.count > $1.0.count }) {
+            guard let pattern = Self.pattern(forName: name, isWord: isWord) else { continue }
             text = Self.replace(pattern, in: text, with: Self.person)
         }
         return text
@@ -61,12 +85,29 @@ struct PrivateDetails: Sendable {
     /// nil for a name that says nothing about anyone, such as “wine”: taking
     /// that out would only spoil the text. A short name counts as a word of
     /// its own, a longer one wherever it stands.
-    private static func pattern(forName name: String) -> String? {
+    private static func pattern(forName name: String, isWord: Bool) -> String? {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard name.count >= 2, !ordinaryNames.contains(name.lowercased()) else { return nil }
         let literal = NSRegularExpression.escapedPattern(for: name)
-        return name.count >= 5 ? "(?i)\(literal)" : #"(?i)(?<![\p{L}\p{N}])\#(literal)(?![\p{L}\p{N}])"#
+        if name.count >= 5 && !isWord { return "(?i)\(literal)" }
+        // Wine writes a line break or tab as `\n`, `\r` or `\t`: that letter
+        // isn't part of the name behind it.
+        return (isWord ? "" : "(?i)") + #"(?:(?<![\p{L}\p{N}])|(?<=\\[nrt]))\#(literal)(?![\p{L}\p{N}])"#
     }
+
+    /// First names that are ordinary words in small letters, in the languages
+    /// Fable has. Those words stay; with a capital they are taken out.
+    private static let namesThatAreWords: Set<String> = [
+        "amber", "angel", "april", "august", "autumn", "basil", "bill", "blanca", "blaze", "bond", "buck", "cash",
+        "chance", "chase", "christian", "clara", "clay", "cliff", "colt", "cooper", "crystal", "daisy", "dawn", "dean",
+        "destiny", "domingo", "drew", "duke", "earl", "faith", "frank", "gene", "genesis", "ginger", "grace", "grant",
+        "harmony", "heather", "herb", "holly", "honor", "hope", "hunter", "iris", "jack", "jade", "jewel", "journey",
+        "julio", "junior", "justice", "king", "lance", "leon", "lily", "linda", "luna", "major", "marco", "marina",
+        "mark", "mason", "melody", "mercy", "miles", "norm", "nova", "olive", "page", "parker", "patience", "pearl",
+        "penny", "pilar", "prince", "rich", "river", "robin", "rocky", "rosa", "rose", "ruby", "rusty", "sage", "sandy",
+        "serena", "skip", "stone", "summer", "trinity", "vera", "victor", "victoria", "viola", "violet", "ward", "will",
+        "wolf",
+    ]
 
     private static let ordinaryNames: Set<String> = [
         "wine", "steam", "fable", "windows", "game", "games", "gamer", "player", "user", "users", "admin", "apple",

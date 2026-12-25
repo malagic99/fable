@@ -21,7 +21,7 @@ struct BottleListView: View {
 
     var body: some View {
         Group {
-            if bottleManager.bottles.isEmpty {
+            if bottleManager.bottles.isEmpty, bottleManager.unreadableBottles.isEmpty, !bottleManager.couldNotListBottles {
                 ContentUnavailableView {
                     Label("bottle.list.empty.title", systemImage: "wineglass")
                 } description: {
@@ -45,6 +45,9 @@ struct BottleListView: View {
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 14)
+
+                    UnreadableBottles()
+                        .padding(.horizontal, 24)
 
                     LazyVGrid(columns: columns, spacing: 18) {
                         ForEach(bottleManager.bottles) { bottle in
@@ -111,6 +114,53 @@ struct BottleListView: View {
             } catch {
                 toastCenter.error(error.localizedDescription)
             }
+        }
+    }
+}
+
+/// The bottles that are on disk but can't be read, each with why and where.
+/// There is nothing else to press here: a wrong guess could cost the bottle.
+private struct UnreadableBottles: View {
+    @EnvironmentObject private var bottleManager: BottleManager
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if bottleManager.couldNotListBottles {
+                row(title: L10n.string("bottle.unreadable.list.title"), text: L10n.string("bottle.unreadable.list"),
+                    folder: bottleManager.bottlesDirectory)
+            }
+            ForEach(bottleManager.unreadableBottles, id: \.folder) { bottle in
+                row(title: bottle.name ?? bottle.folder, text: bottle.reason.explanation,
+                    folder: bottleManager.bottlesDirectory.appending(path: bottle.folder))
+            }
+        }
+    }
+
+    private func row(title: String, text: String, folder: URL) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(text).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+        }
+        .padding(14)
+        .background(FableTheme.surface, in: RoundedRectangle(cornerRadius: FableTheme.cardRadius))
+    }
+}
+
+extension BottleFolder.Reason {
+    /// For the person whose bottle it is; ``text`` is for the log and the
+    /// command line.
+    var explanation: String {
+        switch self {
+        case .noSettings: L10n.string("bottle.unreadable.no_settings")
+        case .unreadableSettings: L10n.string("bottle.unreadable.settings")
+        case .unreadableFolder: L10n.string("bottle.unreadable.folder")
+        case .wrongFolder: L10n.string("bottle.unreadable.wrong_folder")
         }
     }
 }

@@ -138,8 +138,10 @@ enum BottleArchive {
     /// Steam client stays on the wall — every game's files are left out, so
     /// its entry goes too — and the owner's list of installed Steam apps is
     /// dropped (it also stopped the friend's own installs being added).
+    /// So is what this Fable doesn't understand, because it could be private.
+    /// A full backup keeps that: it is the owner's own.
     static func donorBottle(_ bottle: Bottle) -> Bottle {
-        var donor = bottle
+        var donor = bottle.withoutUnknownFields()
         donor.games.removeAll { !DonorExport.isSteamClient($0) }
         donor.steamSyncedAppIDs = nil
         donor.steamShelvedGames = nil
@@ -258,6 +260,10 @@ enum BottleArchive {
             .appending(path: ".\(destination.lastPathComponent).partial")
     }
 
+    nonisolated static func isPartial(_ file: URL) -> Bool {
+        file.lastPathComponent.hasPrefix(".") && file.pathExtension == "partial"
+    }
+
     @MainActor
     private static func packTree(
         _ bottle: Bottle, prefixSource: URL, staging: URL, catalog: VersionCatalog,
@@ -322,7 +328,12 @@ enum BottleArchive {
         // final rename can't cross volumes.
         let partial = partialURL(for: destination)
         try? fm.removeItem(at: partial)
-        defer { try? fm.removeItem(at: partial) }
+        // For the next start, if Fable is closed before the end.
+        let note = try? InstallLeftovers.note(export: partial)
+        defer {
+            try? fm.removeItem(at: partial)
+            if let note { try? fm.removeItem(at: note) }
+        }
 
         let result = try await ProcessRunner.run(
             URL(filePath: "/usr/bin/tar"),
@@ -338,7 +349,9 @@ enum BottleArchive {
             stopsWhenCancelled: true
         )
         guard result.succeeded else {
-            throw ArchiveError.tarFailed(result.standardError)
+            // Asked while the unfinished archive still takes the space.
+            throw ArchiveError.tarFailed(DiskFull.explain(
+                result.standardError, writingTo: partial.deletingLastPathComponent()))
         }
         if fm.fileExists(atPath: destination.path) {
             _ = try fm.replaceItemAt(destination, withItemAt: partial)
@@ -372,8 +385,20 @@ enum BottleArchive {
             throw ArchiveError.tarFailed(result.standardError)
         }
         let manifestURL = staging.appending(path: manifestEntryName)
-        let data = try Data(contentsOf: manifestURL)
-        return try JSONDecoder.fable().decode(Manifest.self, from: data)
+        return try readManifest(manifestURL)
+    }
+
+    /// The version first: a newer Fable's manifest may not fit this one's.
+    private static func readManifest(_ file: URL) throws -> Manifest {
+        struct Version: Decodable { let schemaVersion: Int }
+        let data = try Data(contentsOf: file)
+        if let version = try? JSONDecoder().decode(Version.self, from: data).schemaVersion,
+           version > Manifest.currentSchemaVersion {
+            throw ArchiveError.unsupportedSchema(version)
+        }
+        do { return try JSONDecoder.fable().decode(Manifest.self, from: data) } catch {
+            throw ArchiveError.unreadableDetails
+        }
     }
 
     // MARK: Unpack
@@ -445,13 +470,7 @@ enum BottleArchive {
             throw ArchiveError.malformed("archive missing manifest.json or bottle.json")
         }
 
-        let manifest = try JSONDecoder.fable().decode(
-            Manifest.self,
-            from: Data(contentsOf: manifestURL)
-        )
-        guard manifest.schemaVersion <= Manifest.currentSchemaVersion else {
-            throw ArchiveError.unsupportedSchema(manifest.schemaVersion)
-        }
+        let manifest = try readManifest(manifestURL)
 
         let bottle = try JSONDecoder.fable().decode(
             Bottle.self,
@@ -563,6 +582,8 @@ enum BottleArchive {
                 stagingPrefix.lastPathComponent,
             ] + excluding
         )
+        // Being stopped looks like a failure here.
+        try Task.checkCancellation()
         guard result.succeeded,
               let hex = result.standardOutput.split(separator: " ").first,
               hex.count == 64
@@ -585,6 +606,8 @@ enum ArchiveError: LocalizedError, Equatable {
     case unsupportedSchema(Int)
     case checksumMismatch(expected: String, actual: String)
     case registryUnreadable
+    /// The manifest can't be read, or its checksum is missing.
+    case unreadableDetails
     /// An older backup whose checksum can't tell damage from moved holes.
     case unconfirmed
 
@@ -593,7 +616,7 @@ enum ArchiveError: LocalizedError, Equatable {
         case .bottleDirectoryMissing(let path):
             "The bottle's directory doesn't exist at \(path)."
         case .tarFailed(let stderr):
-            "tar failed: \(stderr)"
+            DiskFull.message(in: stderr) ?? "tar failed: \(stderr)"
         case .malformed(let reason):
             "Archive is malformed: \(reason)"
         case .unsupportedSchema(let version):
@@ -602,6 +625,8 @@ enum ArchiveError: LocalizedError, Equatable {
             "Archive prefix checksum doesn't match the manifest — the file is corrupt or tampered."
         case .unconfirmed:
             L10n.string("archive.unconfirmed")
+        case .unreadableDetails:
+            L10n.string("archive.unreadable_details")
         case .registryUnreadable:
             "One of the bottle's registry files couldn't be read as text, so the account details and user name in it couldn't be removed. Nothing was exported."
         }

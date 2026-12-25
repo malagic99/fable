@@ -116,6 +116,7 @@ A copy of a lab isn't a lab: make a new one.
 - **`game copy` takes** the game's own folder, its name, program, launch arguments, environment variables, backend and controller mode. The variables' values are then in the lab, so a key among them is too. Saves and settings that the game keeps in its folder come along. Those kept elsewhere stay behind, as do the registry, stores and their sign-ins.
 - **`notCopied` lists what the game may miss,** because its own bottle has it and this one doesn't. `kind` is `winetricks`, `dependency`, `windowsVersion`, `engine`, `backend` or `setting`.
 - **Steam can't sign in inside a lab.** `needsSteam` in the answer means that the game has Steam's library or came from Steam, so it may not start.
+- **`game run` runs on the engine version the bottle is pinned to.** When the lab lacks that version, nothing runs, and the result is `skipped` with the code `engine.notInstalled`. A case can hold the version to run on instead, see [RESULTS.md](RESULTS.md).
 - **`game run` leaves out** three things the app does: Smart Bottle's own choice of a backend, controller routing, and starting Steam first.
 
 ### Changed engine files
@@ -167,6 +168,9 @@ What to do about the codes of the lab, its bottles, games, cases and results. A 
 | `lab.leftovers` | Something couldn't be stopped or removed, and Wine may still run in it. If you changed the engine, [restore it](#changed-engine-files) first: its own files stop Wine. Try again, then remove it by hand |
 | `lab.damaged` | `work` or `results` in the lab isn't a folder, but a link or a file. Make a new lab |
 | `engine.notInstalled` | From `lab create`: this Mac doesn't have the engine. From other commands: the lab doesn't, so add it with `lab create --engines ID` |
+| `engine.pinnedMissing`, `engine.pinnedIncomplete` | The bottle is pinned to an engine version that isn't there, or wasn't set up completely. Fable asks before it runs anything there on another version, and a shortcut isn't made |
+| `engine.recordUnreadable` | Which engine the bottle is pinned to can't be read; another version of Fable may have written it. Fable asks before it runs anything there |
+| `backend.unknown` | The bottle or game is set to a graphics engine this version of Fable doesn't know, so nothing starts. Update Fable. `game run` runs it with `--backend` |
 | `engine.changed` | From `lab create`: the lab is made, but the installed engine isn't as its record says. `engines verify` names the files |
 | `engine.linksToRealData` | The engine has a link into Fable's data folder. Leave it out with `--engines` |
 | `backend.unsupported` | From `bottle create` and `game add`: a lab can't have this backend. From a check: Fable can't run it there |

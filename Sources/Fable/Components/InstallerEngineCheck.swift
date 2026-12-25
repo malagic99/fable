@@ -154,7 +154,7 @@ enum InstallerEngineCheck {
         guard let data = try? Data(contentsOf: file) else { return [:] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([String: Result].self, from: data)) ?? [:]
+        return ((try? decoder.decode([String: Readable<Result>].self, from: data)) ?? [:]).compactMapValues(\.value)
     }
 
     static func save(_ result: Result, to file: URL = fileURL) {

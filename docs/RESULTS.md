@@ -176,11 +176,11 @@ Fable starts the game as the app would, and looks at it from outside twice a sec
 |---|---|
 | `run.timedOut` | The time limit was reached. `inconclusive` if the engine wasn't ready yet, if Fable's test program hadn't reported anything, or if no program of the game was there |
 | `run.crashed` | The program, Wine or the Swift tests crashed. For a game: Wine reported a crash, see `detail` |
-| `run.couldNotStart` | The program never got to run, or the engine's files couldn't be compared with the case. For a game also: its bottle can't be read, or something still runs in it. `inconclusive`, but `failed` when the game's program isn't in the bottle |
+| `run.couldNotStart` | The program never got to run, or the engine's files couldn't be compared with the case. For a game also: its bottle or the engine it is pinned to can't be read, or something still runs in it. `inconclusive`, but `failed` when the game's program isn't in the bottle |
 | `run.interrupted` | Someone stopped the run. Always `inconclusive` |
 | `run.endedEarly` | The program ended before it reported this step, or the Swift tests before all of them were done |
 | `rosetta.missing` | Rosetta isn't installed, and the engines need it. `inconclusive` |
-| `engine.notInstalled` | The engine isn't in the lab. `skipped` |
+| `engine.notInstalled` | The engine isn't in the lab, or not in the version the game's bottle is pinned to. `skipped` |
 | `engine.differs` | The engine's files aren't the ones the case names, so nothing ran. `inconclusive` |
 | `dll.notLoaded` | A Direct3D library didn't load |
 | `dll.notDXVK` | The Direct3D libraries weren't DXVK's, but Wine's own or another program's. `inconclusive` if Wine didn't say whose they were |
@@ -356,7 +356,8 @@ Every game started from Fable's window leaves a small file: `Bottles/BOTTLEID/ru
 - `renderer` is `dxvk`, `wined3d-vulkan` or `wined3d-opengl` when the log says so, and otherwise `unknown`. D3DMetal and DXMT print nothing about themselves, so on their backends it is always `unknown`.
 - `controllerMode` is how the bottle passed on PlayStation controllers when the game started. It doesn't say that the game used one.
 - `game.version` is only known for Steam games.
-- `missingPins` has the engine versions the bottle asked for and didn't find. `engines` has the ones used.
+- `missingPins` has the engine versions the bottle asked for and didn't find. `engines` has the ones used. `notRecorded` has `missingPins` when Fable couldn't read which ones the bottle asked for.
+- `notRecorded` has `crash` when no crash was found, but not all of the log could be searched: it was very long, so its middle is gone.
 - Fable keeps the last 20 runs of each game, and neither writes nor reads a record over 64 KB. They go when the game or the bottle is removed. Exports and copies of a bottle don't have them. A damaged one, or one of a newer Fable, is left alone.
 - The user's name, the Mac's name, the home folder, e-mail addresses and Steam's account numbers are taken out of the game's, the bottle's and the log's name. The values of variables and the launch arguments are never written down.
 

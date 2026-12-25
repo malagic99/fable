@@ -122,8 +122,9 @@ final class DXMTManager: ObservableObject {
         let installed = try await componentManager.install(id: Self.componentID, component: dxmt)
         for version in componentManager.installedVersions(for: Self.componentID)
         where version != installed.lastPathComponent && !isInUse() {
-            if let old = componentManager.installedDirectory(for: Self.componentID, version: version) {
-                try? FileManager.default.removeItem(at: old)
+            if let old = componentManager.installedDirectory(for: Self.componentID, version: version),
+               let aside = try? componentManager.setAside(old) {
+                try? FileManager.default.removeItem(at: aside)
             }
         }
         if (try? sikarugir11.engineRoot()) == nil { try await sikarugir11.ensureInstalled() }
@@ -208,8 +209,12 @@ final class DXMTManager: ObservableObject {
             throw DXMTError.payloadNotFound("Sikarugir's Wine 11 engine")
         }
         let directory = engineDirectory(package: package, sikarugirEngineRoot: sikarugirEngineRoot)
-        let staging = directory.deletingLastPathComponent()
-            .appending(path: ".\(directory.lastPathComponent)-\(UUID().uuidString)", directoryHint: .isDirectory)
+        // Copies that Fable was closed in the middle of are of no use.
+        let copies = directory.deletingLastPathComponent(), half = ".\(directory.lastPathComponent)-"
+        for name in (try? fm.contentsOfDirectory(atPath: copies.path)) ?? [] where name.hasPrefix(half) {
+            try? fm.removeItem(at: copies.appending(path: name))
+        }
+        let staging = copies.appending(path: half + UUID().uuidString, directoryHint: .isDirectory)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
         let bundle = staging.appending(path: "wswine.bundle", directoryHint: .isDirectory)
@@ -285,6 +290,7 @@ final class DXMTManager: ObservableObject {
         heldBack: Bool = isHeldBack
     ) throws {
         guard !heldBack else { return }
+        try bottleManager.refuseWhileHeld(bottle)
         guard let package = packageRoot() else {
             throw DXMTError.payloadNotFound("its native-mode package")
         }

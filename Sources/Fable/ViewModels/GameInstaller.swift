@@ -103,7 +103,7 @@ final class GameInstaller: ObservableObject {
         wineManager: WineManager,
         installerEngine: InstallerEngineManager? = nil
     ) async throws -> Int32 {
-        try Self.refuseDuringExport(of: bottle, bottleManager)
+        try Self.refuseWhileHeld(of: bottle, bottleManager)
         let prefix = bottleManager.prefixDirectory(for: bottle)
         var environment = WineEnv.withDiagnosticDebug(wineManager.environment(forPrefix: prefix))
 
@@ -296,7 +296,7 @@ final class GameInstaller: ObservableObject {
         bottleManager: BottleManager,
         shellOnly: Bool = false
     ) async throws -> URL {
-        try Self.refuseDuringExport(of: bottle, bottleManager)
+        try Self.refuseWhileHeld(of: bottle, bottleManager)
         existingFolderKept = nil
         let title = Self.installFolderName(title: await InnoExtractor.gameTitle(of: installer), installer: installer)
         let destination = bottleManager.driveCDirectory(for: bottle)
@@ -321,9 +321,9 @@ final class GameInstaller: ObservableObject {
     // MARK: Registering and importing games
 
     /// An export reads the bottle twice, and a file that appears in between
-    /// makes the backup fail its check when it is needed.
-    private static func refuseDuringExport(of bottle: Bottle, _ bottleManager: BottleManager) throws {
-        guard !bottleManager.exportingBottles.contains(bottle.id) else { throw BottleError.busyExporting }
+    /// makes the backup fail its check when it is needed. An Undo replaces it.
+    private static func refuseWhileHeld(of bottle: Bottle, _ bottleManager: BottleManager) throws {
+        try bottleManager.refuseWhileHeld(bottle)
     }
 
     /// Path of `executable` relative to the bottle's C: drive, or nil if
@@ -428,7 +428,7 @@ final class GameInstaller: ObservableObject {
         guard executable.pathExtension.lowercased() == "exe" else {
             throw GameInstallError.notAnExecutable(executable.lastPathComponent)
         }
-        try Self.refuseDuringExport(of: bottle, bottleManager)
+        try Self.refuseWhileHeld(of: bottle, bottleManager)
         // Before copying the folder around it.
         guard FileManager.default.fileExists(atPath: executable.path) else {
             throw GameInstallError.missingExecutable(executable.lastPathComponent)

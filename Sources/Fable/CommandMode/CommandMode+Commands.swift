@@ -79,14 +79,14 @@ extension CommandMode {
 
     func bottlesList() -> Finding {
         let (bottles, problems) = readBottles()
-        return Finding(data: bottles.map(describe), problems: unique(problems + bottles.flatMap(pinProblems)))
+        return Finding(data: bottles.map(describe), problems: unique(problems + bottles.flatMap { engineProblems(of: $0) }))
     }
 
     func describe(_ bottle: Bottle) -> BottleInfo {
         BottleInfo(
             id: bottle.id, name: bottle.name, status: bottle.status.rawValue,
-            windowsVersion: bottle.windowsVersion.rawValue, createdAt: bottle.createdAt,
-            backend: bottle.graphicsBackend.rawValue, gameCount: bottle.games.count,
+            windowsVersion: bottle.unknownWindowsVersion ?? bottle.windowsVersion.rawValue, createdAt: bottle.createdAt,
+            backend: bottle.unknownBackend ?? bottle.graphicsBackend.rawValue, gameCount: bottle.games.count,
             enginePolicy: bottle.runtime?.policy.rawValue, pinnedEngines: pins(of: bottle),
             lastLaunch: bottle.runtime?.lastLaunch.map {
                 LastLaunch(backend: $0.backend.rawValue, versions: $0.versions, date: $0.date)
@@ -146,9 +146,27 @@ extension CommandMode {
         }
     }
 
+    /// Set to a graphics engine only another version of Fable knows, so
+    /// nothing starts: `game`'s own choice, or the bottle's.
+    static func unknownBackend(of bottle: Bottle, game: Game? = nil) -> Problem? {
+        guard let name = game.map({ bottle.unknownBackend(for: $0) }) ?? bottle.unknownBackend else { return nil }
+        let own = game.flatMap { $0.unknownBackend == nil ? nil : $0 }
+        return Problem(
+            code: "backend.unknown", subject: (own?.id ?? bottle.id).uuidString,
+            message: "“\(own?.name ?? bottle.name)” is set to the graphics engine \(name), which this version of Fable doesn't know.")
+    }
+
+    private func engineProblems(of bottle: Bottle, game: Game? = nil) -> [Problem] {
+        [Self.unknownBackend(of: bottle, game: game)].compactMap { $0 } + pinProblems(of: bottle)
+    }
+
     /// Fable can't start such a bottle on the engine it is meant to use.
     private func pinProblems(of bottle: Bottle) -> [Problem] {
-        bottle.enginePins.sorted { $0.key < $1.key }.compactMap { component, version in
+        guard !bottle.engineRecordIsUnreadable else {
+            return [Problem(code: "engine.recordUnreadable", subject: bottle.id.uuidString,
+                            message: "Which engine “\(bottle.name)” is pinned to can't be read, so Fable asks before it runs anything there.")]
+        }
+        return bottle.enginePins.sorted { $0.key < $1.key }.compactMap { component, version in
             let pinned = "“\(bottle.name)” is pinned to \(component) \(version), which"
             return switch state(of: component, version) {
             case .complete: nil
@@ -284,7 +302,8 @@ extension CommandMode {
         let file = folder.appending(path: name)
         guard FileAccess.of(file) != .missing else { return nil }
         // Fable writes play time with plain dates and test results with ISO ones.
-        for strategy in [JSONDecoder.DateDecodingStrategy.iso8601, .deferredToDate] {
+        // Plain ones first: play time read with the others only loses its dates.
+        for strategy in [JSONDecoder.DateDecodingStrategy.deferredToDate, .iso8601] {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = strategy
             if let data = try? Data(contentsOf: file), let value = try? decoder.decode(type, from: data) { return value }
@@ -323,8 +342,8 @@ extension CommandMode {
         let files = FileAccess.of(executable(of: game, in: bottle))
         return GameInfo(
             id: game.id, name: game.name, bottleID: bottle.id, bottleName: bottle.name,
-            backend: (game.graphicsBackend ?? bottle.graphicsBackend).rawValue,
-            backendSetBy: game.graphicsBackend == nil ? "bottle" : "game",
+            backend: bottle.unknownBackend(for: game) ?? (game.graphicsBackend ?? bottle.graphicsBackend).rawValue,
+            backendSetBy: game.graphicsBackend == nil && game.unknownBackend == nil ? "bottle" : "game",
             executable: game.executablePath, executableFound: files == .blocked ? nil : files == .readable,
             steamAppID: game.storeAppID ?? game.steamAppID,
             label: String(describing: assessment(game, in: bottle, library).confidence),
@@ -362,7 +381,7 @@ extension CommandMode {
         guard let (bottle, game) = matches.first else {
             return Finding(problems: library.problems + [Self.gameNotFound(id)])
         }
-        var problems = library.problems + fileProblems(of: game, in: bottle) + pinProblems(of: bottle)
+        var problems = library.problems + fileProblems(of: game, in: bottle) + engineProblems(of: bottle, game: game)
         if matches.count > 1 {
             // An old copied bottle. Opening Fable gives the copies new ids.
             problems.append(Problem(code: "game.duplicateID", subject: id.uuidString,
@@ -638,7 +657,7 @@ extension CommandMode {
         var problems = unreadable
         let match = bottles.lazy.compactMap { bottle in bottle.games.first { $0.id == id }.map { (bottle, $0) } }.first
         guard let (bottle, game) = match else { return Finding(problems: problems + [Self.gameNotFound(id)]) }
-        problems += fileProblems(of: game, in: bottle) + pinProblems(of: bottle)
+        problems += fileProblems(of: game, in: bottle) + engineProblems(of: bottle, game: game)
         let stats = decode([UUID: GameStatsStore.Stats].self, "game-stats.json", &problems)?[id]
         let extra = stats?.crossBackendCrash.map {
             [GameDoctor.crossBackendFinding(signature: $0.signature, backends: $0.backends)]

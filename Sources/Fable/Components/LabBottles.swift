@@ -303,6 +303,7 @@ struct LabBottles {
         }
         try refuseWhileRunning()
 
+        if let problem = CommandMode.unknownBackend(of: original, game: game) { throw problem }
         let backend = game.graphicsBackend ?? original.graphicsBackend
         var copy = Game(
             name: game.name, executablePath: own.program, arguments: game.arguments, environment: game.environment,

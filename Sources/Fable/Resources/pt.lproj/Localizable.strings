@@ -496,6 +496,8 @@
 "archive.unconfirmed.import" = "Importar mesmo assim";
 "archive.unconfirmed" = "O Fable não consegue confirmar que este backup está intacto. Ele foi criado por uma versão anterior do Fable, cuja verificação pode falhar em backups bons que contêm arquivos parcialmente vazios.";
 "archive.unconfirmed.safe" = "Ele vira uma garrafa nova; suas outras garrafas não são alteradas.";
+"archive.unreadable_details" = "Esta cópia de segurança está danificada: faltam os dados de que o Fable precisa para a verificar, ou não podem ser lidos. Nada foi importado. Use outra cópia.";
+"error.disk_full" = "O disco está cheio, por isso isto não foi concluído. O que já existia não mudou. Liberte espaço e tente de novo.";
 "nudge.memory_pressure"       = "A memória está no limite — o jogo compartilha um único pool com a GPU. Feche outros apps ou baixe a qualidade das texturas antes que trave. Ative a Dieta de memória no jogo para limitá-la no próximo início.";
 
 /* Experimental: GPTK 4 D3DMetal paired with Sikarugir's Wine */
@@ -555,7 +557,25 @@
 "launch.first_launch_shaders" = "Primeiro arranque de “%@”: está a compilar os shaders agora, por isso pode ficar alguns minutos num ecrã preto ou de carregamento. É normal — os arranques seguintes são muito mais rápidos.";
 
 /* Engine pinning */
-"launch.pinned_engine_missing" = "“%1$@” está fixada num motor que já não está instalado (%2$@), por isso arrancou com o mais recente. O registo tem os detalhes.";
+"launch.engine_missing.title" = "O motor de “%@” não está instalado";
+"launch.engine_missing.message" = "Esta garrafa fica no %1$@, que não está neste Mac. Nada foi iniciado ainda. Você pode usar o %2$@ desta vez, mas outro motor pode mudar a garrafa para sempre, e os jogos dela podem parar de funcionar. Por segurança, cancele e duplique a garrafa antes. De qualquer forma, a garrafa continua fixada no %1$@.";
+"launch.engine_missing.go_on" = "Usar %@ desta vez";
+"launch.engine_missing.error" = "“%1$@” fica no %2$@, que não está neste Mac. Nada foi iniciado. Clique em Jogar na janela do Fable para escolher o que fazer.";
+"launch.engine_missing.shortcut" = "Nenhum atalho foi criado. “%1$@” fica no %2$@, que não está neste Mac, e um atalho não pode perguntar antes de usar outro motor. Jogue pelo Fable.";
+"launch.engine_unreadable.title" = "O Fable não sabe qual motor “%@” usa";
+"launch.engine_unreadable.message" = "Um Fable mais novo pode ter salvado essa informação. Nada foi iniciado ainda. Você pode usar o %@ desta vez, mas outro motor pode mudar a garrafa para sempre, e os jogos dela podem parar de funcionar. Por segurança, cancele e atualize o Fable antes.";
+"launch.engine_unreadable.error" = "O Fable não sabe qual motor “%@” usa. Um Fable mais novo pode ter salvado essa informação. Nada foi iniciado. Clique em Jogar na janela do Fable para escolher o que fazer.";
+"launch.engine_unreadable.shortcut" = "Nenhum atalho foi criado. O Fable não sabe qual motor “%@” usa. Um Fable mais novo pode ter salvado essa informação. Atualize o Fable e tente de novo.";
+"launch.unknown_backend" = "“%1$@” usa um motor gráfico que este Fable não conhece (%2$@), por isso os jogos não podem iniciar. Atualize o Fable ou escolha outro nos ajustes gráficos.";
+"backend.unknown" = "Desconhecido para este Fable (%@)";
+"shortcut.engine_missing.title" = "O jogo não foi iniciado";
+"shortcut.engine_missing.message" = "O motor que este atalho usa não está mais neste Mac. Abra o Fable e jogue por lá, ou crie um atalho novo.";
+"bottle.unreadable.settings" = "O Fable não consegue ler o arquivo de ajustes desta garrafa (bottle.json). Ele pode estar danificado, ou um Fable mais novo o salvou. Os jogos continuam na pasta dela, e o Fable não mexe neles. Atualize o Fable ou recoloque uma cópia boa do arquivo e abra o Fable de novo.";
+"bottle.unreadable.no_settings" = "O arquivo de ajustes desta garrafa (bottle.json) sumiu. Os jogos continuam na pasta dela, e o Fable não mexe neles. Recoloque uma cópia do arquivo e abra o Fable de novo.";
+"bottle.unreadable.folder" = "O Fable não consegue abrir a pasta desta garrafa. O disco dela pode não estar conectado, ou o macOS não permite. Resolva isso e abra o Fable de novo.";
+"bottle.unreadable.wrong_folder" = "Esta pasta é uma cópia de outra garrafa, ou foi renomeada. O Fable não mexe nela, para que as duas não se misturem. Se você a renomeou, volte ao nome anterior e abra o Fable de novo. Para copiar uma garrafa, use Duplicar no Fable.";
+"bottle.unreadable.list.title" = "Suas garrafas não podem ser mostradas";
+"bottle.unreadable.list" = "O Fable não consegue abrir a pasta onde elas estão. O disco pode não estar conectado, ou o macOS não permite. Resolva isso e abra o Fable de novo.";
 "engine.update_available" = "%1$@ mais recente instalado: %2$@ → %3$@";
 "engine.move.title" = "Passar “%@” para o motor mais recente?";
 "engine.move.message" = "O Fable guarda primeiro uma cópia desta garrafa como “%@”. Se um jogo falhar com o motor novo, jogue a partir da cópia.";
@@ -581,6 +601,10 @@
 "restore.deleted" = "Apagado o ponto de restauração de “%@”.";
 "restore.saved" = "Guardado antes um ponto de restauração de “%@”. Pode desfazer isto na secção Motor.";
 "restore.error.none" = "Esta garrafa não tem ponto de restauração.";
+"restore.reason.other" = "criado por uma versão mais nova do Fable";
+"restore.damaged" = "O ponto de restauração desta garrafa está danificado, por isso não é possível desfazer nada. A garrafa não foi afetada. Apague o ponto de restauração para libertar o espaço que ocupa.";
+"restore.error.damaged" = "Este ponto de restauração está danificado: faltam-lhe ficheiros. Nada foi alterado e a garrafa fica como está.";
+"restore.error.unreadable" = "Não é possível ler o ponto de restauração desta garrafa, por isso o Fable não o substitui: ainda pode conter jogos e progresso salvo. Para continuar, apague primeiro o ponto de restauração na seção Motor da garrafa.";
 "engine.renderer" = "Renderizador D3DMetal";
 "engine.unused.footer" = "Nenhuma garrafa as usa. Removê-las liberta %@.";
 "engine.unused.confirm" = "Remover %ld versões de motor não usadas? Não é possível anular.";
@@ -795,6 +819,8 @@
 "stop.others_running" = "O Fable não sabe qual programa é “%1$@”: há mais alguma coisa em execução em “%2$@”. Feche o jogo na própria janela.";
 "bottle.error.installing" = "Algo ainda está sendo instalado em “%@”. Espere terminar.";
 "bottle.error.exporting" = "Esta garrafa está sendo exportada. Espere a exportação terminar.";
+"bottle.error.undoing" = "“%@” está voltando a como estava. Espere terminar.";
+"bottle.error.undo_unfinished" = "Um Desfazer de “%@” foi interrompido, e o Fable não conseguiu terminá-lo nem revertê-lo. Nada se perdeu, mas a garrafa não pode ser usada até isso ser resolvido. Verifique se há espaço livre no disco, feche o Fable e abra-o de novo.";
 "restore.kept" = "Foi mantido o ponto de restauração de “%@” de antes da mudança para um Wine mais novo: é a única forma de voltar ao Wine anterior. Desfazer volta a esse ponto.";
 "restore.delete.title" = "Apagar o ponto de restauração de “%@”?";
 "restore.delete.confirm" = "Apagar ponto de restauração";

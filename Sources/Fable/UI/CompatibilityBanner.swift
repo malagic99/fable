@@ -170,8 +170,10 @@ struct CompatibilityBanner: View {
                     installsDXVK: backend == .dxvk
                         && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager),
                     replacingUndo: replacingUndo)
-            } catch let loss as RestorePointError where loss != .none {
+            } catch let loss as RestorePointError where loss.isQuestion {
                 undoLoss = UndoLossQuestion(loss) { saveThenApply(backend, replacingUndo: true) }
+                return
+            } catch is CancellationError {
                 return
             } catch {
                 toastCenter.error(error.localizedDescription)
@@ -228,9 +230,10 @@ struct CompatibilityBanner: View {
 
     private func applyToBottle(_ backend: GraphicsBackend) {
         do {
-            if game.graphicsBackend != nil {
+            if game.graphicsBackend != nil || game.unknownBackend != nil {
                 var updated = game
                 updated.graphicsBackend = nil
+                updated.kept.settle(Game.CodingKeys.graphicsBackend)
                 try bottleManager.updateGame(updated, in: bottle.id)
             }
             try bottleManager.setGraphics(backend: backend, for: bottle.id)
@@ -267,6 +270,7 @@ struct CompatibilityBanner: View {
                     }
                 }
                 toastCenter.success(L10n.string("toast.dependencies.ready", game.name))
+            } catch is CancellationError {
             } catch {
                 toastCenter.error(error.localizedDescription)
             }
@@ -279,13 +283,15 @@ struct CompatibilityBanner: View {
         Task {
             defer { isApplying = false }
             do {
-                try await gameLauncher.whileInstalling(in: bottle) {
+                // `saveThenApply` has asked about the engine.
+                try await gameLauncher.whileInstalling(in: bottle, agreed: true) {
                     try await winetricksManager.installDXVKIfNeeded(
                         in: bottle, bottleManager: bottleManager, wineManager: wineManager
                     )
                 }
                 done()
                 toastCenter.success(L10n.string("toast.dxvk.installed_launch", game.name))
+            } catch is CancellationError {
             } catch {
                 toastCenter.error(L10n.string("toast.dxvk.install_failed", error.localizedDescription))
             }

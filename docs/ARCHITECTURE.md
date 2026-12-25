@@ -83,6 +83,27 @@ move — like a switch to a backend on a newer Wine, or a DXVK install — first
 takes a **restore point** (`RestorePoints`): an APFS clone of the prefix plus
 the bottle's settings, one per bottle, which Undo swaps back.
 
+Anything large is made under a hidden or `staging-…` name and renamed when it
+is whole, so that closing Fable halfway never leaves half of it under a real
+name; `FolderSwap` replaces a folder that has to be there at every moment. The
+next start removes the leftovers, and finishes or takes back an interrupted
+Undo. What is tested, and what isn't, is in [FAULT-TESTS.md](FAULT-TESTS.md).
+
+When the version a bottle is pinned to isn't installed, Fable downloads it if
+its catalog still has it, and otherwise asks before anything runs there on
+another one (`GameLauncher.missingEngine`). A yes counts for that time and
+doesn't move the pin. Where nobody can be asked, nothing runs: a desktop
+shortcut, a run in a lab, and what Fable does by itself after a game.
+
+`bottle.json` can be written by an older or newer Fable, and by the beta. What
+this one doesn't understand is kept and written back (`KeptFields`): unknown
+fields, known fields with a value it can't read, and single entries of the
+games deleted in Steam. A value set since then wins, and a cleared field stays
+cleared. If that whole list can't be read, games deleted in Steam stay on
+Fable's list, because there is nowhere to put them. Nothing starts on a
+graphics engine Fable doesn't know. A bottle that can't be read at all is shown
+in the list with the reason, and nothing touches its folder (`BottleFolder`).
+
 ## The renderer-directory mechanism (compared with CrossOver 26.2)
 
 CrossOver, Sikarugir, and GPTK all share one architecture: each translation

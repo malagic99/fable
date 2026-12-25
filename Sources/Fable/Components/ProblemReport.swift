@@ -106,7 +106,8 @@ struct ProblemReport: Equatable, Sendable {
             ("Ended", Self.ending(of: run)),
             ("Exit code", run.exitCode.map { "\($0)" + (GameLauncher.endedAbnormally($0) ? " (Fable treats it as abnormal)" : "") }),
             ("Ran for", run.durationSeconds.map(Self.length)),
-            ("Wine's crash message", run.crash.map { "`\(Self.inline($0))`" }),
+            ("Wine's crash message", run.crash.map { "`\(Self.inline($0))`" }
+                ?? (environment.notRecorded.contains("crash") ? "unknown: Fable couldn't search the whole log" : nil)),
             ("Game version", run.game.version ?? RunRecord.unknown),
             ("Renderer used, by the log", run.renderer),
             ("PlayStation controllers passed on as", run.controllerMode),
@@ -120,13 +121,14 @@ struct ProblemReport: Equatable, Sendable {
             let missing = run.missingPins[id].map { ", because the bottle's own version \($0) wasn't installed" }
             return ("Engine `\(id)`", engine.version + (missing ?? ""))
         }
+        let pins = environment.notRecorded.contains("missingPins") ? "unknown: Fable can't read which versions the bottle asked for" : nil
         parts.append(Self.section("What it ran on", [
             ("Fable", environment.fableVersion + commit),
             ("macOS", environment.macOS),
             ("Mac", environment.mac),
             ("Bottle", environment.bottle.map { "\(Self.inline($0.name)), Windows version \($0.windows)" }),
             ("Backend", environment.backend.map { "\($0.shortName) (`\($0.rawValue)`)" }),
-        ] + engines))
+        ] + engines + [("Bottle's own engine versions", pins)]))
 
         var doctor = "## What Game Doctor found\n\n"
         if let findings {

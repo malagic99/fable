@@ -35,9 +35,11 @@ final class BottleDiskUsageStore: ObservableObject {
     func cleanTempFiles(in bottle: Bottle, manager: BottleManager) async throws -> Int64 {
         let prefix = manager.prefixDirectory(for: bottle)
         let id = bottle.id
-        let freed = try await Task.detached(priority: .utility) {
-            try BottleDiskUsage.cleanTempFiles(in: prefix)
-        }.value
+        let freed = try await manager.whileFilling(id) {
+            try await Task.detached(priority: .utility) {
+                try BottleDiskUsage.cleanTempFiles(in: prefix)
+            }.value
+        }
         if let current = sizes[id] {
             sizes[id] = max(0, current - freed)
         }

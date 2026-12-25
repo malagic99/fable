@@ -100,7 +100,9 @@ enum CheckCommands {
         let timeout = try seconds("--timeout", 1...CaseFile.longestTimeout, given)
         return try await judging {
             let found = try LabGame.find(given.values[0], in: try lab(mode)), game = found.game
-            let backend = given.options["--backend"].flatMap { GraphicsBackend(rawValue: $0) }
+            let chosen = given.options["--backend"].flatMap { GraphicsBackend(rawValue: $0) }
+            if chosen == nil, let problem = CommandMode.unknownBackend(of: found.bottle, game: game) { throw problem }
+            let backend = chosen
                 ?? game.graphicsBackend ?? found.bottle.graphicsBackend
             // A case can't hold the ones Fable doesn't let anyone set.
             let variables = WineEnv.screenedOverrides(game.environment)

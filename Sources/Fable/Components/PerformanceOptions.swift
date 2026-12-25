@@ -112,3 +112,14 @@ struct PerformanceOptions: Codable, Hashable, Sendable {
         return env
     }
 }
+
+extension PerformanceOptions {
+    /// Field by field, as in ``DXMTConfig``.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        metalHUD = (try? container.decode(Bool.self, forKey: .metalHUD)) ?? metalHUD
+        metalFXUpscaling = (try? container.decode(Bool.self, forKey: .metalFXUpscaling)) ?? metalFXUpscaling
+        frameRateCap = try? container.decodeIfPresent(Int.self, forKey: .frameRateCap)
+    }
+}

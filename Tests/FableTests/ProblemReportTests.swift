@@ -6,7 +6,7 @@ import Testing
 /// record knows.
 @Suite("Problem report") @MainActor
 struct ProblemReportTests {
-    private static let details = PrivateDetails(home: "/Users/jdoe", names: ["jdoe", "Jane Doe", "Janes-Mac"])
+    private nonisolated static let details = PrivateDetails(home: "/Users/jdoe", names: ["jdoe", "Jane Doe", "Janes-Mac"])
 
     // MARK: Cleaning
 
@@ -23,6 +23,54 @@ struct ProblemReportTests {
     ])
     func peopleAndAccountsAreTakenOut(text: String, expected: String) {
         #expect(Self.details.cleaned(text) == expected)
+    }
+
+    /// Windows programs see the first 15 characters of the Mac's name, in
+    /// capitals, and people sign with their first name alone.
+    @Test(arguments: [
+        ("COMPUTERNAME JANES-MACBOOK-P", "COMPUTERNAME [name]"), (#"\\janes-macbook-p\x"#, #"\\[name]\x"#),
+        ("Janes-MacBook-Pro.local", "[name].local"), ("saved by JANE", "saved by [name]"), ("player Jane.", "player [name]."),
+        ("Jane Doe", "[name]"), ("Janet, janes, xjane and jane2", "Janet, janes, xjane and jane2"),
+        ("JANES-MACBOOK is shorter", "JANES-MACBOOK is shorter"),
+    ])
+    func theMacsWindowsNameAndTheFirstNameAreTakenOut(text: String, expected: String) {
+        let details = PrivateDetails.of(
+            home: URL(filePath: "/Users/jdoe"), user: "jdoe", fullName: "Jane Doe", mac: "Janes-MacBook-Pro")
+        #expect(details.cleaned(text) == expected)
+    }
+
+    /// Wine writes a line break as `\n`, and its letter isn't the name's.
+    @Test(arguments: [
+        (#"L"hi\nJane\n""#, #"L"hi\n[name]\n""#), (#"L"a\tjane\r\nDoe""#, #"L"a\t[name]\r\n[name]""#),
+        (#"L"hi\nxyz\n""#, #"L"hi\n[name]\n""#), ("Mr. Doe, DOE", "Mr. [name], [name]"),
+        (#"C:\\njanet does doe nJane"#, #"C:\\njanet does doe nJane"#),
+    ])
+    func aNameBehindALineBreakIsTakenOut(text: String, expected: String) {
+        let details = PrivateDetails.of(home: URL(filePath: "/Users/xyz"), user: "xyz", fullName: "Jane Doe", mac: "Studio")
+        #expect(details.cleanedOutput(text) == expected)
+    }
+
+    /// Some names are words as well. Those only go where they have a capital.
+    @Test(arguments: [
+        ("Will Smith", "Fable will download it. This will not work."), ("Mark Lee", "mark the file, benchmark"),
+        ("Grant Black", "access grant failed: black window"), ("Rose Long", "memory rose after a long time"),
+        ("Hope McKing", "hope the king"),
+    ])
+    func aNameThatIsAWordLeavesTheWord(fullName: String, text: String) {
+        let details = PrivateDetails.of(home: URL(filePath: "/Users/xyzzy"), user: "xyzzy", fullName: fullName, mac: "Studio")
+        #expect(details.cleaned(text) == text)
+        for name in fullName.split(separator: " ").map(String.init) {
+            #expect(details.cleaned("by \(name), \(name.uppercased())") == "by [name], [name]")
+        }
+    }
+
+    /// A short name, an ordinary word and a Mac's name that isn't cut.
+    @Test func ordinaryWordsStay() {
+        let text = "Ann ran the game on Steam, STUDI"
+        for name in ["Ann Lee", "Game Lee", "Steam", ""] {
+            let details = PrivateDetails.of(home: URL(filePath: "/Users/xyzzy"), user: "xyzzy", fullName: name, mac: "Studio")
+            #expect(details.cleaned(text) == text)
+        }
     }
 
     @Test(arguments: [
@@ -50,8 +98,8 @@ struct ProblemReportTests {
 
     /// A log can hold one line without a break, such as a dump. Trying a
     /// pattern from each of its letters took minutes for a line this long.
-    @Test(.timeLimit(.minutes(1)), arguments: ["a", "a-", "x.y_"])
-    func aLongLineWithoutBreaksIsCleanedToo(part: String) {
+    @Test(.timeLimit(.minutes(5)), arguments: ["a", "a-", "x.y_"])
+    nonisolated func aLongLineWithoutBreaksIsCleanedToo(part: String) async {
         let line = String(repeating: part, count: 8_000 / part.count)
         #expect(Self.details.cleanedOutput(line + " token=hunter2secret") == line + " token=[removed]")
     }

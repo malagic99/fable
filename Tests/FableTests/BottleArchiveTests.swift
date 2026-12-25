@@ -461,7 +461,6 @@ import Testing
 }
 
 /// External review 2026-11-23, N1 and N2.
-@MainActor
 @Suite struct BottleArchiveHardeningTests {
     private func run(_ tool: String, _ arguments: [String]) throws -> String {
         let process = Process()
@@ -521,7 +520,7 @@ import Testing
     /// A registry that can't be read as text must stop a donor export, not
     /// travel with the owner's account name in it.
     @Test
-    func aDonorExportStopsWhenTheRegistryCantBeRead() async throws {
+    @MainActor func aDonorExportStopsWhenTheRegistryCantBeRead() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appending(path: "ArchiveReg-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? fm.removeItem(at: root) }
@@ -548,7 +547,7 @@ import Testing
             .allSatisfy { !$0.hasPrefix(".donor-export") })
     }
 
-    private func makeBottle(_ root: URL) throws -> (BottleManager, Bottle, VersionCatalog) {
+    @MainActor private func makeBottle(_ root: URL) throws -> (BottleManager, Bottle, VersionCatalog) {
         let manager = BottleManager(bottlesDirectory: root.appending(path: "Bottles", directoryHint: .isDirectory))
         var bottle = try manager.createBottle(name: "Shared")
         try manager.setStatus(.ready, for: bottle.id)
@@ -565,7 +564,7 @@ import Testing
     /// CrossOver applies a bottle config's [EnvironmentVariables] to every
     /// launch, past the per-game screen — so a shared one is never kept.
     @Test
-    func aSharedCrossOverConfigIsDroppedOnImport() async throws {
+    @MainActor func aSharedCrossOverConfigIsDroppedOnImport() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appending(path: "ArchiveCX-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? fm.removeItem(at: root) }
@@ -585,7 +584,7 @@ import Testing
 
     /// Every way an import can fail removes its scratch copy of the bottle.
     @Test
-    func aFailedImportLeavesNothingBehind() async throws {
+    @MainActor func aFailedImportLeavesNothingBehind() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appending(path: "ArchiveFail-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? fm.removeItem(at: root) }
@@ -628,7 +627,7 @@ import Testing
     /// If adopting the unpacked bottle fails, neither the scratch folder nor
     /// a half-made bottle stays behind.
     @Test
-    func aFailedAdoptionCleansUp() async throws {
+    @MainActor func aFailedAdoptionCleansUp() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appending(path: "ArchiveAdopt-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? fm.removeItem(at: root) }

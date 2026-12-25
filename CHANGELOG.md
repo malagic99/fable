@@ -10,12 +10,44 @@ a full quality check of Fable.
 - **Stop closes only that game.** Steam, stores and other games stay open. If
   Fable can't tell which program is the game, it says so and usually closes
   nothing.
-- **Undo either works or changes nothing.** If it fails halfway, the bottle
-  goes back to how it was. Fable asks before it deletes the state that your
-  last Undo kept.
-- **A bottle can't change while it's in use.** It can't be deleted or changed
-  while something is being installed into it, copied into it or exported. If
-  you quit during a copy or an export, Fable asks first.
+- **Undo either works or changes nothing.** It checks its restore point first,
+  and refuses if a program from a desktop shortcut started meanwhile. If it
+  fails halfway, the bottle goes back to how it was. Fable asks before it
+  deletes the state that your last Undo kept. It shows a damaged restore point
+  in the Engine section, and makes no new one until you delete that.
+- **Closing Fable, a crash or a full disk halfway does less harm.** An Undo that
+  was cut off is finished or taken back at the next start. If neither works,
+  Fable says so and keeps the bottle from being used until one does. A
+  half-made copy of a bottle, restore point or engine is never used, and is
+  cleaned up later, as is the hidden unfinished file of an export. When the
+  disk is full, Fable says so.
+- **A bottle can't change while it's in use.** Fable doesn't delete, copy,
+  export or undo it while something is being installed or copied into it. While
+  it is exported, or Undo puts it back, Fable also starts nothing there and
+  leaves its Windows files alone, but it can't stop a desktop shortcut from
+  changing them. Settings you save during an export aren't in that file. If you
+  quit during a copy or an export, Fable asks first.
+- **Fable asks before it uses another engine.** If the engine version a bottle
+  stays on isn't on your Mac, Fable used to start the newest one and tell you
+  afterwards. Now it asks first, for games, installers and Windows tools.
+  Cancel starts and changes nothing. If the download failed and there is no
+  other version, it says that instead of asking. A desktop shortcut whose engine
+  is gone says so.
+- **Play time counts for the engine the game really ran on,** also when that
+  wasn't the bottle's own. Time from before stays where it is.
+- **A newer Sikarugir 11 on your Mac is no longer mistaken for the one in use.**
+  If a beta left one, DXMT bottles could be noted as running on it and then move
+  to its newer Wine without a question.
+- **Removing unused engines is careful.** An engine that a program still runs
+  from stays, and none is offered while Fable can't read which ones your
+  bottles need.
+- **A bottle Fable can't read no longer vanishes.** It is in the list with the
+  reason and a button that shows its folder. Fable doesn't touch it.
+- **Fable versions no longer erase each other's settings.** From this version
+  on, Fable keeps what a newer or beta version saved in a bottle, even if it
+  doesn't understand it. Older versions still drop it.
+- **One unreadable entry no longer empties your play time and notes,** or the
+  list of Mac games. The old file is kept beside the new one.
 - **Adding games copies everything.** Empty folders and linked files come
   along, and games copied from a disc can save their settings.
 - **Installers that hand over to a second window are waited for.** Finish Now
@@ -29,21 +61,21 @@ a full quality check of Fable.
 - **Controllers work with more games, from any store.** Fable looks at the
   game's own files to choose PlayStation or Xbox mode, and uses Xbox mode over
   Bluetooth where the engine needs it. The game's settings say which mode it
-  gets, why, and what to do if something is wrong. Checked by playing 007 First
-  Light over Bluetooth and Jackbox; other games may still need the mode set by
-  hand.
+  gets, why, and what to do if something is wrong.
 - **Test Engine works for DXVK.** It checks the DXVK in your bottle and says
   whether that, and not Wine's own graphics, was used. It covers DirectX 11,
-  not DirectX 9 or 10. DXVK 3.0 fails it on the one Mac we tried: it needs a
-  graphics feature that wasn't available there.
+  not DirectX 9 or 10. DXVK 3.0 needs a graphics feature that can be missing,
+  and fails the test then.
+- **An engine test shows the bottle's own engine or none.** If that engine isn't
+  on your Mac, Fable says so instead of testing another one.
 - **Fable remembers how your games ended.** Each game started from Fable leaves
   a small record, the last 20 for each game. "Diagnose Last Run…" now also works
   after you restart Fable.
 - **"Save Problem Report…" is new in a game's menu.** It shows what ran, on
   what, how it ended and what the Doctor found, and saves it as a file for
-  someone who helps you. Names, passwords and account numbers are taken out, but
-  read it before you share it. Fable sends nothing. Only checked with small test
-  programs so far, not with a real game.
+  someone who helps you. Fable takes out the names, passwords and account
+  numbers it recognizes. It can miss some, so read the report before you share
+  it. Fable sends nothing.
 - **DOS and 16-bit Windows games are refused with a reason.** They can't run
   here, and used to be added and then hang without a window.
 - **A long session no longer fills the disk with its log.** Above 64 MB, Fable
@@ -51,7 +83,7 @@ a full quality check of Fable.
   was left out. This goes on if you quit Fable while the game runs. Finder can
   show a larger size until the game ends. Old logs over 200 MB are shortened the
   same way instead of deleted. Games started from a desktop shortcut have no
-  limit while they run. Not tested with a real game yet.
+  limit while they run.
 - **An engine test that couldn't start is no longer a failed engine,** and
   cancelling a start isn't one either.
 - **Easy Anti-Cheat and PunkBuster are warnings now.** Single-player often
@@ -79,8 +111,8 @@ a full quality check of Fable.
   releases only.
 - **Fable finds new versions of Wine again.** It looked for a file name that
   the project no longer uses. It still offers only full releases that are newer
-  than yours, a week old, and have a checksum, and says that it hasn't been tested with
-  Fable. Bottles you have used stay on the Wine they have.
+  than yours, a week old, and have a checksum, and says that it hasn't been
+  tested with Fable. Bottles you have used stay on the Wine they have.
 - **Fable no longer says "up to date" when it couldn't tell.** If GitHub's
   answer can't be read, or a newer Wine has a file Fable doesn't know, it says
   so. After too many requests it waits until GitHub takes them again.
@@ -90,12 +122,19 @@ a full quality check of Fable.
   example, the same crash on two engines no longer means that nothing can help,
   and DXVK is described as DirectX 9 to 11.
 
-Not tested: real games. Starting and stopping was checked with small Windows
-programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT. Game runs from a terminal
-were tried with such programs and one real game; nobody has judged how it looks,
-sounds or plays there. The update checks and the daily check of the downloads
-were tested with made-up answers, not yet with GitHub's own. Fable hasn't been
-tested with a Wine newer than 11.10.
+**Not tested.** Of all this, only the controller choice was checked by playing:
+007 First Light over Bluetooth, and Jackbox. Other games may still need the mode
+set by hand. Starting and stopping was checked with small Windows programs on
+Sikarugir 10, Sikarugir 11, GPTK and DXMT, and run records, problem reports and
+the log limit with small test programs. Game runs from a terminal were tried
+with such programs and one real game; nobody has judged how it looks, sounds or
+plays there. DXVK 3.0 was tried on one Mac, where it failed. The update checks
+and the daily check of the downloads were tested with made-up answers, not yet
+with GitHub's own, and Fable not with a Wine newer than 11.10. Being cut off
+halfway was tested with small made-up bottles and engines, not with a real one
+(see [docs/FAULT-TESTS.md](docs/FAULT-TESTS.md)). The question about a missing
+engine and the list of bottles that can't be read haven't been looked at on
+screen.
 
 ## v1.4.5 — 2026-12-23
 

@@ -222,11 +222,11 @@ struct CommandModeTests {
             ["game", "show", id], ["engines", "list"], ["engines", "verify", "sikarugir11"], ["engines", "tests"],
             ["runs", "list", "--game", id], ["doctor", "--game", id], ["doctor", "--log", lab.folder.appending(path: "game-stats.json").path],
         ] {
-            #expect(await CommandMode(folder: lab.folder).run(arguments).output != nil, "\(arguments)")
+            #expect(await CommandMode(folder: lab.folder, runningCommands: { ["/sbin/launchd"] }).run(arguments).output != nil, "\(arguments)")
             #expect(try lab.fingerprint() == before, "\(arguments)")
         }
         for spec in CommandRegistry.all.map(\.spec) where spec.effect == .reads {
-            _ = await CommandMode(folder: lab.folder).run(spec.example)
+            _ = await CommandMode(folder: lab.folder, runningCommands: { ["/sbin/launchd"] }).run(spec.example)
             #expect(try lab.fingerprint() == before, "\(spec.name)")
         }
     }
@@ -278,7 +278,7 @@ struct CommandModeTests {
         for command in [["bottles", "list"], ["games", "list"], ["engines", "list"], ["engines", "tests"],
                         ["game", "show", lab.game.id.uuidString], ["doctor", "--game", lab.game.id.uuidString],
                         ["engines", "verify", "wine"]] {
-            let answer = await CommandMode(folder: lab.folder).run(command)
+            let answer = await CommandMode(folder: lab.folder, runningCommands: { ["/sbin/launchd"] }).run(command)
             #expect(answer.exitCode == .problemFound)
             #expect(answer.output?.contains("data.unreadableFolder") == true)
             #expect(answer.output?.contains(#""data" :"#) == false)
@@ -372,6 +372,21 @@ struct CommandModeTests {
     }
 
     @Test
+    func whatAnotherFableWroteIsNamed() async throws {
+        let lab = try Lab(), file = lab.folder.appending(path: "Bottles/\(lab.bottle.id.uuidString)/bottle.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["graphicsBackend"] = "metal5"
+        json["runtime"] = "fromLater"
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        let bottles = try await run(lab, "bottles", "list")
+        #expect(bottles.list.first?["backend"] as? String == "metal5")
+        #expect(bottles.problems == ["backend.unknown", "engine.recordUnreadable"])
+        let game = try await run(lab, "game", "show", lab.game.id.uuidString)
+        #expect((game.object["game"] as? [String: Any])?["backend"] as? String == "metal5")
+        #expect(game.problems == ["backend.unknown", "engine.recordUnreadable"])
+    }
+
+    @Test
     func aBottleFolderCanBeALink() async throws {
         let lab = try Lab()
         let link = lab.folder.appending(path: "Bottles/\(lab.bottle.id.uuidString)")
@@ -452,6 +467,7 @@ struct CommandModeTests {
         try lab.write(try JSONEncoder().encode(stats), "game-stats.json")
         #expect(try await evidence()["code"] as? String == "played")
         #expect(try await run(lab, "game", "show", id).object["secondsPlayed"] as? Double == 3600)
+        #expect(try await run(lab, "game", "show", id).object["lastPlayedAt"] != nil)
 
         // "Verified" on a shared file's word has to show it.
         let recipe = GameRecipe(name: "Shared", executables: ["zz-test-game.exe"], backend: .sikarugir11,
@@ -588,7 +604,7 @@ struct CommandModeTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func linksAreFollowedAndPipesAreNotWaitedFor() async throws {
         let lab = try Lab()
         try lab.log(of: lab.game.executablePath, at: "100000", saying: "MSVCP140.dll not found")

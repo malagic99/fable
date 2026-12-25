@@ -59,3 +59,27 @@ struct TriggerProfile: Codable, Hashable, Sendable {
         ("Heavy / Bow", .heavy),
     ]
 }
+
+// Field by field, as in ``DXMTConfig``.
+
+extension TriggerEffect {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        mode = (try? container.decode(TriggerMode.self, forKey: .mode)) ?? mode
+        start = (try? container.decode(Float.self, forKey: .start)) ?? start
+        end = (try? container.decode(Float.self, forKey: .end)) ?? end
+        strength = (try? container.decode(Float.self, forKey: .strength)) ?? strength
+        amplitude = (try? container.decode(Float.self, forKey: .amplitude)) ?? amplitude
+        frequency = (try? container.decode(Float.self, forKey: .frequency)) ?? frequency
+    }
+}
+
+extension TriggerProfile {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        left = (try? container.decode(TriggerEffect.self, forKey: .left)) ?? left
+        right = (try? container.decode(TriggerEffect.self, forKey: .right)) ?? right
+    }
+}

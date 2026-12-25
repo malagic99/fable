@@ -106,6 +106,41 @@ struct ControllerSwitchTests {
         #expect(f.onDisk == false)
     }
 
+    // MARK: Undo
+
+    /// The server is only told to end. Undo waits until all of Wine has left,
+    /// and refuses when something stays. Meanwhile nothing starts.
+    @Test func undoWaitsForAllOfWine() async throws {
+        let f = try Fixture()
+        defer { try? fm.removeItem(at: f.folder) }
+        let marker = f.prefix.appending(path: "marker")
+        try "before".write(to: marker, atomically: true, encoding: .utf8)
+        try f.bottles.takeRestorePoint(f.id, reason: .dxvkInstall)
+        try "after".write(to: marker, atomically: true, encoding: .utf8)
+        let process = try await f.start("wineserver", [])
+        await #expect(throws: PrefixRuntimeGate.BottleBusyError.self) {
+            try await f.launcher.undoToRestorePoint(in: f.bottle, waitingUpTo: .milliseconds(200))
+        }
+        #expect(try String(contentsOf: marker, encoding: .utf8) == "after")
+
+        let undo = Task { try await f.launcher.undoToRestorePoint(in: f.bottle, waitingUpTo: .seconds(30)) }
+        while f.bottles.undoingBottles.isEmpty { await Task.yield() }
+        let game = Game(name: "G", executablePath: "g.exe")
+        #expect(throws: BottleError.busyUndoing("B")) { try f.launcher.launch(game, in: f.bottle) }
+        await #expect(throws: BottleError.busyUndoing("B")) { try await f.launcher.launchSmart(game, in: f.bottle) }
+        await #expect(throws: BottleError.busyUndoing("B")) { try await f.launcher.whileInstalling(in: f.bottle) {} }
+        process.terminate()
+        _ = await process.waitForExit()
+        _ = try await undo.value
+        #expect(try String(contentsOf: marker, encoding: .utf8) == "before")
+
+        // Nor while a game is on its way, with nothing running yet.
+        #expect(f.launcher.beginLaunch(game, in: f.bottle))
+        await #expect(throws: PrefixRuntimeGate.BottleBusyError.self) {
+            try await f.launcher.undoToRestorePoint(in: f.bottle)
+        }
+    }
+
     // MARK: Opening the bottle's page
 
     @Test(arguments: [true, false]) func aGamesModeIsTakenBack(own: Bool) async throws {

@@ -63,8 +63,8 @@ final class RedistInstaller: ObservableObject {
         bottleManager: BottleManager,
         wineManager: WineManager
     ) async throws {
-        // As in GameInstaller: nothing may write to a bottle being exported.
-        guard !bottleManager.exportingBottles.contains(bottle.id) else { throw BottleError.busyExporting }
+        // As in GameInstaller: nothing may write to a bottle that is held.
+        try bottleManager.refuseWhileHeld(bottle)
         defer { currentInstall = nil }
         for redist in redists {
             let kind = Self.classify(redist)

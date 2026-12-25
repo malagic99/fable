@@ -58,6 +58,8 @@ final class RunRecorder: ObservableObject {
 
     /// Runs whose end isn't settled yet.
     private var open: [UUID: Run] = [:]
+    /// The newest run of each game that began here.
+    private var newest: [Game.ID: UUID] = [:]
     /// Every run of this Fable, for ``closeOpenRuns(in:)``.
     private var ours: Set<UUID> = []
 
@@ -91,6 +93,7 @@ final class RunRecorder: ObservableObject {
             strangers: GameWatcher.strangers(among: before.filter { $0.isIn(bottle.id) }, toGameAt: places),
             logFile: plan.logFile)
         open[record.runID] = run
+        newest[game.id] = record.runID
         ours.insert(record.runID)
         // Before anything else is read: Fable can die while the game starts.
         save(run, replacing: false)
@@ -187,12 +190,23 @@ final class RunRecorder: ObservableObject {
     private nonisolated static func read(
         _ log: URL, backend: GraphicsBackend, details: PrivateDetails
     ) -> (findings: [String]?, renderer: String, crash: String?, notRecorded: [String]) {
-        guard let size = try? log.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
-            return (nil, RunRecord.unknown, nil, ["crash", "findings"])
-        }
-        let isTooLong = size > longestSearchedLog
+        guard FileManager.default.fileExists(atPath: log.path) else { return (nil, RunRecord.unknown, nil, ["crash", "findings"]) }
+        let crash = crash(in: log)
         return (GameDoctor.diagnose(logFile: log).map(\.id), RendererLine.renderer(inLogAt: log, backend: backend),
-                isTooLong ? nil : EngineProbe.crash(in: log).map(details.cleanedOutput), isTooLong ? ["crash"] : [])
+                crash.line.map(details.cleanedOutput), crash.isUnknown ? ["crash"] : [])
+    }
+
+    /// Wine's line about a crash. `isUnknown`: there is none, but not all of
+    /// the log could be searched.
+    nonisolated static func crash(in log: URL) -> (line: String?, isUnknown: Bool) {
+        let values = try? log.resourceValues(forKeys: [.fileSizeKey, .fileAllocatedSizeKey])
+        guard let length = values?.fileSize else { return (nil, true) }
+        // A log whose middle was taken out keeps its length while anything of
+        // the game still runs, but there is no more to read than it takes up.
+        let isTooLong = min(length, values?.fileAllocatedSize ?? length) > longestSearchedLog
+        let line = isTooLong ? nil : EngineProbe.crash(in: log)
+        // It could have been in the part that is gone.
+        return (line, line == nil && (isTooLong || LogLimiter.leftOut(ofLogAt: log) > 0))
     }
 
     // MARK: The record
@@ -215,12 +229,14 @@ final class RunRecorder: ObservableObject {
                 macOS: CaseRunner.macOS, mac: "\(HardwareProfile.current.modelIdentifier) · \(HardwareProfile.current.summary)",
                 backend: game.graphicsBackend ?? bottle.graphicsBackend,
                 engines: plan.engineVersions.mapValues { .init(version: $0) },
-                bottle: .init(id: bottle.id, name: name(bottle.name), windows: bottle.windowsVersion.rawValue),
+                bottle: .init(id: bottle.id, name: name(bottle.name), windows: name(bottle.unknownWindowsVersion ?? bottle.windowsVersion.rawValue)),
                 variableNames: names.prefix(RunRecord.mostNames).map(name),
                 droppedVariables: dropped.prefix(RunRecord.mostNames).map(name),
                 // Checking an engine's files takes seconds, and a game waits
                 // for nothing here.
                 notRecorded: ["bottle.stateID", "locale", "rosetta", "shaderCache", "systemLoad"]
+                    // It asked for an engine, but which one can't be read.
+                    + (bottle.engineRecordIsUnreadable ? ["missingPins"] : [])
                     + plan.engineVersions.keys.sorted().map { "engines.\($0).filesID" }))
     }
 
@@ -241,7 +257,8 @@ final class RunRecorder: ObservableObject {
 
     private func save(_ run: Run, replacing: Bool = true) {
         let record = run.record, bottle = run.bottle.id, store = store
-        last[record.game.id] = record
+        // An older one can settle after a newer one has begun.
+        if newest[record.game.id] == record.runID { last[record.game.id] = record }
         RunStore.queue.async {
             do {
                 try store.save(record, in: bottle, replacing: replacing)

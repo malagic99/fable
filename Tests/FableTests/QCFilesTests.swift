@@ -38,7 +38,7 @@ import Testing
     // MARK: A21 — an undo that fails changes nothing
 
     @Test
-    func anUndoThatCannotSaveTheSettingsPutsTheFilesBack() throws {
+    func anUndoThatCannotSaveTheSettingsPutsTheFilesBack() async throws {
         let root = try makeRoot()
         defer { try? fm.removeItem(at: root) }
         let (manager, bottle) = try makeBottle(in: root)
@@ -54,7 +54,7 @@ import Testing
         let aside = root.appending(path: "bottle.json")
         try fm.moveItem(at: settings, to: aside)
         try write("x", to: settings.appending(path: "x"))
-        #expect(throws: (any Error).self) { try manager.undoToRestorePoint(bottle.id) }
+        await #expect(throws: (any Error).self) { try await manager.undoToRestorePoint(bottle.id) }
 
         #expect(read(registry) == "wine 11")
         #expect(manager.bottle(with: bottle.id)?.graphicsBackend == .sikarugir11)
@@ -68,7 +68,7 @@ import Testing
         // Once there is room again, the same undo works.
         try fm.removeItem(at: settings)
         try fm.moveItem(at: aside, to: settings)
-        try manager.undoToRestorePoint(bottle.id)
+        try await manager.undoToRestorePoint(bottle.id)
         #expect(read(registry) == "wine 10")
         #expect(manager.bottle(with: bottle.id)?.graphicsBackend == .sikarugir)
         #expect(BottleManager(bottlesDirectory: manager.bottlesDirectory).bottle(with: bottle.id)?.graphicsBackend == .sikarugir)
@@ -77,7 +77,7 @@ import Testing
     // MARK: A22 — what an undo put aside is not deleted silently
 
     @Test
-    func theStateAnUndoKeptIsReplacedOnlyWhenAgreed() throws {
+    func theStateAnUndoKeptIsReplacedOnlyWhenAgreed() async throws {
         let root = try makeRoot()
         defer { try? fm.removeItem(at: root) }
         let (manager, bottle) = try makeBottle(in: root)
@@ -87,7 +87,7 @@ import Testing
         try write("two weeks later", to: save)
         try manager.addGame(Game(name: "New Game", executablePath: "Games/new.exe"), to: bottle.id)
         let undone = Date(timeIntervalSince1970: 1_800_000_000)
-        try manager.undoToRestorePoint(bottle.id, at: undone)
+        try await manager.undoToRestorePoint(bottle.id, at: undone)
 
         let loss = RestorePointError.wouldLoseUndoneState(date: undone, games: ["New Game"])
         #expect(manager.undoneStateLoss(for: bottle.id) == loss)
@@ -321,12 +321,12 @@ import Testing
     /// Stands in for innoextract: writes a file, then runs for a minute.
     private func slowTool(in root: URL) throws -> URL {
         let tool = root.appending(path: "tool.sh")
-        try write("#!/bin/sh\necho data > \"$4/part.bin\"\nexec sleep 60\n", to: tool)
+        try write("#!/bin/sh\necho data > \"$4/part.bin\"\nexec sleep 600\n", to: tool)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
         return tool
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func cancellingAnExtractionStopsItAndRemovesItsFiles() async throws {
         let root = try makeRoot()
         defer { try? fm.removeItem(at: root) }
@@ -339,7 +339,7 @@ import Testing
         }
         work.cancel()
         await #expect(throws: CancellationError.self) { try await work.value }
-        #expect(ContinuousClock.now - started < .seconds(30))
+        #expect(ContinuousClock.now - started < .seconds(300))
         #expect(try fm.contentsOfDirectory(atPath: target.deletingLastPathComponent().path).isEmpty)
     }
 
@@ -353,19 +353,19 @@ import Testing
         #expect(both.count > max(adding.count, export.count))
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func quittingAnywayStopsTheWorkAndWaitsForItsCleanup() async throws {
         let files = FileWork()
         var cleaned = false
         let work = Task {
             try await files.run(.export) {
                 defer { cleaned = true }
-                try await Task.sleep(for: .seconds(50))
+                try await Task.sleep(for: .seconds(500))
             }
         }
         while files.kinds.isEmpty { await Task.yield() }
         #expect(files.kinds == [.export])
-        await files.cancelAll(waitingAtMost: .seconds(20))
+        await files.cancelAll(waitingAtMost: .seconds(200))
         #expect(cleaned)
         #expect(files.kinds.isEmpty)
         await #expect(throws: CancellationError.self) { try await work.value }

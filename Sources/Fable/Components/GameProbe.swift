@@ -51,9 +51,11 @@ extension EngineProbe {
         let source = request.source, begin = Date()
         var bottle = source.bottle
         bottle.graphicsBackend = request.backend
+        bottle.kept.settle(Bottle.CodingKeys.graphicsBackend)
         bottle.runtime = BottleRuntime(pins: request.pins)
         var game = source.game
         game.graphicsBackend = nil
+        game.kept.settle(Game.CodingKeys.graphicsBackend)
 
         try await fill(folder, from: source, sharing: request.runsInBottle, stop: stop)
         // Last, because Wine may run from here on.
@@ -185,6 +187,13 @@ extension EngineProbe {
         // The first line has none before it.
         var text = Data("\n".utf8)
         while let more = autoreleasepool(invoking: { try? file.read(upToCount: chunk) }), !more.isEmpty {
+            // Gigabytes can be missing here (`LogLimiter`): on to what is left.
+            if !more.contains(where: { $0 != 0 }) {
+                let here = lseek(file.fileDescriptor, 0, SEEK_CUR)
+                if here >= 0, lseek(file.fileDescriptor, here, SEEK_DATA) < 0, errno == ENXIO { return nil }
+                text = Data("\n".utf8)
+                continue
+            }
             text.append(more)
             if let found = text.range(of: mark) {
                 let line = text[(found.lowerBound + 1)...] + ((try? file.read(upToCount: 1000)) ?? Data())
