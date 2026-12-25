@@ -145,9 +145,11 @@ import Testing
             Game(name: "cmd", executablePath: "windows/system32/cmd.exe"),
         ]
         withGames.steamSyncedAppIDs = [3669870]
+        withGames.steamShelvedGames = [ShelvedGame(appID: 620, game: Game(name: "Portal 2", executablePath: "p.exe"), isMain: true)]
         let donor = BottleArchive.donorBottle(withGames)
         #expect(donor.games.map(\.name) == ["Steam"])
         #expect(donor.steamSyncedAppIDs == nil)
+        #expect(donor.steamShelvedGames == nil)
 
         let archive = root.appending(path: "Donor.fbottle")
         try await BottleArchive.pack(donor, bottleManager: manager, catalog: catalog,

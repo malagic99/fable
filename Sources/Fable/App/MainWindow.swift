@@ -231,12 +231,17 @@ struct FableApp: App {
                     // library costs a few file stats.
                     Task { [weak bottleManager, weak settingsManager, weak toastCenter] in
                         while !Task.isCancelled {
-                            if let bottleManager, settingsManager?.settings.autoAddSteamGames == true {
+                            if let bottleManager, let settingsManager {
                                 for bottle in bottleManager.bottles {
-                                    let added = await bottleManager.syncSteamLibrary(for: bottle.id)
-                                    if !added.isEmpty {
+                                    let changes = await bottleManager.syncSteamLibrary(
+                                        for: bottle.id, addNew: settingsManager.settings.autoAddSteamGames)
+                                    if !changes.deleted.isEmpty {
                                         toastCenter?.success(L10n.string(
-                                            "steam.auto_added", added.joined(separator: ", "), bottle.name))
+                                            "steam.deleted", changes.deleted.joined(separator: ", "), bottle.name))
+                                    }
+                                    if !changes.added.isEmpty {
+                                        toastCenter?.success(L10n.string(
+                                            "steam.auto_added", changes.added.joined(separator: ", "), bottle.name))
                                     }
                                 }
                             }

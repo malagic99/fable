@@ -676,6 +676,7 @@
 /* Steam library sync */
 "Add Steam Games Automatically" = "Añadir juegos de Steam automáticamente";
 "When Steam finishes installing a game in a bottle, Fable adds it to your games. It reads Steam's own files on this Mac and uses the program Steam itself would start." = "Cuando Steam termina de instalar un juego en una botella, Fable lo añade a tus juegos. Lee los archivos de Steam en este Mac y usa el programa que el propio Steam iniciaría.";
+"steam.deleted" = "Eliminado en Steam: %@ (en %@). Los ajustes se guardan por si vuelves a instalarlo.";
 "steam.auto_added" = "Añadido desde Steam: %@ (en %@).";
 
 /* Engine prepared at launch */

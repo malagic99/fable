@@ -16,7 +16,7 @@ Fable is a native Swift macOS app that runs Windows games on Apple Silicon throu
 
 ## Build, test, package
 
-- `swift build`, then `scripts/check.py run unit`: the standard way to run the Swift tests. It names what was skipped and keeps the tests away from the real data. CI runs it too, and is required on `main`.
+- `swift build`, then `scripts/check.py run unit`: the standard way to run the Swift tests. It names what was skipped and keeps the tests away from the real data. Before a merge it has to pass on the exact commit, also under `taskpolicy -b` (slow cores), as does `run package`. CI runs it too, but nothing waits for it.
 - `scripts/check.py for PATH...` names the checks for the files you changed. Results are in one format, [docs/RESULTS.md](docs/RESULTS.md); skipped is never passed.
 - Try engines only in a lab: `.build/debug/Fable --cli engine test sikarugir11 --lab .build/fable-lab`.
 - To look at real bottles, games, engines or logs, use Fable's commands ([docs/CLI.md](docs/CLI.md)) instead of opening its files: `.build/debug/Fable --cli games list`. Without `--lab` they only read.

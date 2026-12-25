@@ -22,6 +22,9 @@ a full quality check of Fable.
   is there for one that never ends.
 - **Steam games that share a folder are told apart,** such as Half-Life and
   Counter-Strike. Games in another Steam library say so.
+- **Games you delete in Steam leave Fable's list too.** Fable keeps their
+  settings and play time, and puts them back if you install the game again. A
+  game whose files are only missing, for example during an update, stays.
 - **Adaptive triggers apply right away** to a game started inside Steam.
 - **An engine test that couldn't start is no longer a failed engine,** and
   cancelling a start isn't one either.
