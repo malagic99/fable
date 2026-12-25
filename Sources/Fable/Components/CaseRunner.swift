@@ -69,9 +69,12 @@ enum CaseFile {
             guard (0...255).contains(program.expectedExitCode ?? 0) else {
                 throw invalid("program.expectedExitCode", "This has to be from 0 to 255.")
             }
-        } else if program.name != nil || program.arguments != nil || program.expectedExitCode != nil {
-            throw invalid("program", "Fable's own test programs take no name, arguments or exit code.")
+        } else if program.name != nil && program.kind != .game || program.arguments != nil || program.expectedExitCode != nil {
+            throw invalid("program", program.kind == .game
+                ? "A game's arguments are in “game”, and it has no expected exit code."
+                : "Fable's own test programs take no name, arguments or exit code.")
         }
+        try validate(value.game, of: program)
         if let name = WineEnv.screenedOverrides(value.environment ?? [:]).refused.first {
             throw invalid("environment.\(name)", "Fable doesn't let a case set this variable.")
         }
@@ -79,6 +82,32 @@ enum CaseFile {
             throw invalid("timeoutSeconds", "This has to be from 1 to \(Int(longestTimeout)) seconds.")
         }
     }
+
+    private static func validate(_ game: CheckCase.GameReference?, of program: CheckCase.Program) throws {
+        guard let game else {
+            guard program.kind != .game else { throw invalid("game", "A case about a game has to say which one.") }
+            return
+        }
+        guard program.kind == .game else { throw invalid("game", "Only a case of the kind “game” has this.") }
+        // No way out of drive_c, and none that Windows would read as one.
+        let parts = game.programPath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.allSatisfy(isName) else {
+            throw invalid("game.programPath", "This has to be the program's path in the bottle's drive_c, with / between folders.")
+        }
+        guard program.name == nil || program.name == parts.last else {
+            throw invalid("program.name", "This isn't the program in game.programPath.")
+        }
+        guard game.stateID.map(ChecksumVerifier.isPinned) ?? true else {
+            throw invalid("game.stateID", "This isn't the ID of a bottle's state.")
+        }
+        guard watchTimes.contains(game.watchSeconds ?? usualWatch) else {
+            throw invalid("game.watchSeconds", "This has to be from \(Int(watchTimes.lowerBound)) to \(Int(watchTimes.upperBound)) seconds.")
+        }
+    }
+
+    /// How long a game can be watched, in seconds.
+    static let watchTimes: ClosedRange<Double> = 5...longestTimeout
+    static let usualWatch: Double = 60
 
     /// Of all that decides how the run goes: without the title and what was
     /// observed.
@@ -94,6 +123,12 @@ enum CaseFile {
     private static func isName(_ text: String) -> Bool {
         !text.isEmpty && text.count <= 255 && !text.allSatisfy { $0 == "." }
             && !text.unicodeScalars.contains { $0.value < 32 || #"/\:"<>|?*"#.unicodeScalars.contains($0) }
+    }
+
+    /// A case's id from any name.
+    static func name(from text: String) -> String {
+        let id = String(String.UnicodeScalarView(text.unicodeScalars.map { isName(String($0)) || $0 == "." ? $0 : "-" }).prefix(80))
+        return isName(id) ? id : "game"
     }
 
     private static func unknownKey(in given: Any, known: Any, at path: String = "") -> String? {
@@ -141,19 +176,25 @@ extension GraphicsBackend {
 }
 
 extension CheckCase {
+    static let gameCheck = "game.run"
+
     /// ``CheckResult/check`` of its runs.
     var check: String {
         switch program.kind {
         case .engineTest: "engine.test"
         case .benchmark: "engine.benchmark"
         case .file: "program"
+        case .game: Self.gameCheck
         }
     }
 
     /// Whether Fable has a way to run it.
     var isSupported: Bool {
+        // CrossOver isn't in a lab, and DXVK needs its libraries set up in the
+        // bottle. A game can also be watched on Wine's own Direct3D.
+        if program.kind == .game { return ![.crossover, .dxvk].contains(backend) }
         // The benchmark is a D3D12 scene, and DXMT has no D3D12.
-        EngineCanary.supports(backend) && !(program.kind == .benchmark && backend == .dxmt)
+        return EngineCanary.supports(backend) && !(program.kind == .benchmark && backend == .dxmt)
     }
 
     /// The steps of a run, in order.
@@ -165,6 +206,7 @@ extension CheckCase {
             ["libraries", "device", "window", "swapchain", "shaders", "pipeline", "present"]
                 + BenchmarkResult.Phase.ID.allCases.map { "phase.\($0.rawValue)" }
         case .file: ["programStarted", CaseRunner.programEnded, "exitCode"]
+        case .game: GameWatch.StepID.allCases.map(\.rawValue)
         }
     }
 }
@@ -174,28 +216,31 @@ extension CheckCase {
 @MainActor
 struct CaseRunner {
     typealias Probe = @MainActor (EngineProbeRequest, EngineRuntime, StopSignal?) async -> EngineProbeRun
+    typealias GameProbe = @MainActor (GameProbeRequest, EngineRuntime, StopSignal?) async -> EngineProbeRun
     typealias Step = CheckResult.Step
 
     nonisolated static let programEnded = "programEnded"
     let lab: Lab
     let runtime: EngineRuntime
     var probe: Probe = EngineProbe.run
+    var gameProbe: GameProbe = EngineProbe.run
 
     /// Throws only when nothing was run (a `Problem` in the case or the
     /// program, a `UsageError`, a `LabError`) or the result can't be saved.
     func run(
-        _ value: CheckCase, program: URL?, allowsDifferentEngine: Bool, keepsPrefix: Bool,
+        _ value: CheckCase, program: URL?, allowsDifferentEngine: Bool, allowsDifferentBottle: Bool = false, keepsPrefix: Bool,
         stop: StopSignal, progress: @Sendable (String) -> Void
     ) async throws -> CheckResult {
         try CaseFile.validate(value)
-        let (complete, program) = try await Self.complete(value, program: program)
+        let (complete, program, game) = try await self.complete(value, program: program)
         return try await lab.exclusively {
             let id = UUID(), startedAt = Date.now
             let folder = try Self.saving(id) { try lab.makeRunFolder(id) }
             Self.report(["stage": "started", "runID": id.uuidString, "folder": folder.path], to: progress)
             let attempt = await self.attempt(
-                complete, program: program, workFolder: lab.work.appending(path: id.uuidString, directoryHint: .isDirectory),
-                filesFolder: folder, allowsDifferentEngine: allowsDifferentEngine, keepsPrefix: keepsPrefix,
+                complete, program: program, game: game, workFolder: lab.work.appending(path: id.uuidString, directoryHint: .isDirectory),
+                filesFolder: folder, allowsDifferentEngine: allowsDifferentEngine, allowsDifferentBottle: allowsDifferentBottle,
+                keepsPrefix: keepsPrefix,
                 stop: stop, progress: progress)
             let result = try Self.saving(id) {
                 let result = try self.result(of: attempt, id: id, startedAt: startedAt)
@@ -209,9 +254,10 @@ struct CaseRunner {
 
     // MARK: Before anything runs
 
-    /// The case with everything it left open, and the program it is about.
-    private static func complete(_ value: CheckCase, program given: URL?) async throws -> (CheckCase, URL) {
-        var value = value
+    /// The case with everything it left open, the program it is about, and for
+    /// a game the bottle as it is now.
+    private func complete(_ value: CheckCase, program given: URL?) async throws -> (CheckCase, URL, LabGame?) {
+        var value = value, game: LabGame?
         let program: URL?
         switch (value.program.kind, given) {
         case (.file, nil):
@@ -223,20 +269,52 @@ struct CaseRunner {
             throw CommandMode.UsageError(code: "usage.unexpected", message: "--program is only for a case about a program of your own")
         case (.engineTest, nil): program = EngineCanary.program
         case (.benchmark, nil): program = EngineBenchmark.program
+        case (.game, nil):
+            guard var wanted = value.game else { throw CommandMode.Problem(code: "case.invalid", subject: "game", message: "The case names no game.") }
+            let found = try Self.started(LabGame.find(wanted, in: lab), as: wanted, with: value.environment ?? [:])
+            game = found
+            program = found.driveC.appending(path: wanted.programPath)
+            wanted.arguments = found.game.arguments
+            wanted.inBottle = wanted.inBottle ?? false
+            wanted.watchSeconds = wanted.watchSeconds ?? CaseFile.usualWatch
+            value.game = wanted
+            value.program.name = program?.lastPathComponent
         }
-        value.timeoutSeconds = value.timeoutSeconds
-            ?? (value.program.kind == .benchmark ? EngineBenchmark.timeoutSeconds : EngineCanary.timeoutSeconds)
+        value.timeoutSeconds = value.timeoutSeconds ?? Self.usualTimeout(value.program.kind)
         guard let program else {
             throw CommandMode.Problem(code: "program.missing", message: "This copy of Fable is missing its test programs.")
         }
-        let hash = try await sha256(ofProgram: program)
+        // A game's is compared with the rest of its bottle.
+        if value.program.kind == .game { return (value, program, game) }
+        let hash = try await Self.sha256(ofProgram: program)
         guard value.program.sha256.map({ $0.lowercased() == hash }) ?? true else {
             throw CommandMode.Problem(
                 code: StepCode.programDiffers.rawValue, subject: program.lastPathComponent,
                 message: "The program isn't the one in the case: its SHA-256 is \(hash).")
         }
         value.program.sha256 = hash
-        return (value, program)
+        return (value, program, nil)
+    }
+
+    private static func usualTimeout(_ kind: CheckCase.ProgramKind) -> Double {
+        switch kind {
+        case .benchmark: EngineBenchmark.timeoutSeconds
+        case .engineTest, .file: EngineCanary.timeoutSeconds
+        case .game: gameTimeout
+        }
+    }
+
+    /// Until a game has to have a window, in seconds.
+    nonisolated static let gameTimeout: Double = 120
+
+    /// The game as the case starts it. What the case leaves out is as in the
+    /// bottle, but for variables: a case holds all of them.
+    private static func started(_ found: LabGame, as wanted: CheckCase.GameReference, with variables: [String: String]) -> LabGame {
+        var found = found
+        found.game.executablePath = wanted.programPath
+        found.game.arguments = wanted.arguments ?? found.game.arguments
+        found.game.environment = variables
+        return found
     }
 
     static func sha256(ofProgram program: URL) async throws -> String {
@@ -267,6 +345,7 @@ struct CaseRunner {
         var matchesObserved: Bool?
         var findings: [String] = []
         var engines: [String: CheckResult.Engine] = [:]
+        var bottle: CheckResult.Bottle?
         var droppedVariables: [String] = []
         var artifacts: [CheckResult.Artifact] = []
         var notRecorded = ["locale", "rosetta", "shaderCache", "systemLoad"]
@@ -274,12 +353,12 @@ struct CaseRunner {
 
     /// Doesn't throw: from here on there is always something to save.
     private func attempt(
-        _ value: CheckCase, program: URL, workFolder: URL, filesFolder: URL, allowsDifferentEngine: Bool,
-        keepsPrefix: Bool, stop: StopSignal, progress: @Sendable (String) -> Void
+        _ value: CheckCase, program: URL, game: LabGame?, workFolder: URL, filesFolder: URL, allowsDifferentEngine: Bool,
+        allowsDifferentBottle: Bool, keepsPrefix: Bool, stop: StopSignal, progress: @Sendable (String) -> Void
     ) async -> Attempt {
         var attempt = Attempt(value: value)
         guard value.isSupported else {
-            attempt.steps = value.stepIDs.map { Step(id: $0, status: .unsupported) }
+            attempt.steps = value.stepIDs.map { Step(id: $0, status: .unsupported, required: GameWatch.isRequired($0)) }
             return attempt
         }
 
@@ -287,7 +366,9 @@ struct CaseRunner {
         await EngineProbe.stopLeftovers(in: lab.work, on: runtime)
 
         Self.report(["stage": "checkingEngine"], to: progress)
-        let versions = runtime.versions(for: value.backend, pins: (value.engines ?? [:]).mapValues(\.version))
+        // A game's case that names no engine means the bottle's.
+        let pins = value.engines?.mapValues(\.version) ?? game?.bottle.enginePins ?? [:]
+        let versions = runtime.versions(for: value.backend, pins: pins)
         let missing = Set(value.backend.testedComponentIDs + value.backend.engineComponentIDs).filter { versions[$0] == nil }
         guard missing.isEmpty else {
             attempt.steps = Self.notReached(
@@ -326,23 +407,40 @@ struct CaseRunner {
         // From here on the case is about the engine that runs.
         attempt.value.engines = engines.mapValues { .init(version: $0.version, filesID: $0.filesID) }
         if !different.isEmpty || !unknown.isEmpty { attempt.value.observed = nil }
+        if let game {
+            Self.report(["stage": "checkingBottle"], to: progress)
+            guard await check(game, program: program, allowsDifferent: allowsDifferentBottle, &attempt) else { return attempt }
+        }
 
         Self.report(["stage": "running"], to: progress)
         let started = Date.now
-        let run = await probe(EngineProbeRequest(
-            program: program,
-            programName: value.program.name ?? program.lastPathComponent,
-            programSHA256: value.program.sha256, arguments: Self.arguments(of: value),
-            writesResultFile: value.program.kind != .file, backend: value.backend,
-            pins: versions.filter { !BottleRuntime.informationalComponentIDs.contains($0.key) },
-            environment: value.environment ?? [:], timeout: value.timeoutSeconds ?? EngineCanary.timeoutSeconds,
-            workFolder: workFolder, filesFolder: filesFolder, keepsPrefix: keepsPrefix), runtime, stop)
+        let enginePins = versions.filter { !BottleRuntime.informationalComponentIDs.contains($0.key) }
+        let timeout = value.timeoutSeconds ?? Self.usualTimeout(value.program.kind)
+        let run: EngineProbeRun
+        if let game {
+            run = await gameProbe(GameProbeRequest(
+                source: game, backend: value.backend, pins: enginePins,
+                watchSeconds: value.game?.watchSeconds ?? CaseFile.usualWatch, startLimit: timeout,
+                runsInBottle: value.game?.inBottle == true, workFolder: workFolder, filesFolder: filesFolder,
+                keepsFolder: keepsPrefix), runtime, stop)
+        } else {
+            run = await probe(EngineProbeRequest(
+                program: program,
+                programName: value.program.name ?? program.lastPathComponent,
+                programSHA256: value.program.sha256, arguments: Self.arguments(of: value),
+                writesResultFile: value.program.kind != .file, backend: value.backend, pins: enginePins,
+                environment: value.environment ?? [:], timeout: timeout,
+                workFolder: workFolder, filesFolder: filesFolder, keepsPrefix: keepsPrefix), runtime, stop)
+        }
         for problem in run.problems { Self.report(["stage": "running", "problem": problem], to: progress) }
 
         (attempt.steps, attempt.measurements) = Self.read(run, of: value, seconds: Date.now.timeIntervalSince(started))
         attempt.droppedVariables = run.droppedVariables.sorted()
         switch run.exit {
         case _ where run.interrupted: attempt.ending = .interrupted
+        case .timedOut where run.watch?.end == .timeOver: attempt.ending = .watched
+        // Fable can't tell how it ended, only that it did.
+        case .timedOut where run.watch?.end == .programsGone: attempt.ending = .exited
         case .couldNotStart: attempt.ending = .couldNotStart
         case .timedOut: attempt.ending = .timedOut
         case .exited(let code): (attempt.ending, attempt.exitCode) = (.exited, code)
@@ -351,17 +449,101 @@ struct CaseRunner {
         }
         // A run that was cut short, or never began, says nothing about what
         // the case saw before.
-        if run.failureCode == nil, attempt.ending == .exited || attempt.ending == .timedOut {
+        if run.failureCode == nil, run.watch?.end != .notInTime, [.exited, .timedOut, .watched].contains(attempt.ending) {
             let outcomes = attempt.steps.map { CheckCase.Outcome(id: $0.id, status: $0.status, code: $0.code) }
             if let before = attempt.value.observed, !before.isEmpty { attempt.matchesObserved = before == outcomes }
             attempt.value.observed = outcomes
         }
 
-        let kept = await Self.files(in: filesFolder, expectingOutput: value.program.kind != .file)
+        let kept = await Self.files(in: filesFolder, of: value.program.kind)
         attempt.artifacts = kept.artifacts
         attempt.findings = kept.findings
         attempt.notRecorded += kept.missing
+        if let game {
+            // Nobody looked or listened, and the app would have routed a
+            // controller.
+            attempt.notRecorded += ["controllers", "picture", "sound"]
+            if await Self.needsSteam(game) { attempt.findings.append("game.needsSteam") }
+        }
         return attempt
+    }
+
+    // MARK: A game's bottle
+
+    /// Whether the bottle and the game's program are as in the case, or may
+    /// differ. From then on the case is about what is there now.
+    private func check(_ game: LabGame, program: URL, allowsDifferent: Bool, _ attempt: inout Attempt) async -> Bool {
+        let bottle = game.bottle, value = attempt.value
+        // As the app does: a program that ran in the bottle itself can have
+        // changed it, and `bottle.json` doesn't know.
+        let windows = await Task.detached { WinePrefixInspector.windowsVersion(ofPrefix: game.prefix) }.value ?? bottle.windowsVersion
+        attempt.bottle = .init(id: bottle.id, name: bottle.name, windows: windows.rawValue)
+        // Wine may still write to it.
+        if let left = Self.leftover(in: lab.work, sharing: game.prefix) {
+            attempt.steps = Self.notReached(
+                value.stepIDs, .inconclusive, .runCouldNotStart,
+                "An earlier run in this bottle couldn't be ended: work/\(left). “lab clean” tries again.")
+            return false
+        }
+        guard Lab.kind(of: program.resolvingSymlinksInPath()) != nil else {
+            attempt.steps = Self.notReached(
+                value.stepIDs, .failed, .runCouldNotStart, "The game's program isn't in the bottle: \(value.game?.programPath ?? "")")
+            return false
+        }
+        let stateID: String, hash: String
+        do {
+            (stateID, hash) = try await Task.detached(priority: .userInitiated) {
+                (try game.stateID(), try ChecksumVerifier.sha256(of: program))
+            }.value
+        } catch {
+            attempt.steps = Self.notReached(
+                value.stepIDs, .inconclusive, .runCouldNotStart, "The bottle can't be read: \(error.localizedDescription)")
+            return false
+        }
+        attempt.bottle?.stateID = stateID
+        // Each run copies the bottle, which only some disks do without room.
+        if value.game?.inBottle != true {
+            do {
+                try await Task.detached { [lab] in
+                    try lab.checkRoom(for: [game.prefix, game.home].filter { Lab.kind(of: $0) != nil }, size: Lab.size)
+                }.value
+            } catch {
+                attempt.steps = Self.notReached(
+                    value.stepIDs, .inconclusive, .runCouldNotStart,
+                    (error as? CommandMode.Problem)?.message ?? "The bottle can't be read: \(error.localizedDescription)")
+                return false
+            }
+        }
+        let isOtherProgram = value.program.sha256.map { $0.lowercased() != hash } ?? false
+        let isOtherState = value.game?.stateID.map { $0.lowercased() != stateID } ?? false
+        if isOtherProgram || isOtherState {
+            guard allowsDifferent else {
+                attempt.steps = Self.notReached(
+                    value.stepIDs, .inconclusive, .bottleDiffers, isOtherProgram
+                        ? "The game's program isn't the one in the case." : "The bottle isn't as it was before the case's run.")
+                return false
+            }
+            attempt.value.observed = nil
+        }
+        attempt.value.program.sha256 = hash
+        attempt.value.game?.stateID = stateID
+        return true
+    }
+
+    /// A run in the bottle itself that ``EngineProbe/stopLeftovers(in:on:)``
+    /// left there.
+    private static func leftover(in workFolder: URL, sharing prefix: URL) -> String? {
+        (try? FileManager.default.contentsOfDirectory(atPath: workFolder.path))?.sorted().first {
+            WineProcesses.isPrefix(workFolder.appending(path: "\($0)/prefix").path, at: prefix)
+        }
+    }
+
+    /// As a launch decides whether to start Steam first, which can't sign in
+    /// inside a lab.
+    private static func needsSteam(_ game: LabGame) async -> Bool {
+        guard !GameLauncher.needsSteamRunning(game.game) else { return true }
+        let folder = GameLauncher.steamInstallFolder(of: game.game, driveC: game.driveC)
+        return await Task.detached { GameLauncher.usesSteamAPI(in: folder) }.value
     }
 
     private static let stopped = "The run was stopped."
@@ -393,6 +575,7 @@ struct CaseRunner {
         case .engineTest: [EngineCanary.resultName] + EngineCanary.programArguments(for: value.backend)
         case .benchmark: [EngineCanary.resultName]
         case .file: value.program.arguments ?? []
+        case .game: []
         }
     }
 
@@ -400,16 +583,16 @@ struct CaseRunner {
     /// Wine printed. Names those that can't be read or aren't there; a program
     /// of one's own may have no output.
     private static func files(
-        in folder: URL, expectingOutput: Bool
+        in folder: URL, of kind: CheckCase.ProgramKind
     ) async -> (artifacts: [CheckResult.Artifact], findings: [String], missing: [String]) {
         await Task.detached {
             var artifacts: [CheckResult.Artifact] = [], missing: [String] = []
-            for name in ["launch.txt", "output.txt", "stderr.txt"] {
+            for name in ["launch.txt", "output.txt", "stderr.txt"] + (kind == .game ? ["watch.json"] : []) {
                 let file = folder.appending(path: name)
                 if let hash = try? ChecksumVerifier.sha256(of: file),
                    let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize {
                     artifacts.append(.init(name: name, bytes: Int64(size), sha256: hash))
-                } else if expectingOutput || name != "output.txt" || FileAccess.of(file) != .missing {
+                } else if kind != .file || name != "output.txt" || FileAccess.of(file) != .missing {
                     missing.append(name)
                 }
             }
@@ -422,7 +605,8 @@ struct CaseRunner {
     /// Steps that weren't reached. The first says why, the rest are skipped.
     private static func notReached(_ ids: [String], _ status: CanaryStatus, _ code: StepCode, _ detail: String) -> [Step] {
         ids.enumerated().map { index, id in
-            index == 0 ? Step(id: id, status: status, code: code.rawValue, detail: detail) : Step(id: id, status: .skipped)
+            index == 0 ? Step(id: id, status: status, code: code.rawValue, detail: detail)
+                : Step(id: id, status: .skipped, required: GameWatch.isRequired(id))
         }
     }
 
@@ -455,6 +639,9 @@ struct CaseRunner {
             measurements = result.phases.map { .init(id: $0.id.rawValue, value: $0.medianMs, unit: "ms") }
         case .file:
             return (Self.steps(ofProgram: run, value: value), [])
+        case .game:
+            guard let watch = run.watch else { return (notReached(value.stepIDs, .inconclusive, .runInterrupted, stopped), []) }
+            return (watch.steps, watch.measurements)
         }
         if run.interrupted, let index = steps.firstIndex(where: { $0.status == .inconclusive }) {
             steps[index].code = StepCode.runInterrupted.rawValue
@@ -524,6 +711,7 @@ struct CaseRunner {
     private func result(of attempt: Attempt, id: UUID, startedAt: Date) throws -> CheckResult {
         let value = attempt.value, source = Self.source()
         let program = value.program.kind == .file ? ["--program", value.program.name ?? ""] : []
+        let variables = value.environment ?? [:], isGame = value.program.kind == .game
         return CheckResult(
             runID: id, check: value.check, caseID: value.id, caseSHA256: try CaseFile.sha256(value),
             status: CheckResult.status(of: attempt.steps, ending: attempt.ending),
@@ -534,7 +722,8 @@ struct CaseRunner {
             environment: .init(
                 fableVersion: CommandMode.fableVersion, commit: source.commit, dirty: source.dirty,
                 macOS: Self.macOS, mac: "\(HardwareProfile.current.modelIdentifier) · \(HardwareProfile.current.summary)",
-                backend: value.backend, engines: attempt.engines, variables: value.environment ?? [:],
+                backend: value.backend, engines: attempt.engines, bottle: attempt.bottle,
+                variables: isGame ? [:] : variables, variableNames: isGame ? variables.keys.sorted() : nil,
                 droppedVariables: attempt.droppedVariables, notRecorded: attempt.notRecorded),
             artifacts: attempt.artifacts,
             repeatCommand: ["Fable", CommandMode.flag, "case", "run", "results/\(id.uuidString)/\(ResultFolder.caseName)"]
@@ -560,7 +749,7 @@ struct CaseRunner {
             .replacingOccurrences(of: "Version ", with: "").replacingOccurrences(of: "Build ", with: "")
     }
 
-    private static func report(_ stage: [String: String], to progress: @Sendable (String) -> Void) {
+    static func report(_ stage: [String: String], to progress: @Sendable (String) -> Void) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard let line = try? encoder.encode(stage) else { return }

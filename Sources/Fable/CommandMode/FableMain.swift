@@ -17,7 +17,9 @@ enum FableMain {
         if let (command, given) = try? CommandRegistry.parse(arguments) {
             if let lab = given.lab {
                 do {
-                    try LabSeal.enter(lab: lab, copyingEngines: command.spec.createsLab, arguments: CommandLine.arguments)
+                    try LabSeal.enter(
+                        lab: lab, isNew: command.spec.createsLab, readsRealData: command.spec.readsRealData,
+                        arguments: CommandLine.arguments)
                 } catch {
                     finish(mode.answer(to: error, command: command.spec.name))
                 }

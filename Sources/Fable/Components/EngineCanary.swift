@@ -352,10 +352,12 @@ enum EngineCanary {
     /// In a task of its own: in a cancelled one, the waits return at once.
     static func runToEnd(
         _ program: URL, arguments: [String], environment: [String: String], workingDirectory: URL? = nil,
-        output: FileHandle, errors: FileHandle, timeout: Double, stop: StopSignal? = nil
+        output: FileHandle, errors: FileHandle, timeout: Double, stop: StopSignal? = nil,
+        qualityOfService: QualityOfService = .default
     ) async -> Exit {
         await Task.detached(priority: .userInitiated) {
             let process = Process()
+            process.qualityOfService = qualityOfService
             process.executableURL = program
             process.arguments = arguments
             process.environment = environment

@@ -82,7 +82,7 @@ extension CommandMode {
         return Finding(data: bottles.map(describe), problems: unique(problems + bottles.flatMap(pinProblems)))
     }
 
-    private func describe(_ bottle: Bottle) -> BottleInfo {
+    func describe(_ bottle: Bottle) -> BottleInfo {
         BottleInfo(
             id: bottle.id, name: bottle.name, status: bottle.status.rawValue,
             windowsVersion: bottle.windowsVersion.rawValue, createdAt: bottle.createdAt,

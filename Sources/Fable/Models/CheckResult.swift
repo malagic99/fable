@@ -1,13 +1,18 @@
 import Foundation
 
-/// What one check found: an engine test, a benchmark, a program of your own,
-/// or (from scripts/check.py) the Swift tests and packaging. The file a run
+/// What one check found: an engine test, a benchmark, a program of your own, a
+/// game, or (from scripts/check.py) the Swift tests and packaging. The file a run
 /// leaves behind, `result.json`.
 ///
 /// Fields added later have to be optional, or older files stop loading.
 struct CheckResult: Codable, Equatable, Sendable {
     /// How the program ended, which isn't yet a verdict.
-    enum Ending: String, Codable, Sendable { case exited, timedOut, couldNotStart, interrupted }
+    enum Ending: String, Codable, Sendable {
+        case exited, timedOut, couldNotStart, interrupted
+        /// Fable ended a game: it had watched it long enough, or waited long
+        /// enough for its window.
+        case watched
+    }
 
     struct Step: Codable, Equatable, Sendable {
         var id: String
@@ -40,6 +45,16 @@ struct CheckResult: Codable, Equatable, Sendable {
         var matchesRecord: Bool?
     }
 
+    /// The bottle a game ran in.
+    struct Bottle: Codable, Equatable, Sendable {
+        var id: UUID
+        var name: String
+        /// Before the run. Left out when its files couldn't be read.
+        var stateID: String?
+        /// "win10"
+        var windows: String
+    }
+
     struct Environment: Codable, Equatable, Sendable {
         var fableVersion: String
         var commit: String?
@@ -50,8 +65,13 @@ struct CheckResult: Codable, Equatable, Sendable {
         var backend: GraphicsBackend?
         /// By component id.
         var engines: [String: Engine] = [:]
-        /// Only those the case file set.
+        /// For a game.
+        var bottle: Bottle?
+        /// Only those the case file set. Empty for a game: nobody wrote its
+        /// case by hand, and its settings can hold a password.
         var variables: [String: String] = [:]
+        /// For a game: the names of its variables. `case.json` has the values.
+        var variableNames: [String]?
         /// Names, never values.
         var droppedVariables: [String] = []
         /// What could matter and isn't known.
@@ -74,7 +94,7 @@ struct CheckResult: Codable, Equatable, Sendable {
     var counts: [String: Int]
     var measurements: [Measurement] = []
     var matchesObserved: Bool?
-    /// Fable Doctor ids. Hints: they never change the status.
+    /// Fable Doctor ids, and `game.needsSteam`. Hints: they never change the status.
     var findings: [String] = []
     var environment: Environment
     var artifacts: [Artifact] = []
@@ -88,7 +108,7 @@ struct CheckResult: Codable, Equatable, Sendable {
         if required.contains(.inconclusive) { return .inconclusive }
         if let notRun = required.first(where: { $0 != .passed }) { return notRun }
         // A program that did everything and then hung hasn't proven itself.
-        return ending == .exited && steps.contains { $0.status == .passed } ? .passed : .inconclusive
+        return [.exited, .watched].contains(ending) && steps.contains { $0.status == .passed } ? .passed : .inconclusive
     }
 
     static func counts(of steps: [Step]) -> [String: Int] {
@@ -116,6 +136,14 @@ enum StepCode: String, CaseIterable, Sendable {
     case presentFailed = "present.failed"
     case programExitCode = "program.exitCode"
     case programDiffers = "program.differs"
+    case bottleDiffers = "bottle.differs"
+    case gameNeverSeen = "game.neverSeen"
+    case gameEndedEarly = "game.endedEarly"
+    case windowNone = "window.none"
+    case windowSmall = "window.small"
+    case windowHidden = "window.hidden"
+    case graphicsIdle = "graphics.idle"
+    case graphicsUnknown = "graphics.unknown"
     case buildFailed = "build.failed"
     case testFailed = "test.failed"
     case testNeverFinished = "test.neverFinished"

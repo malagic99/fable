@@ -24,9 +24,9 @@ struct LabSealTests {
     private var fable: URL { Bundle(for: InThisBundle.self).bundleURL.deletingLastPathComponent().appending(path: "Fable") }
 
     /// Runs `script` in a folder with a lab and a folder that is closed.
-    private func seal(_ place: LabPlace, copyingEngines: Bool = false, _ script: String) async throws -> ProcessResult {
+    private func seal(_ place: LabPlace, readsRealData: Bool = false, _ script: String) async throws -> ProcessResult {
         let limits = try #require(LabSeal.limits(
-            lab: place.folder.appending(path: "lab"), protected: [place.folder.appending(path: "real")], copyingEngines: copyingEngines))
+            lab: place.folder.appending(path: "lab"), protected: [place.folder.appending(path: "real")], readsRealData: readsRealData))
         return try await ProcessRunner.run(
             URL(filePath: "/usr/bin/sandbox-exec"), arguments: limits + ["/bin/sh", "-c", script], currentDirectory: place.folder)
     }
@@ -75,11 +75,11 @@ struct LabSealTests {
     }
 
     @Test
-    func copyingEnginesOnlyReadsTheRealFolder() async throws {
+    func aCommandThatCopiesOnlyReadsTheRealFolder() async throws {
         let place = try folders()
-        #expect(try await seal(place, copyingEngines: true, "/bin/cp -c -R real lab/copy && cat lab/copy/file").standardOutput == "before")
+        #expect(try await seal(place, readsRealData: true, "/bin/cp -c -R real lab/copy && cat lab/copy/file").standardOutput == "before")
         for script in ["echo x > real/file", "echo x > real/new", "rm real/file", "ln real/file lab/hard", "mv real lab/moved"] {
-            #expect(try await seal(place, copyingEngines: true, script).exitCode != 0, "\(script)")
+            #expect(try await seal(place, readsRealData: true, script).exitCode != 0, "\(script)")
         }
         #expect(try isUntouched(place))
     }
@@ -109,7 +109,7 @@ struct LabSealTests {
         let check = unsafeBitCast(try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "sandbox_check")), to: Check.self)
         let place = try folders()
         let limits = try #require(LabSeal.limits(
-            lab: place.folder.appending(path: "lab"), protected: [place.folder.appending(path: "real")], copyingEngines: false))
+            lab: place.folder.appending(path: "lab"), protected: [place.folder.appending(path: "real")], readsRealData: false))
         let sealed = Process(), input = Pipe(), output = Pipe()
         sealed.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
         // Says when the limits hold, then waits for the pipe to close.

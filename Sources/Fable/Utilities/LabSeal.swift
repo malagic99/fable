@@ -26,21 +26,23 @@ enum LabSeal {
     /// Starts this program again under the limits, in the same process, and
     /// returns only once they hold. Throws a `LabError` otherwise. Call it
     /// before any thread or task starts.
-    /// - `copyingEngines`: `lab create`, which reads the real data folder.
+    /// - `isNew`: the lab is still to be made.
+    /// - `readsRealData`: for the commands that copy something out of the real
+    ///   data folder. Nothing they start can write there either.
     /// - `arguments`: all of the program's, its own name first.
-    static func enter(lab: URL, copyingEngines: Bool, arguments: [String]) throws {
+    static func enter(lab: URL, isNew: Bool, readsRealData: Bool, arguments: [String]) throws {
         if getenv(marker) != nil {
             // Not for the programs this one starts.
             unsetenv(marker)
-            guard protected.allSatisfy({ isHolding(realData: $0) && (copyingEngines || refuses(R_OK, to: $0)) })
+            guard protected.allSatisfy({ isHolding(realData: $0) && (readsRealData || refuses(R_OK, to: $0)) })
             else { throw LabError.sealUnavailable }
             return
         }
         // A lab that is the home folder would leave everything in it open.
         try Lab.checkAllowed(lab)
-        let root = copyingEngines ? lab.asOnDisk : try Lab(existing: lab).root
+        let root = isNew ? lab.asOnDisk : try Lab(existing: lab).root
         guard let root, let program = Bundle.main.executablePath,
-              let limits = limits(lab: root, protected: protected, copyingEngines: copyingEngines),
+              let limits = limits(lab: root, protected: protected, readsRealData: readsRealData),
               // Once this program is replaced, it can't report a failure.
               canApply(limits)
         else { throw LabError.sealUnavailable }
@@ -65,7 +67,7 @@ enum LabSeal {
     /// What sandbox-exec wants before the program to run; nil when it can't be
     /// said where one of the folders really is. Paths are handed over beside
     /// the rules, so no character in them can change a rule.
-    static func limits(lab: URL, protected: [URL], copyingEngines: Bool) -> [String]? {
+    static func limits(lab: URL, protected: [URL], readsRealData: Bool) -> [String]? {
         let real = protected.compactMap(\.asOnDisk)
         guard real.count == protected.count else { return nil }
         let names = real.indices.map { "REAL\($0)" }
@@ -78,7 +80,7 @@ enum LabSeal {
             (allow default)
             (deny file-write*)
             (allow file-write* (subpath (param "LAB")) (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/dev"))
-            (deny \(copyingEngines ? "" : "file-read* ")file-write* \(names.map { "(subpath (param \"\($0)\"))" }.joined(separator: " ")))
+            (deny \(readsRealData ? "" : "file-read* ")file-write* \(names.map { "(subpath (param \"\($0)\"))" }.joined(separator: " ")))
             (deny network-outbound (remote ip))
             (deny lsopen)
             (deny appleevent-send)

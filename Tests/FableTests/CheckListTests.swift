@@ -75,7 +75,9 @@ struct CheckListTests {
         // They can't change how an engine does, or everything uses them.
         let others: Set = [
             "CommandMode", "CrossOverManager", "GameDoctor", "ResultFolder", "BuildInfo", "ChecksumVerifier", "FileAccess", "HardwareProfile",
-            "L10n", "Rosetta",
+            "L10n", "Rosetta", "WineProcesses",
+            // Only a game's run.
+            "GameProbe", "GameWatch", "LabGame", "WinePrefixInspector",
         ]
         let covered = Set(try entries().filter { $0.id.hasPrefix("engine-") }.flatMap(\.covers))
         let sources = Self.root.appending(path: "Sources/Fable")

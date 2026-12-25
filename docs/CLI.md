@@ -1,6 +1,6 @@
 # Fable as a command
 
-Fable answers questions about its bottles, games and engines from a terminal, and can try its engines out in a throwaway folder. It is made for scripts and coding agents. If you are one, start with [AGENT-PROTOCOL.md](AGENT-PROTOCOL.md): it shows the work these commands are for.
+Fable answers questions about its bottles, games and engines from a terminal, and can try engines and games out in a throwaway folder. It is made for scripts and coding agents. If you are one, start with [AGENT-PROTOCOL.md](AGENT-PROTOCOL.md): it shows the work these commands are for.
 
 It is the app's own program, started with `--cli` as its first argument:
 
@@ -44,18 +44,28 @@ In capitals: what you fill in. In brackets: what you can leave out. Every comman
 
 | Command | Does |
 |---|---|
-| `lab create [--engines ID,ID] --lab DIR` | Makes the folder and copies the installed engines into it: `sikarugir`, `sikarugir-template`, `sikarugir11`, `dxmt` and `gptk`, or the ones you name. The folder around it has to exist. A lab that is already there gets only the engines it lacks |
+| `lab create [--engines ID,ID] --lab DIR` | Makes the folder and copies the installed engines into it: `wine` (which makes bottles), `sikarugir`, `sikarugir-template`, `sikarugir11`, `dxmt` and `gptk`, or the ones you name. The folder around it has to exist. A lab that is already there gets only the engines it lacks |
 | `lab show --lab DIR` | The lab's engines, [which of their files changed](#changed-engine-files) since they were copied, whether a run is active, the number of runs |
-| `lab clean --lab DIR` | Stops and removes what a killed run left behind, and bottles kept with `--keep`. Results stay, but a folder in `results` without a `result.json` goes too. The answer names them: `removedRuns` and `removedResults` |
+| `lab clean --lab DIR` | Stops and removes what a killed run left behind, and bottles kept with `--keep`. Results stay, but a folder in `results` without a `result.json` goes too. So do bottles that `bottle create` never finished; anything still running in the lab's bottles is stopped. The answer names them: `removedRuns`, `removedResults` and `removedBottles` |
 | `lab delete --lab DIR` | Cleans the lab, then removes it with its results |
+
+**Bottles and games of a lab**
+
+| Command | Does |
+|---|---|
+| `bottle create NAME --backend BACKEND [--windows VERSION] --lab DIR` | Makes a bottle as the app would. BACKEND is `sikarugir`, `sikarugir11`, `dxmt`, `gptk` or `off` (Wine's own graphics), VERSION `win10` (if left out), `win11` or `win7`. Takes about half a minute, and gives up after ten |
+| `bottle delete BOTTLE --lab DIR` | Stops what runs in a bottle, then removes it with its games. BOTTLE is its ID or name |
+| `game add FOLDER --program PATH --bottle ID\|NAME [--name NAME] [--backend BACKEND] [--arguments TEXT] --lab DIR` | Copies a game's folder into the bottle's `C:\Games`. PATH is the .exe that starts it, inside FOLDER. A link that leads out of FOLDER is refused, so give the game's own folder and not a whole Wine prefix |
+| `game copy ID --bottle ID\|NAME --lab DIR` | Copies one of Fable's own games into a bottle: its folder and what starts it, [nothing else](#bottles-and-games-in-a-lab) |
 
 **Run and repeat**
 
 | Command | Does |
 |---|---|
 | `engine test BACKEND [--benchmark] [--keep] [--timeout SECONDS] --lab DIR` | Runs Fable's test program on an engine. `--benchmark` times a fixed DirectX 12 scene instead. `--timeout` says when to give up, from 1 to 3600 seconds. `--keep` leaves the throwaway bottle in the lab's `work` folder until the next run or `lab clean` |
+| `game run GAME [--seconds N] [--backend BACKEND] [--in-bottle] [--keep] [--timeout SECONDS] --lab DIR` | Starts a game of the lab's as Fable would, in a copy of its bottle, and [watches it from outside](RESULTS.md#steps-of-a-game). GAME is its ID, or its name if only one has it. `--seconds` is how long it has to stay once it has a window, from 5 to 3600, and 60 if left out. `--timeout` is how long getting the engine ready may take, and then as long again until there is a window: up to 3600 seconds each, and 120 if left out. With `--in-bottle` it runs in the bottle itself, and changes stay. `--keep` leaves the copy in `work` |
 | `case check FILE` | Checks a case file, and says whether Fable can run it. Runs nothing |
-| `case run FILE [--program EXE] [--allow-different-engine] [--keep] --lab DIR` | Repeats a run from its case file. A program of your own has to be given again with `--program`. When the engine's files aren't the ones in the case, it runs only with `--allow-different-engine` |
+| `case run FILE [--program EXE] [--allow-different-engine] [--allow-different-bottle] [--keep] --lab DIR` | Repeats a run from its case file. A program of your own has to be given again with `--program`. When the engine's files aren't the ones in the case, it runs only with `--allow-different-engine`, and when a game's bottle isn't as in the case, only with `--allow-different-bottle` |
 | `case new BACKEND --program EXE --out FILE --lab DIR` | Writes a case file for a Windows program of your own. FILE has to be in the lab, but not in its `data`, `work`, `results` or `records`, and can't exist yet |
 
 **Look at results**
@@ -72,21 +82,21 @@ Results, case files and comparisons are described in [RESULTS.md](RESULTS.md).
 
 ## The lab
 
-A lab is a folder you can throw away. It holds copies of the engines, which take almost no space on the same disk (on another disk they are full copies, about 4 GB). The disk needs at least 1 GB free besides.
+A lab is a folder you can throw away. It holds copies of the engines, which take almost no space on the same disk (on another disk they are full copies, about 4 GB, and so is the bottle of each `game run`). The disk needs at least 1 GB free besides.
 
 ```
 DIR/.fable-lab        what makes the folder a lab, and what was copied into it
 DIR/.fable-lab.lock   held by the run that uses the lab
 DIR/data/             stands in for Fable's data folder: Components (the engines), Bottles, Logs
 DIR/work/RUNID/       a run's throwaway bottle, in a folder called prefix. Removed afterwards
-DIR/results/RUNID/    result.json, case.json, stderr.txt, output.txt, launch.txt
+DIR/results/RUNID/    result.json, case.json, stderr.txt, output.txt, launch.txt, for a game watch.json
 DIR/records/ID/       VERSION.json: every file of an engine, as it was copied
 ```
 
 A Windows program can see the whole Mac disk. So Fable starts every `--lab` command again under limits that macOS itself enforces, for the command and for everything it starts, except `ps`, which only lists programs:
 
 - no writing outside the lab and the system's temporary folders
-- no access to Fable's real data folder (`lab create` can read it, to copy the engines)
+- no access to Fable's real data folder (`lab create` and `game copy` can read it, to copy engines or a game)
 - no network connections to other computers, nor to this Mac's own address
 - no opening of apps or web pages, and no commands to other apps: those run without these limits
 
@@ -94,9 +104,18 @@ If macOS doesn't apply the limits, nothing runs. They stop mistakes, and are **n
 
 Fable won't make a lab of its real data folder, a folder inside or around it, the home folder, or a folder that already holds something else.
 
-One run at a time uses a lab; a second one is told that it's busy. Ctrl-C stops a run, cleans up and still gives a result, marked as interrupted. What a run that was killed outright left running or in `work` is removed by the next run, or by `lab clean`. Its folder in `results` stays until `lab clean`.
+One run at a time uses a lab; a second one is told that it's busy. Ctrl-C stops a run, cleans up and still gives a result, marked as interrupted. What a run that was killed outright left running or in `work` is removed by the next run, or by `lab clean`. Its folder in `results` stays until `lab clean`. `bottle create`, `game add` and `game copy` leave nothing after Ctrl-C, and answer `run.interrupted`.
 
 A copy of a lab isn't a lab: make a new one.
+
+### Bottles and games in a lab
+
+- **Every bottle is made with the default Wine,** so the lab needs `wine` as well as the backend's engine. `lab create --engines wine --lab DIR` adds it to a lab that lacks it.
+- **A bottle has a home of its own,** the folder `home` beside its `prefix`. Windows' Documents, Desktop, Downloads, Music, Pictures and Videos lead there, because a lab can't write to yours.
+- **`game copy` takes** the game's own folder, its name, program, launch arguments, environment variables, backend and controller mode. The variables' values are then in the lab, so a key among them is too. Saves and settings that the game keeps in its folder come along. Those kept elsewhere stay behind, as do the registry, stores and their sign-ins.
+- **`notCopied` lists what the game may miss,** because its own bottle has it and this one doesn't. `kind` is `winetricks`, `dependency`, `windowsVersion`, `engine`, `backend` or `setting`.
+- **Steam can't sign in inside a lab.** `needsSteam` in the answer means that the game has Steam's library or came from Steam, so it may not start.
+- **`game run` leaves out** three things the app does: Smart Bottle's own choice of a backend, controller routing, and starting Steam first.
 
 ### Changed engine files
 
@@ -120,7 +139,7 @@ Exactly one JSON document on standard output, also after bad usage. Only `help` 
 }
 ```
 
-- `data` is left out when there is nothing to show, and so is any field without a value. `engine test`, `case run` and `results show` put a result there.
+- `data` is left out when there is nothing to show, and so is any field without a value. `engine test`, `game run`, `case run` and `results show` put a result there.
 - `command` is left out when Fable didn't understand the command. The problem's code then starts with `usage.`.
 - `problems` holds what is wrong, and anything that kept Fable from answering in full: a bottle that can't be read is named here instead of being skipped, and a folder that can't be opened (a sandbox, a drive that isn't connected) is never shown as empty.
 - For a check that failed, `problems` is empty: the result says why. For one without a verdict it says what was in the way.
@@ -129,12 +148,12 @@ Exactly one JSON document on standard output, also after bad usage. Only `help` 
 | Exit code | Meaning |
 |---|---|
 | 0 | Fine, or the check passed. For `results compare`: the same |
-| 1 | Something is wrong, see `problems`. For `engine test` and `case run`: the check ran and failed. For `results compare`: different |
+| 1 | Something is wrong, see `problems`. For `engine test`, `game run` and `case run`: the check failed. For `results compare`: different |
 | 2 | Bad usage, also a folder that isn't a lab or can't become one |
 | 3 | Busy: another run is using the lab |
-| 4 | No verdict: skipped, unsupported, inconclusive or interrupted, or a problem kept `engine test`, `case run` or `results compare` from one, such as a wrong case file. Also when macOS didn't apply the limits, or `lab create` was stopped |
+| 4 | No verdict: skipped, unsupported, inconclusive or interrupted, or a problem kept `engine test`, `game run`, `case run` or `results compare` from one, such as a wrong case file. Also when macOS didn't apply the limits, or `lab create`, `bottle create`, `game add` or `game copy` was stopped |
 
-What to do about the codes of the lab, its cases and its results. A run without a verdict gives the code of its step instead, see [RESULTS.md](RESULTS.md#step-codes).
+What to do about the codes of the lab, its bottles, games, cases and results. A run without a verdict gives the code of its step instead, see [RESULTS.md](RESULTS.md#step-codes).
 
 | Code | Do this |
 |---|---|
@@ -142,19 +161,35 @@ What to do about the codes of the lab, its cases and its results. A run without 
 | `lab.notALab` | Make it first, with `lab create`. A copied lab answers this too |
 | `lab.notAllowed` | Choose another folder. The message says what is wrong with this one |
 | `lab.sealUnavailable` | macOS didn't apply the limits. This happens when the command already runs inside a sandbox, such as an AI tool's own: run it outside that one |
-| `lab.noRoom` | Make room, or copy fewer engines with `--engines` |
+| `lab.noRoom` | Make room. For `lab create`: or copy fewer engines, with `--engines` |
 | `lab.copyFailed` | The message says why an engine couldn't be copied |
 | `lab.leftovers` | Something couldn't be stopped or removed, and Wine may still run in it. If you changed the engine, [restore it](#changed-engine-files) first: its own files stop Wine. Try again, then remove it by hand |
 | `lab.damaged` | `work` or `results` in the lab isn't a folder, but a link or a file. Make a new lab |
-| `engine.notInstalled` | From `lab create`: this Mac doesn't have the engine. From a run: the lab doesn't, so add it with `lab create --engines ID` |
+| `engine.notInstalled` | From `lab create`: this Mac doesn't have the engine. From other commands: the lab doesn't, so add it with `lab create --engines ID` |
 | `engine.changed` | From `lab create`: the lab is made, but the installed engine isn't as its record says. `engines verify` names the files |
 | `engine.linksToRealData` | The engine has a link into Fable's data folder. Leave it out with `--engines` |
+| `backend.unsupported` | From `bottle create` and `game add`: a lab can't have this backend. From a check: Fable can't run it there |
+| `rosetta.missing` | Install Rosetta |
+| `bottle.notFound`, `bottle.ambiguous` | `bottles list --lab DIR` shows the IDs |
+| `bottle.nameTaken` | Choose another name |
+| `bottle.notReady` | It was never finished. Delete it and make another |
+| `bottle.notMade` | The message says why. Nothing of the bottle is left |
+| `bottle.stillRunning` | None of the lab's engines could stop Wine there, or a program still runs in the bottle, so its files stay. If you changed an engine, [restore it](#changed-engine-files), then try again |
+| `folder.unreadable` | The folder isn't there or can't be opened. A lab command can't open Fable's own: use `game copy` |
+| `game.sharedFolder`, `game.outsideBottle`, `game.isStore` | The folder could hold more than this one game, the game isn't in its bottle's C: drive, or it is a store's own program. Nothing is copied. For `game add`: give the game's own folder |
+| `game.linksOutside`, `game.brokenLink` | `subject` is the link in the game's folder |
+| `game.filesMissing`, `game.filesUnreadable`, `game.copyFailed` | The game's files aren't there, or can't be opened or copied |
+| `game.running`, `programs.unreadable` | Quit the game. The second: whether it runs can't be told |
+| `game.notFound`, `game.ambiguous`, `game.duplicateID` | `games list` shows the IDs: without a lab for `game copy`, with it for `game run`. The last: two of Fable's own games have the same one, and opening Fable gives them new ones |
+| `bottle.missing`, `game.missing` | The lab doesn't have the case's bottle, or the bottle not its game. A case about a game works only in the lab it was made in |
+| `bottles.unreadableFolder`, `data.unreadableFolder` | The folder with the bottles, or Fable's whole data folder, can't be opened |
+| `run.timedOut` | From `bottle create`: it wasn't ready after ten minutes, and was removed |
+| `run.interrupted` | It was stopped with Ctrl-C. Start it again |
 | `case.invalid` | `subject` names the field that is wrong |
 | `case.unreadable`, `program.unreadable` | The file isn't there or can't be opened |
 | `case.notWritten` | The file is there already, or can't be written. Choose another name |
 | `program.differs` | The program isn't the one the case names. Give the right one, or make a new case |
 | `program.missing` | This copy of Fable lacks its test programs. Build it again |
-| `backend.unsupported` | Fable can't run this check on this backend |
 | `result.notFound`, `result.unreadable` | The run is still going or was killed, or this isn't a result |
 | `result.notSaved` | The run's result couldn't be written. The message says why |
 | `results.notComparable` | The message says why: other checks, other programs, or a run without a verdict |
@@ -166,17 +201,19 @@ What to do about the codes of the lab, its cases and its results. A run without 
 - A Doctor answer with no findings means that no known problem matched, not that the game is healthy.
 - `engines verify` says `notChecked`, with a problem, when an engine has no record. An `adopted` record was made from an engine that was already there, so it only shows changes since then.
 - A passed engine test shows that the engine draws a frame on this Mac. It says nothing about any game.
-- Runs of real games leave no result yet, so nothing here says how a game's last run ended.
+- A passed `game run` shows that the game started, stayed, had a window and used the graphics chip. Nobody has judged its picture, sound or controls.
+- Games played in the app leave no result, so nothing here says how a game's last run there ended.
 
 ## Privacy
 
-Environment values, launch arguments, notes and the SteamGridDB key are never printed: only the names of a game's environment variables, and whether it has launch arguments. The one exception is a case file's own variables, which a result repeats, so never put a secret in a case. The home folder is written as `~`. Bottle and game names are printed as they are, and test results can quote what an engine printed, so read an answer before sharing it. [What a run's files hold](RESULTS.md#what-is-never-recorded) is private in part, too.
+Environment values, launch arguments, notes and the SteamGridDB key are never printed: only the names of a game's environment variables, and whether it has launch arguments. That holds for a lab's games too: `results compare` says that one changed, without the values. The one exception is a case file for an engine test or a program of your own. Its result repeats the variables, and a comparison the arguments, so never put a secret in one. The home folder is written as `~`. Bottle and game names are printed as they are, and test results can quote what an engine printed, so read an answer before sharing it. [What a run's files hold](RESULTS.md#what-is-never-recorded) is private in part, too.
 
 ## Adding a command
 
 The code is in `Sources/Fable/CommandMode`. `CommandRegistry` lists every command; its description there gives the parsing, `help` and `commands`, and `ProtocolDocsTests` compares it with the tables above.
 
 - Print small types of your own, never `Bottle`, `Game` or `AppSettings`.
-- Don't build `BottleManager` or `SettingsManager`: both change files when they load.
+- Don't build `BottleManager` or `SettingsManager` on the real data folder: both change files when they load. A command that changes a lab's bottles builds `BottleManager` with the lab's own `Bottles` folder, while it holds the lab's lock.
+- Only a command that copies something out of the real data folder sets `readsRealData`. The lab's limits then let it read there, never write.
 - A command that writes or starts Wine needs a lab, and has to look at `stop`, because Ctrl-C does nothing else to it.
 - `CommandModeTests` checks that every reading command leaves a data folder exactly as it was.

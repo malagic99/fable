@@ -95,16 +95,17 @@ final class DependencyInstaller: ObservableObject {
     @Published private(set) var installing: Set<String> = []
 
     func isInstalled(_ dependency: Dependency, bottle: Bottle, bottleManager: BottleManager) -> Bool {
+        Self.isInstalled(dependency, prefix: bottleManager.prefixDirectory(for: bottle))
+    }
+
+    nonisolated static func isInstalled(_ dependency: Dependency, prefix: URL) -> Bool {
         if let key = dependency.detectionRegistryKey {
-            let registry = bottleManager.prefixDirectory(for: bottle)
-                .appending(path: "system.reg")
+            let registry = prefix.appending(path: "system.reg")
             let text = (try? String(contentsOf: registry, encoding: .utf8)) ?? ""
-            return Self.registryReportsInstalled(key, in: text)
+            return registryReportsInstalled(key, in: text)
         }
         return FileManager.default.fileExists(
-            atPath: bottleManager.driveCDirectory(for: bottle)
-                .appending(path: dependency.detectionPath).path
-        )
+            atPath: prefix.appending(path: "drive_c/\(dependency.detectionPath)").path)
     }
 
     /// True when `key`'s section in a Wine `system.reg` carries

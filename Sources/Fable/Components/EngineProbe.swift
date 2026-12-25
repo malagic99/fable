@@ -59,6 +59,9 @@ struct EngineProbeRun: Sendable {
     /// What couldn't be kept or cleaned up. It doesn't change how the
     /// program did.
     var problems: [String] = []
+    /// For a game that was started: what was seen of it. `exit` is then
+    /// `timedOut` when Fable ended it.
+    var watch: GameWatch?
 }
 
 /// Runs a program on an engine exactly as Fable starts a game there: the plan
@@ -74,13 +77,25 @@ struct EngineProbeRun: Sendable {
 @MainActor
 enum EngineProbe {
     /// All that a program in a lab gets from the shell, with LC_*.
-    private static let keptVariables: Set<String> = [
+    static let keptVariables: Set<String> = [
         "HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "SHELL", "LANG", "__CF_USER_TEXT_ENCODING", "CFFIXED_USER_HOME",
     ]
 
     static func run(_ request: EngineProbeRequest, on runtime: EngineRuntime, stop: StopSignal?) async -> EngineProbeRun {
         let folder = WorkFolder(root: request.workFolder)
-        let result = folder.result(of: request)
+        return await run(
+            in: folder, result: folder.result(of: request), filesFolder: request.filesFolder, keepsFolder: request.keepsPrefix,
+            on: runtime, stop: stop
+        ) { run in try await start(request, in: folder, on: runtime, stop: stop, run: &run) }
+    }
+
+    /// What every run has around it: a folder of its own that wasn't there
+    /// before, and afterwards Wine stopped, the files kept and the folder
+    /// removed. `body` says whether it has stopped Wine itself.
+    static func run(
+        in folder: WorkFolder, result: URL, filesFolder: URL?, keepsFolder: Bool, on runtime: EngineRuntime, stop: StopSignal?,
+        body: @MainActor (inout EngineProbeRun) async throws -> Bool
+    ) async -> EngineProbeRun {
         do {
             // Fails if it is there: only what is made here may be removed.
             let fm = FileManager.default
@@ -95,7 +110,7 @@ enum EngineProbe {
         // While Wine may still run, its prefix stays, for `stopLeftovers`.
         let hasStopped: Bool
         do {
-            hasStopped = try await start(request, in: folder, on: runtime, stop: stop, run: &run)
+            hasStopped = try await body(&run)
         } catch {
             let reason = error as? NotRun ?? NotRun(exit: .couldNotStart(error.localizedDescription), code: .runCouldNotStart)
             run.exit = reason.exit
@@ -114,14 +129,14 @@ enum EngineProbe {
         run.problems = await Task.detached(priority: .userInitiated) {
             var problems: [String] = []
             do {
-                if let files = request.filesFolder { try folder.keepFiles(result: result, in: files, programRan: programRan) }
+                if let files = filesFolder { try folder.keepFiles(result: result, in: files, programRan: programRan) }
             } catch {
                 problems.append("What the program printed couldn't be kept: \(error.localizedDescription)")
             }
             do {
                 if !hasStopped {
-                    problems.append("Wine couldn't be stopped, so the throwaway prefix stays.")
-                } else if !request.keepsPrefix {
+                    problems.append("Wine couldn't be stopped and may still run, so the throwaway prefix stays.")
+                } else if !keepsFolder {
                     try FileManager.default.removeItem(at: folder.root)
                 }
             } catch {
@@ -149,7 +164,7 @@ enum EngineProbe {
     // MARK: The parts of a run
 
     /// Why the program never ran.
-    private struct NotRun: Error {
+    struct NotRun: Error {
         let exit: EngineCanary.Exit
         let code: StepCode
 
@@ -158,7 +173,7 @@ enum EngineProbe {
 
     /// Laid out like a real bottle, so every helper that reads a prefix's
     /// pins finds this one's.
-    private struct WorkFolder: Sendable {
+    struct WorkFolder: Sendable {
         let root: URL
         var record: URL { root.appending(path: "bottle.json") }
         var prefix: URL { root.appending(path: "prefix", directoryHint: .isDirectory) }
@@ -191,10 +206,7 @@ enum EngineProbe {
     ) async throws -> Bool {
         let backend = request.backend
         var inherited = request.inheritedEnvironment
-        if request.dropsInheritedVariables {
-            run.droppedVariables = inherited.keys.filter(GameLauncher.LaunchPlan.steersEngine).sorted()
-            inherited = inherited.filter { name, _ in keptVariables.contains(name) || name.hasPrefix("LC_") }
-        }
+        if request.dropsInheritedVariables { inherited = dropping(from: inherited, run: &run) }
 
         let fm = FileManager.default
         var bottle = Bottle(name: "Fable engine check")
@@ -212,28 +224,8 @@ enum EngineProbe {
                 throw NotRun(exit: .couldNotStart("The program was changed after its SHA-256 was taken."), code: .programDiffers)
             }
         }
-        guard Rosetta.isInstalled(marker: runtime.rosettaMarker) else {
-            throw NotRun(exit: .couldNotStart(L10n.string("rosetta.missing_at_launch")), code: .rosettaMissing)
-        }
-
-        let wine: URL
-        do {
-            // DXMT is downloaded first, as a launch would.
-            if backend == .dxmt, request.allowsDownloads, !runtime.dxmt.isInstalled {
-                try await runtime.dxmt.ensureInstalled()
-            }
-            wine = try EnginePins.$current.withValue(request.pins) { try runtime.wineBinary(for: backend) }
-        } catch {
-            throw NotRun(exit: .couldNotStart(error.localizedDescription), code: .engineNotInstalled)
-        }
-        run.versions = runtime.versions(for: backend, pins: request.pins)
-        let engineRoot = wine.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        run.manifestID = (try? RuntimeIntegrity.load(root: engineRoot))?.id
-
-        if backend == .dxmt, !DXMTManager.isHeldBack, let package = runtime.dxmtPackage() {
-            // As a launch stages it into the bottle.
-            try DXMTManager.stage(package: package, driveC: folder.driveC)
-        }
+        let wine = try await engine(
+            for: bottle, in: folder, on: runtime, allowsDownloads: request.allowsDownloads, run: &run)
         let baseEnvironment = runtime.wine.environment(forPrefix: folder.prefix)
         if backend == .sikarugir11 {
             try await writeRegistryOverrides(
@@ -241,21 +233,13 @@ enum EngineProbe {
                 timeout: request.timeout, stop: stop)
         }
 
-        var plan = try EnginePins.$current.withValue(request.pins) {
-            try GameLauncher.composeLaunchPlan(
-                game: Game(
-                    name: "fable-canary", executablePath: "fable-canary/\(request.programName)",
-                    arguments: request.arguments.map(quoted).joined(separator: " "),
-                    environment: request.environment),
-                bottle: bottle, prefix: folder.prefix, driveC: folder.driveC,
-                baseEnvironment: baseEnvironment,
-                logFile: folder.root.appending(path: "canary.log"),
-                runtime: runtime)
-        }
+        var plan = try Self.plan(
+            for: Game(
+                name: "fable-canary", executablePath: "fable-canary/\(request.programName)",
+                arguments: request.arguments.map(quoted).joined(separator: " "),
+                environment: request.environment),
+            in: bottle, folder, on: runtime, run: &run)
         if !request.writesResultFile { plan.consoleProgram = nil }
-        plan.engineVersions = run.versions
-        plan.enginesPinned = !request.pins.isEmpty
-        run.refusedVariables = plan.refusedEnvironmentKeys
         if let files = request.filesFolder {
             try Data(plan.launchDetails.utf8).write(to: files.appending(path: "launch.txt"))
         }
@@ -276,23 +260,94 @@ enum EngineProbe {
         return outcome.hasStoppedWine
     }
 
+    // MARK: Getting an engine ready, for a test program or a game
+
+    /// `inherited` without what the shell set for Wine or the renderers, and
+    /// without anything that could be private. Names the first kind in `run`.
+    static func dropping(from inherited: [String: String], run: inout EngineProbeRun) -> [String: String] {
+        run.droppedVariables = inherited.keys.filter(GameLauncher.LaunchPlan.steersEngine).sorted()
+        return inherited.filter { name, _ in keptVariables.contains(name) || name.hasPrefix("LC_") }
+    }
+
+    /// The Wine that `bottle` runs on under its pins, with DXMT's libraries
+    /// put into the prefix as a launch does. Throws ``NotRun`` when there is
+    /// none.
+    static func engine(
+        for bottle: Bottle, in folder: WorkFolder, on runtime: EngineRuntime, allowsDownloads: Bool, run: inout EngineProbeRun
+    ) async throws -> URL {
+        let backend = bottle.graphicsBackend, pins = bottle.enginePins
+        guard Rosetta.isInstalled(marker: runtime.rosettaMarker) else {
+            throw NotRun(exit: .couldNotStart(L10n.string("rosetta.missing_at_launch")), code: .rosettaMissing)
+        }
+
+        let wine: URL
+        do {
+            // DXMT is downloaded first, as a launch would.
+            if backend == .dxmt, allowsDownloads, !runtime.dxmt.isInstalled {
+                try await runtime.dxmt.ensureInstalled()
+            }
+            wine = try EnginePins.$current.withValue(pins) { try runtime.wineBinary(for: backend) }
+        } catch {
+            throw NotRun(exit: .couldNotStart(error.localizedDescription), code: .engineNotInstalled)
+        }
+        run.versions = runtime.versions(for: backend, pins: pins)
+        let engineRoot = wine.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        run.manifestID = (try? RuntimeIntegrity.load(root: engineRoot))?.id
+
+        if backend == .dxmt, !DXMTManager.isHeldBack, let package = runtime.dxmtPackage() {
+            // As a launch stages it into the bottle.
+            try DXMTManager.stage(package: package, driveC: folder.driveC)
+        }
+        return wine
+    }
+
+    /// How the app would start `game`.
+    static func plan(
+        for game: Game, in bottle: Bottle, _ folder: WorkFolder, on runtime: EngineRuntime, run: inout EngineProbeRun
+    ) throws -> GameLauncher.LaunchPlan {
+        var plan = try EnginePins.$current.withValue(bottle.enginePins) {
+            try GameLauncher.composeLaunchPlan(
+                game: game, bottle: bottle, prefix: folder.prefix, driveC: folder.driveC,
+                baseEnvironment: runtime.wine.environment(forPrefix: folder.prefix),
+                logFile: folder.root.appending(path: "canary.log"),
+                runtime: runtime)
+        }
+        plan.engineVersions = run.versions
+        plan.enginesPinned = !bottle.enginePins.isEmpty
+        run.refusedVariables = plan.refusedEnvironmentKeys
+        return plan
+    }
+
     /// Sikarugir 11 finds its Direct3D in the prefix's registry, where
     /// ``Sikarugir11Manager/ensureRegistryOverrides(prefix:baseEnvironment:)``
     /// writes it before a launch. The same commands, but they can be stopped
     /// and have a time limit: the first one also makes the prefix, most of a
     /// cold run.
-    private static func writeRegistryOverrides(
+    static func writeRegistryOverrides(
         wine: URL, baseEnvironment: [String: String], inherited: [String: String], log: URL,
         timeout: Double, stop: StopSignal?
     ) async throws {
         let engine = Sikarugir11Manager.launchEnvironment(
             baseOverrides: baseEnvironment[WineEnv.dllOverrides] ?? "",
             bundleRoot: wine.deletingLastPathComponent().deletingLastPathComponent())
-        let environment = inherited.merging(baseEnvironment) { _, new in new }.merging(engine) { _, new in new }
-        let errors = try EngineCanary.newFile(log)
+        try await prepare(
+            Sikarugir11Manager.registryCommands(), wine: wine,
+            environment: inherited.merging(baseEnvironment) { _, new in new }.merging(engine) { _, new in new },
+            log: log, timeout: timeout, stop: stop)
+    }
+
+    /// Runs Wine's own tools in a prefix, one after the other, before the
+    /// program. `timeout` is for all of them. What they print is added to
+    /// `log`.
+    static func prepare(
+        _ commands: [[String]], wine: URL, environment: [String: String], log: URL, timeout: Double, stop: StopSignal?
+    ) async throws {
+        if !FileManager.default.fileExists(atPath: log.path) { try Data().write(to: log) }
+        let errors = try FileHandle(forWritingTo: log)
         defer { try? errors.close() }
+        try errors.seekToEnd()
         let deadline = Date().addingTimeInterval(timeout)
-        for arguments in Sikarugir11Manager.registryCommands() {
+        for arguments in commands {
             if stop?.isStopped == true { throw NotRun.interrupted }
             let exit = await EngineCanary.runToEnd(
                 wine, arguments: arguments, environment: environment, output: .nullDevice, errors: errors,
@@ -313,17 +368,41 @@ enum EngineProbe {
     /// Stops what runs in `folder`'s prefix, and nothing else. False when Wine
     /// may still run there: its engine is gone, and with it the way to stop
     /// it, or it didn't stop.
-    private static func stopWine(in folder: WorkFolder, on runtime: EngineRuntime) async -> Bool {
-        // Written before anything starts.
+    static func stopWine(in folder: WorkFolder, on runtime: EngineRuntime) async -> Bool {
+        // Written before anything starts, but someone can have removed it.
         guard let record = try? Data(contentsOf: folder.record),
-              let bottle = try? JSONDecoder().decode(Bottle.self, from: record) else { return true }
+              let bottle = try? JSONDecoder().decode(Bottle.self, from: record) else { return await isOver(folder) }
         let wine = EnginePins.$current.withValue(bottle.enginePins) { try? runtime.wineBinary(for: bottle.graphicsBackend) }
         guard let wine else { return false }
         return await EngineCanary.stopWine(
             wineserver: wineserver(beside: wine), environment: runtime.wine.environment(forPrefix: folder.prefix))
     }
 
-    private static func wineserver(beside wine: URL) -> URL {
+    /// Whether nothing of this run's is left in macOS's own list of programs.
+    /// The run's prefix has a path of its own, so nobody else's is taken for
+    /// it. Once that folder is gone, no wineserver finds them and neither would
+    /// ``stopLeftovers(in:on:)``, so then they are ended one by one.
+    static func isOver(_ folder: WorkFolder) async -> Bool {
+        await Task.detached {
+            for _ in 0..<50 {
+                let left = programs(withPrefix: folder.prefix)
+                if left.isEmpty { return true }
+                if Lab.kind(of: folder.prefix) == nil { left.forEach { kill($0, SIGKILL) } }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return false
+        }.value
+    }
+
+    /// Wine's server and its programs, and whatever else was given this prefix.
+    private nonisolated static func programs(withPrefix prefix: URL) -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: Int(max(0, proc_listallpids(nil, 0))) + 256)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        let name = "WINEPREFIX=\(prefix.path)"
+        return pids.prefix(Int(max(0, count))).filter { WineProcesses.arguments(of: $0)?.contains(name) == true }
+    }
+
+    static func wineserver(beside wine: URL) -> URL {
         wine.deletingLastPathComponent().appending(path: "wineserver")
     }
 

@@ -6,7 +6,8 @@ import Foundation
 /// It never changes the real data folder: commands that change something need
 /// a lab (`Lab`). It never takes or tests the app's lock, so it is safe while
 /// Fable is open, and it builds none of the managers that repair or tidy when
-/// they load (`BottleManager`, `SettingsManager`).
+/// they load (`BottleManager`, `SettingsManager`), but for a `BottleManager`
+/// on a lab's own bottles.
 @MainActor
 struct CommandMode {
     /// Only as the very first argument, so nothing macOS adds to an ordinary

@@ -81,7 +81,7 @@ struct WineProgram: Equatable, Sendable {
 
     /// Folders that hold many games. A program beside others there says
     /// nothing about whose it is.
-    private static let sharedFolders: Set<String> = [
+    static let sharedFolders: Set<String> = [
         "program files", "program files (x86)", "games", "gog games", "common", "downloads", "desktop",
     ]
 

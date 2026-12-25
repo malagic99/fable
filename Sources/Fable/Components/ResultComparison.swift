@@ -38,7 +38,8 @@ struct CheckComparison: Codable, Equatable, Sendable {
         let programs = (cases.before?.program, cases.after?.program)
         if before.check != after.check {
             comparison.reason = "The two runs are different checks: \(before.check) and \(after.check)."
-        } else if let one = programs.0, let other = programs.1, one.kind != other.kind || one.sha256 != other.sha256 {
+        } else if let one = programs.0, let other = programs.1,
+                  one.kind != other.kind || one.sha256 != other.sha256 && !isSameGame(cases) {
             comparison.reason = "The two runs used different programs."
         } else if before.caseSHA256 == nil, after.caseSHA256 == nil, before.repeatCommand != after.repeatCommand {
             // Runs of scripts/check.py: only the command names the filter.
@@ -49,7 +50,7 @@ struct CheckComparison: Codable, Equatable, Sendable {
         guard comparison.reason == nil else { return comparison }
 
         var changes = Changes()
-        changes.compareEnvironment(before.environment, after.environment)
+        changes.compareEnvironment(before.environment, after.environment, ofGame: before.check == CheckCase.gameCheck)
         let isSameCase = before.caseSHA256 == after.caseSHA256
         if let one = cases.before, let other = cases.after {
             changes.compareCases(one, other)
@@ -92,6 +93,11 @@ struct CheckComparison: Codable, Equatable, Sendable {
         return comparison
     }
 
+    /// Then another program is a change to it, such as a patch.
+    private static func isSameGame(_ cases: (before: CheckCase?, after: CheckCase?)) -> Bool {
+        cases.before?.game != nil && cases.before?.game?.gameID == cases.after?.game?.gameID
+    }
+
     /// Steps that ended otherwise: their status, or the code behind it when
     /// only that changed. A step that one run doesn't list has no value there.
     private static func outcomes(_ before: CheckResult, _ after: CheckResult) -> [Change] {
@@ -130,7 +136,9 @@ struct CheckComparison: Codable, Equatable, Sendable {
 
         /// Whether some of it is part of a case as well.
         var explainsCase: Bool {
-            list.contains { $0.name == "backend" || $0.name.hasPrefix("engines.") || $0.name.hasPrefix("variables.") }
+            list.contains { change in
+                change.name == "backend" || ["engines.", "variables.", "bottle."].contains { change.name.hasPrefix($0) }
+            }
         }
 
         /// A value that every run has, so one that is missing isn't known.
@@ -147,7 +155,12 @@ struct CheckComparison: Codable, Equatable, Sendable {
             groups.insert(group ?? name)
         }
 
-        mutating func compareEnvironment(_ before: CheckResult.Environment, _ after: CheckResult.Environment) {
+        /// Something of a game's settings, which can hold a password.
+        mutating func changeWithoutValues(_ name: String) {
+            if !list.contains(where: { $0.name == name }) { change(name, nil, nil) }
+        }
+
+        mutating func compareEnvironment(_ before: CheckResult.Environment, _ after: CheckResult.Environment, ofGame isGame: Bool) {
             compare("fableVersion", before.fableVersion, after.fableVersion, group: "fable")
             compare("commit", before.commit, after.commit, group: "fable")
             if before.commit == nil, after.commit == nil { unknown.append("commit") }
@@ -169,6 +182,15 @@ struct CheckComparison: Codable, Equatable, Sendable {
                     compare("\(name).filesID", old?.filesID, new?.filesID, group: group)
                 }
             }
+            compare("bottle.id", before.bottle?.id.uuidString, after.bottle?.id.uuidString, group: "bottle")
+            compare("bottle.stateID", before.bottle?.stateID, after.bottle?.stateID, group: "bottle")
+            compare("bottle.windows", before.bottle?.windows, after.bottle?.windows, group: "bottle")
+            if isGame {
+                // Whether a value changed, only the cases say.
+                let names = [before, after].map { Set($0.variableNames ?? Array($0.variables.keys)) }
+                for name in names[0].symmetricDifference(names[1]).sorted() { changeWithoutValues("variables.\(name)") }
+                return
+            }
             for name in Set(before.variables.keys).union(after.variables.keys).sorted()
             where before.variables[name] != after.variables[name] {
                 change("variables.\(name)", before.variables[name], after.variables[name])
@@ -183,6 +205,17 @@ struct CheckComparison: Codable, Equatable, Sendable {
             }
             compare("program.expectedExitCode", before.program.expectedExitCode.map(String.init),
                     after.program.expectedExitCode.map(String.init))
+            if let old = before.game, let new = after.game {
+                compare("program.sha256", before.program.sha256, after.program.sha256, group: "bottle")
+                compare("game.programPath", old.programPath, new.programPath)
+                if old.arguments != new.arguments { changeWithoutValues("game.arguments") }
+                let variables = [before, after].map { $0.environment ?? [:] }
+                for name in Set(variables[0].keys).union(variables[1].keys).sorted() where variables[0][name] != variables[1][name] {
+                    changeWithoutValues("variables.\(name)")
+                }
+                compare("game.inBottle", old.inBottle.map { "\($0)" }, new.inBottle.map { "\($0)" })
+                compare("game.watchSeconds", old.watchSeconds.map { "\($0)" }, new.watchSeconds.map { "\($0)" })
+            }
             compare("timeoutSeconds", before.timeoutSeconds.map { "\($0)" }, after.timeoutSeconds.map { "\($0)" })
         }
     }

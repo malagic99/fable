@@ -39,11 +39,17 @@ a full quality check of Fable.
 - **Engines can be tested from a terminal too,** in a throwaway folder with
   copies of them. macOS itself blocks those runs from your real bottles and
   from the internet. Each run leaves a result and a file that repeats it, and two
-  results can be compared. It runs Fable's test programs or one of your own,
-  not your games.
+  results can be compared. It runs Fable's test programs or one of your own.
+- **Games can be tried from a terminal as well,** in a bottle made in that
+  folder, with a copy of the game. Each run starts from the same state, and says
+  whether the game started, stayed, had a window and used the graphics chip.
+  It can't tell whether the picture, the sound or the controls are right. Steam
+  can't sign in there, so games that need it may not start.
 
 Not tested: real games. Starting and stopping was checked with small Windows
-programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT.
+programs on Sikarugir 10, Sikarugir 11, GPTK and DXMT. Game runs from a terminal
+were tried with such programs and one real game; nobody has judged how it looks,
+sounds or plays there.
 
 ## v1.4.5 — 2026-12-23
 
