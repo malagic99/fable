@@ -1,6 +1,6 @@
-# Results, cases and comparisons
+# Results, cases, comparisons and run records
 
-Every check gives its result in one format: Fable's engine test, its benchmark, a Windows program of your own, a game, the Swift tests and the packaging. This page describes the three kinds of file. [CLI.md](CLI.md) has the commands, [AGENT-PROTOCOL.md](AGENT-PROTOCOL.md) the way to work with them.
+Every check gives its result in one format: Fable's engine test, its benchmark, a Windows program of your own, a game, the Swift tests and the packaging. This page describes the kinds of file. [CLI.md](CLI.md) has the commands, [AGENT-PROTOCOL.md](AGENT-PROTOCOL.md) the way to work with them.
 
 All are JSON. Every file names its `format` and `schemaVersion`. Dates are in UTC. A field without a value is left out. When reading a result, ignore fields you don't know: later versions can add some.
 
@@ -305,6 +305,60 @@ The `data` of the answer to `results compare`.
 - `steps` gives each step's status, or its code when only that changed. It can also name `ending`, `exitCode` and, for the Swift tests, `counts.STATUS`.
 - `unknown` names what wasn't recorded on at least one side. `dirty` there means that the source had uncommitted changes on one side, so the commit doesn't say all.
 - Timings are compared only on the same Mac and with the same program; otherwise they are in `unknown`. A difference of up to 15% for `draws` or 5% for `shade` counts as the same, because repeated runs vary that much. A game's measurements are never compared, and are in `unknown`: nobody knows yet how much they vary. So `same` doesn't mean that a game ran as fast.
+
+## Run records
+
+Every game started from Fable's window leaves a small file: `Bottles/BOTTLEID/runs/GAMEID/TIME-RUNID.json` in Fable's data folder. `runs list` shows them, and **Save Problem Report…** in a game's menu makes readable text of them. It isn't a result: it has no `status`, because nobody checked anything. The environment block and `findings` are those of a [result](#result).
+
+```json
+{
+  "format": "fable.run",
+  "schemaVersion": 1,
+  "runID": "7C0E3B52-2F0B-4B0C-9C57-0C8B2C1E9A11",
+  "game": { "id": "B1D0A7E4-5C1F-4B7E-8E43-6A0C1D2F3B44", "name": "Example", "version": "Steam build 1234567" },
+  "startedAt": "2026-12-25T02:11:40Z",
+  "durationSeconds": 12.4,
+  "ending": "exited",
+  "exitCode": 5,
+  "crash": "wine: Unhandled page fault on read access to 0000000000000000 at address 0000000140001000 (thread 0024), starting debugger...",
+  "findings": ["doctor-vcredist"],
+  "renderer": "unknown",
+  "controllerMode": "xbox",
+  "missingPins": {},
+  "hasLaunchArguments": true,
+  "log": "Main-Example-20261225-031140.log",
+  "environment": {
+    "fableVersion": "1.5.0",
+    "commit": "a153e3694149437bebbe71bf16e4e8e58577ce7b",
+    "dirty": false,
+    "macOS": "27.0 (26A5388g)",
+    "mac": "Mac15,3 · Apple M3 · 16 GB",
+    "backend": "sikarugir11",
+    "engines": { "sikarugir11": { "version": "11.0_1" } },
+    "bottle": { "id": "0E6F2A17-93C4-4D0B-8B0E-0D5C7F6A1E22", "name": "Main", "windows": "win10" },
+    "variables": {},
+    "variableNames": ["MY_SETTING"],
+    "droppedVariables": [],
+    "notRecorded": ["bottle.stateID", "engines.sikarugir11.filesID", "locale", "rosetta", "shaderCache", "systemLoad"]
+  }
+}
+```
+
+| `ending` | Meaning |
+|---|---|
+| `exited` | The program Fable started ended by itself. `exitCode` says how, and `crash` has Wine's own line if it reported one |
+| `interrupted` | The user pressed Stop, or ended everything in the bottle |
+| `handedOver` | That program ended and another one went on with the game: Steam started it again, or a launcher its game. How that one ended isn't known, and `durationSeconds` is only the first program's |
+| `notWatched` | Fable quit or died first, and noticed at its next start. There is no duration unless the program had already ended |
+| left out | It is still running, or ended a moment ago |
+
+- `findings` is left out when Game Doctor hasn't looked. An empty list means it found nothing it knows.
+- `renderer` is `dxvk`, `wined3d-vulkan` or `wined3d-opengl` when the log says so, and otherwise `unknown`. D3DMetal and DXMT print nothing about themselves, so on their backends it is always `unknown`.
+- `controllerMode` is how the bottle passed on PlayStation controllers when the game started. It doesn't say that the game used one.
+- `game.version` is only known for Steam games.
+- `missingPins` has the engine versions the bottle asked for and didn't find. `engines` has the ones used.
+- Fable keeps the last 20 runs of each game, and neither writes nor reads a record over 64 KB. They go when the game or the bottle is removed. Exports and copies of a bottle don't have them. A damaged one, or one of a newer Fable, is left alone.
+- The user's name, the Mac's name, the home folder, e-mail addresses and Steam's account numbers are taken out of the game's, the bottle's and the log's name. The values of variables and the launch arguments are never written down.
 
 ## What is never recorded
 

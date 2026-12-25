@@ -513,3 +513,6 @@
 "anticheat.eac.title" = "Easy Anti-Cheat: single-player may work, online won’t";
 "anticheat.eac.detail" = "This game comes with Easy Anti-Cheat. Under Wine it usually runs in an offline mode: the game starts and single-player works, but online modes refuse to connect.";
 "anticheat.eac.suggestion" = "Play single-player or offline modes.";
+
+// MARK: Problem report
+"problem_report.not_saved" = "The report wasn't saved: %@ Choose another folder and try again.";

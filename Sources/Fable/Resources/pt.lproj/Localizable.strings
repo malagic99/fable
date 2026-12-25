@@ -956,3 +956,12 @@
 "anticheat.eac.title" = "Easy Anti-Cheat: um jogador pode funcionar, online não";
 "anticheat.eac.detail" = "Este jogo vem com o Easy Anti-Cheat. No Wine ele costuma rodar em modo offline: o jogo abre e o modo para um jogador funciona, mas os modos online não se conectam.";
 "anticheat.eac.suggestion" = "Jogue nos modos para um jogador ou offline.";
+
+// MARK: Problem report
+"problem_report.not_saved" = "O relatório não foi salvo: %@ Escolha outra pasta e tente de novo.";
+"Save Problem Report…" = "Salvar relatório do problema…";
+"Shows what ran, on what, and how it ended. You can save it as a file for someone who helps you" = "Mostra o que rodou, em qual Mac e como terminou. Você pode salvar como arquivo para quem ajuda você";
+"Problem Report" = "Relatório do problema";
+"Include the end of the log" = "Incluir o fim do log";
+"Fable sends nothing. It takes out names, passwords and account numbers, but can miss one, so read the text before you share it." = "O Fable não envia nada. Ele tira nomes, senhas e números de conta, mas pode deixar passar algum: leia o texto antes de compartilhar.";
+"Save…" = "Salvar…";

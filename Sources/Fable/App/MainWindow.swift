@@ -20,6 +20,7 @@ struct FableApp: App {
     @StateObject private var metricsStore = RunningGameMetricsStore()
     @StateObject private var onboardingState = OnboardingState()
     @StateObject private var gameLauncher = GameLauncher()
+    @StateObject private var runRecorder = RunRecorder()
     @StateObject private var toastCenter = ToastCenter()
     @StateObject private var settingsManager = SettingsManager()
     @StateObject private var redistInstaller = RedistInstaller()
@@ -132,6 +133,8 @@ struct FableApp: App {
                         activityMonitor: activityMonitor,
                         toastCenter: toastCenter
                     ))
+                    gameLauncher.runs = runRecorder
+                    runRecorder.closeOpenRuns(in: bottleManager.bottles.map(\.id))
                     // Bottles from before engine pinning keep the engine they
                     // use today instead of moving at the next engine update.
                     gameLauncher.stampUnpinnedBottles()
@@ -284,6 +287,7 @@ struct FableApp: App {
                 .environmentObject(metricsStore)
                 .environmentObject(onboardingState)
                 .environmentObject(gameLauncher)
+                .environmentObject(runRecorder)
                 .environmentObject(toastCenter)
                 .environmentObject(settingsManager)
                 .environmentObject(thermalMonitor)

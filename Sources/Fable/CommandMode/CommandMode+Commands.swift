@@ -585,6 +585,31 @@ extension CommandMode {
             }), problems: problems)
     }
 
+    // MARK: runs
+
+    /// Newest first. The records are cleaned when they are written.
+    func runsList(ofGame id: UUID?) -> Finding {
+        let (bottles, unreadable) = readBottles()
+        var problems = unreadable, runs: [RunRecord] = []
+        let store = RunStore(bottles: folder.appending(path: "Bottles", directoryHint: .isDirectory))
+        if let id, !bottles.contains(where: { $0.games.contains { $0.id == id } }) { problems.append(Self.gameNotFound(id)) }
+        for bottle in bottles {
+            guard let games = store.games(in: bottle.id) else {
+                problems.append(Problem(code: "runs.unreadableFolder", subject: bottle.id.uuidString,
+                                        message: "The run records of “\(bottle.name)” can't be opened."))
+                continue
+            }
+            for game in games where id == nil || id == game {
+                let found = store.runs(of: game, in: bottle.id)
+                runs += found.records
+                problems += found.unreadable.map {
+                    Problem(code: "run.unreadable", subject: $0, message: "This run record is damaged, or from a newer Fable.")
+                }
+            }
+        }
+        return Finding(data: runs.sorted { $0.startedAt > $1.startedAt }, problems: problems)
+    }
+
     // MARK: doctor
 
     struct Diagnosis: Encodable {
