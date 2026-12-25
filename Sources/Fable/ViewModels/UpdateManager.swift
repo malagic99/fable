@@ -1,16 +1,5 @@
 import Foundation
 
-enum UpdateError: LocalizedError {
-    case badResponse(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .badResponse(let detail):
-            "Couldn't check for updates: \(detail)"
-        }
-    }
-}
-
 /// Checks GitHub for newer component releases and installs them.
 /// Checksums come from GitHub's own asset digests, so updates stay
 /// verified even though they're newer than the pinned versions.json.
@@ -22,6 +11,10 @@ enum UpdateError: LocalizedError {
 /// only files hosted by that project's own releases, and only once a
 /// release has been public for ``minimumReleaseAge`` — long enough for a
 /// bad release from a hijacked account to be noticed and pulled first.
+///
+/// Where to look and what the file is called come from versions.json, from
+/// the address of the Wine that Fable installs (see ``Source``). The name used
+/// to be written here too, and nobody noticed when the project changed it.
 ///
 /// DXMT isn't checked: Fable ships its own patched native-mode build
 /// (scripts/build-dxmt.sh), and upstream's builtin release doesn't work the
@@ -40,9 +33,15 @@ final class UpdateManager: ObservableObject {
     let componentManager: ComponentManager
     let catalog: VersionCatalog
 
-    init(componentManager: ComponentManager, catalog: VersionCatalog) {
+    private let load: GitHubReleases.Load?
+    /// GitHub takes no more requests before then.
+    private var pausedUntil: Date?
+
+    /// - `load`: stands in for the network in tests.
+    init(componentManager: ComponentManager, catalog: VersionCatalog, load: GitHubReleases.Load? = nil) {
         self.componentManager = componentManager
         self.catalog = catalog
+        self.load = load
     }
 
     /// The version currently on disk for a component, if any.
@@ -61,28 +60,17 @@ final class UpdateManager: ObservableObject {
         }
 
         do {
-            async let wine = Self.latestRelease(
-                repo: "Gcenx/macOS_Wine_builds",
-                assetPrefix: "wine-stable-",
-                assetSuffix: "-osx64.tar.xz",
-                displayName: "Wine Stable"
-            )
-
-            var found: [String: VersionCatalog.Component] = [:]
-            if let wine = try await wine, isUpdate(wine, for: WineManager.componentID) {
-                found[WineManager.componentID] = wine
-            }
-            available = found
+            if let pausedUntil, pausedUntil > .now { throw UpdateError.tooManyRequests(until: pausedUntil) }
+            guard let wine = catalog.wine, let source = Source(wine) else { throw UpdateError.noKnownWineFile }
+            var github = GitHubReleases(repo: source.repo)
+            if let load { github.load = load }
+            let update = try await Self.findUpdate(
+                from: source, on: github, newerThan: installedVersion(of: WineManager.componentID) ?? wine.version)
+            available = update.map { [WineManager.componentID: $0] } ?? [:]
         } catch {
+            if case UpdateError.tooManyRequests(let until) = error { pausedUntil = until }
             lastError = error.localizedDescription
         }
-    }
-
-    private func isUpdate(_ component: VersionCatalog.Component, for id: String) -> Bool {
-        let current = installedVersion(of: id)
-            ?? catalog.components[id]?.version
-            ?? "0"
-        return VersionCompare.isNewer(component.version, than: current)
     }
 
     /// Installs an available update (or anything else) through the
@@ -94,39 +82,46 @@ final class UpdateManager: ObservableObject {
 
     // MARK: GitHub
 
-    private struct GitHubRelease: Decodable {
-        struct Asset: Decodable {
-            let name: String
-            let browser_download_url: URL
-            let digest: String?
-        }
-        let tag_name: String
-        let assets: [Asset]
-        let prerelease: Bool?
-        let draft: Bool?
-        let published_at: Date?
+    /// Where a component is released and what its files are called, read off
+    /// the address in versions.json:
+    /// `…/<repo>/releases/download/<tag>/<prefix><version><suffix>`.
+    struct Source: Equatable {
+        let repo: String
+        let assetPrefix: String
+        let assetSuffix: String
+        let displayName: String
     }
 
-    /// Finds the newest release in `repo` carrying an asset that matches
-    /// prefix/suffix, returning it as a catalog component.
-    nonisolated private static func latestRelease(
-        repo: String,
-        assetPrefix: String,
-        assetSuffix: String,
-        displayName: String
+    /// The newest release that is newer than `current` and can be installed,
+    /// or nil when there is none. Throws when it can't tell.
+    nonisolated static func findUpdate(
+        from source: Source, on github: GitHubReleases, newerThan current: String, now: Date = .now
     ) async throws -> VersionCatalog.Component? {
-        let url = URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=20")!
-        let (data, response) = try await URLSession.shared.data(from: url)
-        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-            throw UpdateError.badResponse("GitHub returned HTTP \(http.statusCode) for \(repo)")
+        var seen: [GitHubReleases.Release] = []
+        var newest: VersionCatalog.Component?
+        for page in 1...3 {
+            let (releases, hasMore) = try await github.list(page: page)
+            seen += releases
+            newest = component(in: seen, from: source, now: now)
+            // What comes after it is older.
+            if newest != nil || !hasMore { break }
         }
-        return try component(
-            fromReleasesJSON: data,
-            repo: repo,
-            assetPrefix: assetPrefix,
-            assetSuffix: assetSuffix,
-            displayName: displayName
-        )
+        if let newest, VersionCompare.isNewer(newest.version, than: current) { return newest }
+        // One with such a file under another name, or without a checksum,
+        // must not pass for "up to date". A single newer release without any
+        // such file can be of another kind (the stable Wine). When there are
+        // more, the project has most likely changed the name.
+        let newer = seen.filter { release in
+            release.version.map { VersionCompare.isNewer($0, than: current) } == true && isOldEnough(release, now: now)
+        }
+        let missed = newer.count > 1 || newer.contains { $0.assets.contains { $0.name.hasPrefix(source.assetPrefix) } }
+        // Pre-releases and recent ones aren't offered, but they show that the
+        // name is still the right one.
+        let nameIsUsed = seen.contains { release in
+            release.assets.contains { source.matches($0.name, version: release.version ?? "") }
+        }
+        if missed || !nameIsUsed { throw UpdateError.noKnownWineFile }
+        return nil
     }
 
     /// Pure parsing step, separated for testability.
@@ -138,41 +133,60 @@ final class UpdateManager: ObservableObject {
         displayName: String,
         now: Date = .now
     ) throws -> VersionCatalog.Component? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let releases = try decoder.decode([GitHubRelease].self, from: data)
-        let ownDownloads = "https://github.com/\(repo)/releases/download/".lowercased()
-        for release in releases {
-            // Pre-releases and drafts are for testers, not everyone. A
-            // missing flag counts as set: fail closed.
-            guard release.prerelease == false, release.draft == false else { continue }
-            // Too new to have been looked at — or of unknown age.
-            guard let published = release.published_at,
-                  now.timeIntervalSince(published) >= minimumReleaseAge else { continue }
-            guard let asset = release.assets.first(where: {
-                $0.name.hasPrefix(assetPrefix) && $0.name.hasSuffix(assetSuffix)
-            }) else { continue }
-            // Only the project's own release files, over HTTPS.
-            guard asset.browser_download_url.absoluteString.lowercased().hasPrefix(ownDownloads)
-            else { continue }
+        component(
+            in: try GitHubReleases.decodeList(data).releases,
+            from: Source(repo: repo, assetPrefix: assetPrefix, assetSuffix: assetSuffix, displayName: displayName),
+            now: now)
+    }
 
+    /// A full release that has been public for a while.
+    nonisolated private static func isOldEnough(_ release: GitHubReleases.Release, now: Date) -> Bool {
+        // Pre-releases and drafts are for testers, not everyone. A missing
+        // flag counts as set, and one of unknown age as too new.
+        guard release.prerelease == false, release.draft == false, let published = release.publishedAt else { return false }
+        return now.timeIntervalSince(published) >= minimumReleaseAge
+    }
+
+    /// The highest version with a file that Fable knows and can verify.
+    nonisolated private static func component(
+        in releases: [GitHubReleases.Release], from source: Source, now: Date
+    ) -> VersionCatalog.Component? {
+        let ownDownloads = "https://github.com/\(source.repo)/releases/download/".lowercased()
+        return releases.compactMap { release -> VersionCatalog.Component? in
+            guard let version = release.version, isOldEnough(release, now: now) else { return nil }
+            guard let asset = release.assets.first(where: { source.matches($0.name, version: version) }) else { return nil }
+            // Only the project's own release files, over HTTPS.
+            guard asset.browser_download_url.absoluteString.lowercased().hasPrefix(ownDownloads) else { return nil }
             // No SHA-256 digest from GitHub = nothing to verify the download
             // against, so it isn't offered (older assets predate digests).
             guard let digest = asset.digest, digest.hasPrefix("sha256:"),
                   case let sha256 = String(digest.dropFirst("sha256:".count)),
                   ChecksumVerifier.isPinned(sha256)
-            else { continue }
-
-            let version = release.tag_name.hasPrefix("v")
-                ? String(release.tag_name.dropFirst())
-                : release.tag_name
+            else { return nil }
             return VersionCatalog.Component(
-                name: displayName,
-                version: version,
-                url: asset.browser_download_url,
-                sha256: sha256
-            )
+                name: source.displayName, version: version, url: asset.browser_download_url, sha256: sha256)
         }
-        return nil
+        .max { VersionCompare.isNewer($1.version, than: $0.version) }
+    }
+}
+
+extension UpdateManager.Source {
+    init?(_ component: VersionCatalog.Component) {
+        let parts = component.url.pathComponents  // "/", owner, project, "releases", "download", tag, file
+        guard component.url.scheme == "https", component.url.host() == "github.com",
+              parts.count == 7, parts[3] == "releases", parts[4] == "download",
+              let version = VersionCompare.plainVersion(parts[5]),
+              let place = parts[6].range(of: version), place.lowerBound > parts[6].startIndex else { return nil }
+        self.init(repo: "\(parts[1])/\(parts[2])", assetPrefix: String(parts[6][..<place.lowerBound]),
+                  assetSuffix: String(parts[6][place.upperBound...]), displayName: component.name)
+    }
+
+    /// Whether a release's file is this component in that very version. The
+    /// project's second build of one, "11.0_1", may be called "11.0" in there.
+    func matches(_ file: String, version: String) -> Bool {
+        guard file.count > assetPrefix.count + assetSuffix.count,
+              file.hasPrefix(assetPrefix), file.hasSuffix(assetSuffix) else { return false }
+        let inName = file.dropFirst(assetPrefix.count).dropLast(assetSuffix.count)
+        return inName == version || version.hasPrefix(inName + "_")
     }
 }

@@ -12,6 +12,10 @@
         The same record plus the SHA-256 of the zip, for publishing beside a
         release so a download can be checked against it.
 
+    build-info.py checked <Fable.app> <out.json>
+        The record inside an app that has passed its check, plus one hash over
+        everything in it. release.sh publishes only an app with that hash.
+
     build-info.py source
         Prints the commit, with a + when there are uncommitted changes. Exits
         with 1 when git can't say.
@@ -19,6 +23,7 @@
 import datetime
 import hashlib
 import json
+import os
 import pathlib
 import plistlib
 import subprocess
@@ -38,6 +43,22 @@ def sha256(path):
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def contents_sha256(app):
+    """One hash over an app: every path in it, what is there, and whether it
+    can be executed. Dates and extended attributes aren't part of it."""
+    app = pathlib.Path(app)
+    lines = []
+    for path in sorted(app.rglob("*")):
+        if path.is_symlink():
+            what = f"link {os.readlink(path)}"
+        elif path.is_dir():
+            what = "folder"
+        else:
+            what = f"{'program' if path.stat().st_mode & 0o111 else 'file'} {sha256(path)}"
+        lines.append(json.dumps([path.relative_to(app).as_posix(), what]))
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
 def source():
@@ -91,6 +112,12 @@ def main(argv):
         info["artifact"] = {"name": zip_path.name, "sha256": sha256(zip_path)}
         pathlib.Path(argv[4]).write_text(json.dumps(info, indent=2) + "\n")
         print(info["artifact"]["sha256"])
+        return 0
+    if len(argv) == 4 and argv[1] == "checked":
+        info = json.loads((pathlib.Path(argv[2]) / "Contents/Resources/build-info.json").read_text())
+        info["contentsSHA256"] = contents_sha256(argv[2])
+        pathlib.Path(argv[3]).write_text(json.dumps(info, indent=2) + "\n")
+        print(info["contentsSHA256"])
         return 0
     if argv[1:] == ["source"]:
         commit, dirty = source()

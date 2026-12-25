@@ -1,0 +1,35 @@
+name: Download addresses
+
+# Fable's engines are files of other projects. In December 2026 some were
+# deleted or renamed, and no new Mac could be set up until somebody noticed.
+# This asks once a day whether every address still answers, without
+# downloading the files, and turns red when one doesn't. On Linux, because
+# GitHub is short of Macs. After 60 days without a commit GitHub switches the
+# daily run off: turn it on again under Actions.
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: downloads
+  cancel-in-progress: true
+
+jobs:
+  addresses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Every address answers
+        env:
+          # Only so that GitHub says more often what it has on record. It
+          # can read this public repository, and nothing else.
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-downloads.py
