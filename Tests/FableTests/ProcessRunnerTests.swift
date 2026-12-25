@@ -63,25 +63,24 @@ import Testing
         // More running children than Swift has shared threads. If reading
         // their pipes blocked a cooperative thread (as `readToEnd()` inside
         // a Task did), the pool would be full and the short sleep below
-        // couldn't resume until the children exit.
-        let count = ProcessInfo.processInfo.activeProcessorCount + 2
-        let start = ContinuousClock.now
-        let elapsed = await withTaskGroup(of: Duration?.self) { group in
-            for _ in 0..<count {
+        // couldn't resume until the children exit. They exit once it has, or
+        // give up after a minute. Not a time limit: on a busy Mac the other
+        // tests decide how long the sleep takes.
+        let awake = FileManager.default.temporaryDirectory.appending(path: "awake-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: awake) }
+        let child = "n=0; while [ ! -e '\(awake.path)' ]; do sleep 0.1; n=$((n+1)); [ $n -lt 600 ] || exit 1; done"
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<ProcessInfo.processInfo.activeProcessorCount + 2 {
                 group.addTask {
-                    _ = try? await ProcessRunner.run(URL(filePath: "/bin/sh"), arguments: ["-c", "sleep 4"])
-                    return nil
+                    let result = try await ProcessRunner.run(URL(filePath: "/bin/sh"), arguments: ["-c", child])
+                    #expect(result.exitCode == 0, "gave up before a 100 ms sleep was over")
                 }
             }
             group.addTask {
-                try? await Task.sleep(for: .milliseconds(100))
-                return ContinuousClock.now - start
+                try await Task.sleep(for: .milliseconds(100))
+                try Data().write(to: awake)
             }
-            var timer: Duration?
-            for await value in group { if let value { timer = value } }
-            return timer
+            try await group.waitForAll()
         }
-        let timer = try #require(elapsed)
-        #expect(timer < .seconds(2), "a 100 ms sleep took \(timer)")
     }
 }
