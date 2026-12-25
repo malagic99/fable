@@ -14,8 +14,10 @@ import Foundation
 enum PrefixRuntimeGate {
     struct BottleBusyError: LocalizedError {
         let bottleName: String
+        /// Wine was told to end already, and something didn't.
+        var didNotEnd = false
         var errorDescription: String? {
-            L10n.string("gate.bottle_busy", bottleName)
+            L10n.string(didNotEnd ? "gate.did_not_end" : "gate.bottle_busy", bottleName)
         }
     }
 

@@ -31,7 +31,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var defaultDXMTEnabled: Bool = false
     var defaultDXMTConfig: DXMTConfig = DXMTConfig()
     /// When off (default), bottles show a streamlined click-and-play view;
-    /// when on, the full backend/performance/storage/troubleshooting panels.
+    /// when on, the full backend/performance/storage panels.
     var advancedMode: Bool = false
 
     /// Opt-in: look up per-game compatibility online (ProtonDB). Off by default
@@ -168,36 +168,26 @@ final class SettingsManager: ObservableObject {
         didSet { save() }
     }
 
-    let configURL: URL
+    private var file: SavedFile
+    var configURL: URL { file.url }
 
     init(configURL: URL = AppPaths.applicationSupport.appending(path: "config.json")) {
-        self.configURL = configURL
+        var file = SavedFile(configURL)
         // Configs written before v1.3.9 are world-readable and only tighten
         // on the next save, which may never come — so tighten at launch too.
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: configURL.path)
-        let data = try? Data(contentsOf: configURL)
-        if let data, let loaded = try? JSONDecoder().decode(AppSettings.self, from: data) {
-            settings = loaded
-        } else {
-            // Missing or unreadable config: start fresh with defaults. An
-            // unreadable one is kept aside first (private, like the config),
-            // since the first save overwrites it.
-            if data != nil { SavedFile.keepAside(configURL) }
-            settings = AppSettings()
-        }
+        // Missing or unreadable config: start fresh with defaults. An
+        // unreadable one is kept aside first (private, like the config).
+        settings = file.read(AppSettings.self) { ($0, true) } ?? AppSettings()
+        self.file = file
     }
 
     private func save() {
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try FileManager.default.createDirectory(
-                at: configURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try encoder.encode(settings).write(to: configURL, options: .atomic)
             // It can hold the SteamGridDB API key: readable by this user only.
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: configURL.path)
+            try file.write(encoder.encode(settings), isPrivate: true)
         } catch {
             NSLog("Fable: failed to save settings: \(error)")
         }

@@ -7,11 +7,11 @@ import AppKit
 final class NativeGamesStore: ObservableObject {
     @Published private(set) var games: [NativeGame] = []
 
-    private let fileURL: URL
+    private var file: SavedFile
 
     init(fileURL: URL = AppPaths.applicationSupport.appending(path: "native-games.json")) {
-        self.fileURL = fileURL
-        games = SavedFile.read([Readable<NativeGame>].self, at: fileURL) { entries in
+        file = SavedFile(fileURL)
+        games = file.read([Readable<NativeGame>].self) { entries in
             let readable = entries.compactMap(\.value)
             return (readable, readable.count == entries.count)
         } ?? []
@@ -103,11 +103,7 @@ final class NativeGamesStore: ObservableObject {
         games.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(games) {
-            try? FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
-            try? data.write(to: fileURL, options: .atomic)
-        }
+        guard let data = try? encoder.encode(games) else { return }
+        do { try file.write(data) } catch { NSLog("Fable: couldn't save the Mac games: %@", "\(error)") }
     }
 }

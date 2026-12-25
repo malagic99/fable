@@ -77,7 +77,7 @@ struct BottleEngineSection: View {
             }
 
             if bottleManager.unfinishedUndos.contains(bottle.id) {
-                Text(BottleError.undoUnfinished(bottle.name).localizedDescription).font(.callout)
+                Text(bottleManager.unfinishedUndo(of: bottle).localizedDescription).font(.callout)
             } else if let point = bottleManager.restorePoint(for: bottle.id) {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(Self.restoreLine(point), systemImage: "clock.arrow.circlepath")
@@ -176,7 +176,7 @@ struct BottleEngineSection: View {
         } header: {
             Text("Engine")
         } footer: {
-            Text("Engine updates don't change a bottle that already works. Moving saves a restore point first, because Wine upgrades a bottle one way.")
+            Text("Engine updates don't change a bottle that already works. Moving saves a restore point first, unless there is still one from before an earlier move: Wine upgrades a bottle one way.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -206,15 +206,33 @@ struct BottleEngineSection: View {
     /// What moving does and, when the restore point holds what the last undo
     /// put aside, that it goes. Confirming agrees to both.
     private var moveMessage: String {
+        Self.moveMessage(point: bottleManager.restorePoint(for: bottle.id), loss: bottleManager.undoneStateLoss(for: bottle.id))
+    }
+
+    static func moveMessage(point: RestorePoint?, loss: RestorePointError?) -> String {
+        if let point, point.reason.isOneWay {
+            // Why a newer Fable saved it isn't known here.
+            let key = if case .other = point.reason { "engine.restore_point.unknown_message" } else { "engine.restore_point.kept_message" }
+            return L10n.string(key, day(point))
+        }
         let message = L10n.string("engine.restore_point.message")
-        guard let loss = bottleManager.undoneStateLoss(for: bottle.id)?.errorDescription else { return message }
+        guard let loss = loss?.errorDescription else { return message }
         return message + "\n\n" + loss
+    }
+
+    /// After a move. `kept`: the restore point it left as it was, when it saved
+    /// no new one.
+    static func movedMessage(_ name: String, kept: RestorePoint?) -> String {
+        guard let kept else { return L10n.string("engine.moved_restore_point", name) }
+        return L10n.string("engine.moved_kept_point", name, day(kept))
     }
 
     /// "Restore point: before switching from Sikarugir to DXMT, 30 Nov 2026".
     static func restoreLine(_ point: RestorePoint) -> String {
         L10n.string("restore.row", reasonText(point.reason), point.date.formatted(date: .abbreviated, time: .shortened))
     }
+
+    private static func day(_ point: RestorePoint) -> String { point.date.formatted(date: .abbreviated, time: .shortened) }
 
     static func reasonText(_ reason: RestorePoint.Reason) -> String {
         switch reason {
@@ -347,8 +365,9 @@ struct BottleEngineSection: View {
             }
             do {
                 try await gameLauncher.stopWine(in: bottle)
-                try bottleManager.moveToNewestEngines(bottle.id, replacingUndo: true)
-                toastCenter.success(L10n.string("engine.moved_restore_point", bottle.name))
+                let saved = try bottleManager.moveToNewestEngines(bottle.id, replacingUndo: true)
+                toastCenter.success(Self.movedMessage(
+                    bottle.name, kept: saved ? nil : bottleManager.restorePoint(for: bottle.id)))
             } catch {
                 toastCenter.error(error.localizedDescription)
             }

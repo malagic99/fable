@@ -356,7 +356,9 @@ struct CreateBottleView: View {
                 executablePath: registration.executablePath,
                 arguments: registration.arguments
             )
-            try? bottleManager.addGame(game, to: bottle.id)
+            do { try bottleManager.addGame(game, to: bottle.id) } catch {
+                toastCenter.error(error.localizedDescription)
+            }
         }
     }
 

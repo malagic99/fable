@@ -13,6 +13,7 @@ struct GameSettingsView: View {
     @EnvironmentObject private var winetricksManager: WinetricksManager
     @EnvironmentObject private var quirkService: QuirkService
     @EnvironmentObject private var userRecipeStore: UserRecipeStore
+    @EnvironmentObject private var toastCenter: ToastCenter
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
@@ -31,6 +32,8 @@ struct GameSettingsView: View {
     @State private var isShowingTriggers = false
     @State private var errorMessage: String?
     @State private var undoLoss: UndoLossQuestion?
+    /// Waits until Wine has ended, for a restore point.
+    @State private var saving: Task<Void, Never>?
     @State private var dietStatus = MemoryDietLocator.Status(iniURL: nil, appliedPoolMB: nil)
     /// Fable's pick for this game, from the same scan the compatibility
     /// banner runs; nil until the scan is done, or when there's none.
@@ -251,16 +254,22 @@ struct GameSettingsView: View {
             Divider()
 
             SheetActionBar {
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button("Cancel", role: .cancel) {
+                    saving?.cancel()
+                    dismiss()
+                }
                     .keyboardShortcut(.cancelAction)
             } trailing: {
+                if saving != nil { ProgressView().controlSize(.small) }
                 Button("Save") { save() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saving != nil)
             }
         }
         .frame(width: 460, height: 520)
+        // However it is closed: nothing may be saved after that.
+        .onDisappear { saving?.cancel() }
         .confirmingUndoLoss($undoLoss)
         .onAppear {
             name = game.name
@@ -396,14 +405,19 @@ struct GameSettingsView: View {
         let after = backendOverride ?? bottle.graphicsBackend
         let busy = bottle.games.contains { gameLauncher.isRunning($0.id) }
         guard RestorePoints.isOneWay(from: before, to: after), !busy else { return apply() }
-        Task {
+        saving = Task {
+            defer { saving = nil }
             do {
                 if !replacingUndo, let loss = bottleManager.undoneStateLoss(for: bottle.id) { throw loss }
                 try await gameLauncher.stopWine(in: bottle)
-                try bottleManager.takeRestorePoint(
+                try Task.checkCancellation()
+                let saved = try bottleManager.takeRestorePoint(
                     bottle.id, reason: .backendSwitch(from: before, to: after), replacingUndo: replacingUndo)
+                toastCenter.success(bottleManager.restorePointMessage(for: bottle, saved: saved))
             } catch let loss as RestorePointError where loss.isQuestion {
                 undoLoss = UndoLossQuestion(loss) { save(replacingUndo: true) }
+                return
+            } catch is CancellationError {
                 return
             } catch {
                 errorMessage = error.localizedDescription

@@ -1756,30 +1756,32 @@ final class GameLauncher: ObservableObject {
     /// registry above all, which the wineserver writes on exit — are complete
     /// on disk. Throws `PrefixRuntimeGate.BottleBusyError` while a game or
     /// Steam runs there: a restore point is never taken or applied under a
-    /// running game.
-    func stopWine(in bottle: Bottle) async throws {
+    /// running game. The server is only told to end, so this waits until the
+    /// last program has left, and throws when one doesn't within `limit`.
+    func stopWine(in bottle: Bottle, waitingUpTo limit: Duration = .seconds(10)) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
         try await prepareExclusivePrefix(for: bottle, runtime: .off)
-        try? await deps.wineManager.forceKillPrefix(deps.bottleManager.prefixDirectory(for: bottle))
+        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+        try? await deps.wineManager.forceKillPrefix(prefix)
+        let end = ContinuousClock.now + limit
+        while await Task.detached(priority: .userInitiated, operation: {
+            WineProcesses.isAnythingRunning(inPrefix: prefix)
+        }).value {
+            guard ContinuousClock.now < end else {
+                throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name, didNotEnd: true)
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
     }
 
-    /// Undo, with everything in the bottle stopped first. The server is only
-    /// told to end, so this waits until the last program has left; one that
-    /// doesn't within `limit` makes it throw, before anything has changed.
+    /// Undo, with everything in the bottle stopped first, as
+    /// ``stopWine(in:waitingUpTo:)`` does. When that throws, nothing has changed.
     func undoToRestorePoint(in bottle: Bottle, waitingUpTo limit: Duration = .seconds(10)) async throws -> RestorePoint {
         guard let deps else { throw GameLaunchError.notConfigured }
         // A launch can be waiting for its engine's download, with nothing running yet.
         guard !isLaunching(in: bottle.id) else { throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name) }
-        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
         return try await deps.bottleManager.undoToRestorePoint(bottle.id) {
-            try await self.stopWine(in: bottle)
-            let end = ContinuousClock.now + limit
-            while await Task.detached(priority: .userInitiated, operation: {
-                WineProcesses.isAnythingRunning(inPrefix: prefix)
-            }).value {
-                guard ContinuousClock.now < end else { throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name) }
-                try await Task.sleep(for: .milliseconds(100))
-            }
+            try await self.stopWine(in: bottle, waitingUpTo: limit)
         }
     }
 
@@ -1803,7 +1805,7 @@ final class GameLauncher: ObservableObject {
         if installsDXVK { try await confirmDefaultWine(for: bottle) }
         try await stopWine(in: bottle)
         let saved = try deps.bottleManager.takeRestorePoint(bottle.id, reason: reason, replacingUndo: replacingUndo)
-        deps.toastCenter.success(L10n.string(saved ? "restore.saved" : "restore.kept", bottle.name))
+        deps.toastCenter.success(deps.bottleManager.restorePointMessage(for: bottle, saved: saved))
     }
 
     /// The wineserver of every installed version of each Fable-managed engine.
