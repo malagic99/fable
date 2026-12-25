@@ -407,7 +407,7 @@ struct GameSettingsView: View {
                 try await gameLauncher.stopWine(in: bottle)
                 try bottleManager.takeRestorePoint(
                     bottle.id, reason: .backendSwitch(from: before, to: after), replacingUndo: replacingUndo)
-            } catch let loss as RestorePointError where loss != .none {
+            } catch let loss as RestorePointError where loss.isQuestion {
                 undoLoss = UndoLossQuestion(loss) { save(replacingUndo: true) }
                 return
             } catch {

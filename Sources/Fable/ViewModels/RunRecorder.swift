@@ -58,6 +58,8 @@ final class RunRecorder: ObservableObject {
 
     /// Runs whose end isn't settled yet.
     private var open: [UUID: Run] = [:]
+    /// The newest run of each game that began here.
+    private var newest: [Game.ID: UUID] = [:]
     /// Every run of this Fable, for ``closeOpenRuns(in:)``.
     private var ours: Set<UUID> = []
 
@@ -91,6 +93,7 @@ final class RunRecorder: ObservableObject {
             strangers: GameWatcher.strangers(among: before.filter { $0.isIn(bottle.id) }, toGameAt: places),
             logFile: plan.logFile)
         open[record.runID] = run
+        newest[game.id] = record.runID
         ours.insert(record.runID)
         // Before anything else is read: Fable can die while the game starts.
         save(run, replacing: false)
@@ -254,7 +257,8 @@ final class RunRecorder: ObservableObject {
 
     private func save(_ run: Run, replacing: Bool = true) {
         let record = run.record, bottle = run.bottle.id, store = store
-        last[record.game.id] = record
+        // An older one can settle after a newer one has begun.
+        if newest[record.game.id] == record.runID { last[record.game.id] = record }
         RunStore.queue.async {
             do {
                 try store.save(record, in: bottle, replacing: replacing)

@@ -76,7 +76,9 @@ struct BottleEngineSection: View {
                     .disabled(isBusy || bottle.status != .ready || isChecking)
             }
 
-            if let point = bottleManager.restorePoint(for: bottle.id) {
+            if bottleManager.unfinishedUndos.contains(bottle.id) {
+                Text(BottleError.undoUnfinished(bottle.name).localizedDescription).font(.callout)
+            } else if let point = bottleManager.restorePoint(for: bottle.id) {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(Self.restoreLine(point), systemImage: "clock.arrow.circlepath")
                         .font(.callout)
@@ -305,6 +307,11 @@ struct BottleEngineSection: View {
     /// are intact. A damaged engine blocks the move — never a bottle that is
     /// already working where it is.
     private func move() {
+        // Before the tests, which take a while.
+        do { try bottleManager.refuseWhileRestorePointIsDamaged(bottle.id) } catch {
+            toastCenter.error(error.localizedDescription)
+            return
+        }
         let targets = updates.map { ($0.componentID, componentManager.newestInstalledDirectory(for: $0.componentID)) }
         isChecking = true
         Task {

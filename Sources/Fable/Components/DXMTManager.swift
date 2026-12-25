@@ -290,6 +290,7 @@ final class DXMTManager: ObservableObject {
         heldBack: Bool = isHeldBack
     ) throws {
         guard !heldBack else { return }
+        try bottleManager.refuseWhileHeld(bottle)
         guard let package = packageRoot() else {
             throw DXMTError.payloadNotFound("its native-mode package")
         }

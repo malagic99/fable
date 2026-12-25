@@ -25,6 +25,29 @@ struct ProblemReportTests {
         #expect(Self.details.cleaned(text) == expected)
     }
 
+    /// Windows programs see the first 15 characters of the Mac's name, in
+    /// capitals, and people sign with their first name alone.
+    @Test(arguments: [
+        ("COMPUTERNAME JANES-MACBOOK-P", "COMPUTERNAME [name]"), (#"\\janes-macbook-p\x"#, #"\\[name]\x"#),
+        ("Janes-MacBook-Pro.local", "[name].local"), ("saved by JANE", "saved by [name]"), ("player Jane.", "player [name]."),
+        ("Jane Doe", "[name]"), ("Janet, janes, xjane and jane2", "Janet, janes, xjane and jane2"),
+        ("JANES-MACBOOK is shorter", "JANES-MACBOOK is shorter"),
+    ])
+    func theMacsWindowsNameAndTheFirstNameAreTakenOut(text: String, expected: String) {
+        let details = PrivateDetails.of(
+            home: URL(filePath: "/Users/jdoe"), user: "jdoe", fullName: "Jane Doe", mac: "Janes-MacBook-Pro")
+        #expect(details.cleaned(text) == expected)
+    }
+
+    /// A short name, an ordinary word and a Mac's name that isn't cut.
+    @Test func ordinaryWordsStay() {
+        let text = "Ann ran the game on Steam, STUDI"
+        for name in ["Ann Lee", "Game Lee", "Steam", ""] {
+            let details = PrivateDetails.of(home: URL(filePath: "/Users/xyzzy"), user: "xyzzy", fullName: name, mac: "Studio")
+            #expect(details.cleaned(text) == text)
+        }
+    }
+
     @Test(arguments: [
         "token=hunter2secret", "--token hunter2secret", "-password=hunter2secret", #""password": "hunter2secret""#, "api_key: hunter2secret",
         "Authorization: Bearer hunter2secret", "Bearer hunter2secret", "https://jane:hunter2secret@example.com/x",

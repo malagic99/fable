@@ -170,7 +170,7 @@ struct CompatibilityBanner: View {
                     installsDXVK: backend == .dxvk
                         && winetricksManager.needsDXVK(in: bottle, bottleManager: bottleManager),
                     replacingUndo: replacingUndo)
-            } catch let loss as RestorePointError where loss != .none {
+            } catch let loss as RestorePointError where loss.isQuestion {
                 undoLoss = UndoLossQuestion(loss) { saveThenApply(backend, replacingUndo: true) }
                 return
             } catch is CancellationError {

@@ -8,6 +8,8 @@ enum BottleError: LocalizedError, Equatable {
     case busyExporting
     case busyInstalling(String)
     case busyUndoing(String)
+    /// An Undo that was cut off could be neither finished nor taken back.
+    case undoUnfinished(String)
 
     var errorDescription: String? {
         switch self {
@@ -25,6 +27,8 @@ enum BottleError: LocalizedError, Equatable {
             L10n.string("bottle.error.installing", name)
         case .busyUndoing(let name):
             L10n.string("bottle.error.undoing", name)
+        case .undoUnfinished(let name):
+            L10n.string("bottle.error.undo_unfinished", name)
         }
     }
 }
@@ -61,11 +65,20 @@ final class BottleManager: ObservableObject {
         if installing { installingBottles.insert(id) } else { installingBottles.remove(id) }
     }
 
-    /// Bottles a game is being copied or unpacked into, with how many. Games
-    /// there can be played meanwhile, but the bottle can't go or change.
+    /// Bottles something is being written into, such as a game's files or the
+    /// registry, with how many. Games there can be played meanwhile, but the
+    /// bottle can't go, change or be exported.
     @Published private(set) var fillingBottles: [Bottle.ID: Int] = [:]
 
+    /// The one place for work that writes into a bottle, or starts Wine there,
+    /// over more than one step: refused while an export or an Undo holds the
+    /// bottle, and neither can begin until it is done.
     func whileFilling<T>(_ id: Bottle.ID, _ work: @MainActor () async throws -> T) async throws -> T {
+        if let bottle = bottle(with: id) { try refuseWhileHeld(bottle) }
+        return try await whileInUse(id, work)
+    }
+
+    private func whileInUse<T>(_ id: Bottle.ID, _ work: @MainActor () async throws -> T) async throws -> T {
         fillingBottles[id, default: 0] += 1
         defer { fillingBottles[id] = fillingBottles[id].flatMap { $0 > 1 ? $0 - 1 : nil } }
         return try await work()
@@ -75,7 +88,13 @@ final class BottleManager: ObservableObject {
     /// nothing may start in them, change or delete them meanwhile.
     @Published private(set) var undoingBottles: Set<Bottle.ID> = []
 
+    /// Bottles whose Windows folder and settings don't belong together,
+    /// because an Undo was cut off and could be neither finished nor taken
+    /// back. Held until a later start does it.
+    @Published private(set) var unfinishedUndos: Set<Bottle.ID> = []
+
     func refuseWhileUndoing(_ bottle: Bottle) throws {
+        guard !unfinishedUndos.contains(bottle.id) else { throw BottleError.undoUnfinished(bottle.name) }
         guard !undoingBottles.contains(bottle.id) else { throw BottleError.busyUndoing(bottle.name) }
     }
 
@@ -86,7 +105,9 @@ final class BottleManager: ObservableObject {
         try refuseWhileUndoing(bottle)
     }
 
-    func isHeld(_ id: Bottle.ID) -> Bool { exportingBottles.contains(id) || undoingBottles.contains(id) }
+    func isHeld(_ id: Bottle.ID) -> Bool {
+        exportingBottles.contains(id) || undoingBottles.contains(id) || unfinishedUndos.contains(id)
+    }
 
     /// Where the bottle is in `bottles`, for a change to its settings.
     private func place(toChange id: Bottle.ID) throws -> Int {
@@ -137,10 +158,14 @@ final class BottleManager: ObservableObject {
         bottlesDirectory.appending(path: bottle.id.uuidString, directoryHint: .isDirectory)
     }
 
-    /// The settings saved in every bottle's restore point: the engines Undo
-    /// would bring back, which must not be removed as unused.
+    /// The settings saved in every bottle's restore point, and in what an
+    /// Undo that was cut off put aside: the engines Undo would bring back,
+    /// which must not be removed as unused.
     func restorePointBottles() -> [Bottle] {
-        bottles.compactMap { RestorePoints.load(bottleDirectory: directory(for: $0))?.bottle }
+        bottles.map(directory(for:)).flatMap { folder in
+            ([RestorePoints.load(bottleDirectory: folder)] + RestorePoints.interruptedUndos(bottleDirectory: folder))
+                .compactMap { $0?.bottle }
+        }
     }
 
     /// False when a bottle or a restore point is there of which it can't be
@@ -150,7 +175,10 @@ final class BottleManager: ObservableObject {
         let found = BottleFolder.read(bottlesDirectory)
         return !found.couldNotList && shown(found.unreadable).isEmpty
             && !(bottles + restorePointBottles()).contains(where: \.engineRecordIsUnreadable)
-            && !bottles.contains { RestorePoints.isDamaged(bottleDirectory: directory(for: $0)) }
+            && !bottles.map(directory(for:)).contains {
+                RestorePoints.isDamaged(bottleDirectory: $0)
+                    || RestorePoints.interruptedUndos(bottleDirectory: $0).contains { $0 == nil }
+            }
     }
 
     func prefixDirectory(for bottle: Bottle) -> URL {
@@ -226,6 +254,15 @@ final class BottleManager: ObservableObject {
             } catch {
                 NSLog("Fable: couldn't finish the interrupted undo of %@: %@", bottle.name, "\(error)")
             }
+            noteUnfinishedUndo(of: bottle)
+        }
+    }
+
+    private func noteUnfinishedUndo(of bottle: Bottle) {
+        if RestorePoints.isUndoUnfinished(prefix: prefixDirectory(for: bottle), bottleDirectory: directory(for: bottle)) {
+            unfinishedUndos.insert(bottle.id)
+        } else {
+            unfinishedUndos.remove(bottle.id)
         }
     }
 
@@ -493,10 +530,13 @@ final class BottleManager: ObservableObject {
         try fm.createDirectory(at: seed, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: seed) }
         let copy = seed.appending(path: "prefix", directoryHint: .isDirectory)
-        let result = try await ProcessRunner.run(
-            URL(filePath: "/bin/cp"),
-            arguments: ["-c", "-R", donorPrefix.path, copy.path]
-        )
+        // No Undo of the donor meanwhile: that would mix two states of it.
+        let result = try await whileInUse(donorID) {
+            try await ProcessRunner.run(
+                URL(filePath: "/bin/cp"),
+                arguments: ["-c", "-R", donorPrefix.path, copy.path]
+            )
+        }
         guard result.succeeded else { throw BottleError.seedFailed(result.standardError) }
 
         // A stale update lock captured at the copy instant confuses launch.
@@ -536,7 +576,8 @@ final class BottleManager: ObservableObject {
     /// which the user installed from Fable. Cheap to call often: while nothing
     /// changed it costs a few file looks.
     func syncSteamLibrary(for id: Bottle.ID, addNew: Bool = true, asked: Set<Int> = []) async -> SteamChanges {
-        guard let bottle = bottles.first(where: { $0.id == id }), bottle.status == .ready, !undoingBottles.contains(id),
+        guard let bottle = bottles.first(where: { $0.id == id }), bottle.status == .ready,
+              (try? refuseWhileUndoing(bottle)) != nil,
               let root = steamRoot(for: bottle)
         else { return SteamChanges() }
         let driveC = driveCDirectory(for: bottle)
@@ -710,10 +751,12 @@ final class BottleManager: ObservableObject {
     /// Runs the filesystem work off the main actor. Returns the names committed.
     /// Caller must ensure Steam isn't running for this bottle.
     func commitStuckSteamInstalls(in bottle: Bottle) async -> [String] {
-        guard !isHeld(bottle.id), let root = steamRoot(for: bottle) else { return [] }
-        return await Task.detached(priority: .utility) {
-            SteamInstallCommitter.commitStuckInstalls(steamRoot: root)
-        }.value
+        guard let root = steamRoot(for: bottle) else { return [] }
+        return (try? await whileFilling(bottle.id) {
+            await Task.detached(priority: .utility) {
+                SteamInstallCommitter.commitStuckInstalls(steamRoot: root)
+            }.value
+        }) ?? []
     }
 
     /// Runs the VC++/DirectX/OpenAL redistributables Steam unpacked into a
@@ -733,10 +776,12 @@ final class BottleManager: ObservableObject {
         }.value
         guard !pending.isEmpty else { return [] }
         do {
-            try await redistInstaller.install(
-                pending.map(\.url), bottle: bottle,
-                bottleManager: self, wineManager: wineManager
-            )
+            try await whileFilling(bottle.id) {
+                try await redistInstaller.install(
+                    pending.map(\.url), bottle: bottle,
+                    bottleManager: self, wineManager: wineManager
+                )
+            }
             SteamRedistInstaller.markInstalled(pending.map(\.key), steamRoot: root)
             return Array(Set(pending.map { $0.kind.displayName })).sorted()
         } catch {
@@ -1085,12 +1130,14 @@ final class BottleManager: ObservableObject {
     /// The state an undo put aside was promised to the user ("this can be
     /// undone too"), so it is replaced only with `replacingUndo`: without it
     /// this throws ``RestorePointError/wouldLoseUndoneState(date:games:)``.
+    /// One that can't be read is never replaced: only the user deletes it.
     @discardableResult
     func takeRestorePoint(
         _ id: Bottle.ID, reason: RestorePoint.Reason, replacingUndo: Bool = false, at date: Date = .now
     ) throws -> Bool {
         guard let bottle = bottle(with: id) else { throw BottleError.notFound }
         try refuseWhileUndoing(bottle)
+        try refuseWhileRestorePointIsDamaged(id)
         if let existing = RestorePoints.load(bottleDirectory: directory(for: bottle)) {
             if existing.reason.isOneWay { return false }
             if !replacingUndo, let loss = undoneStateLoss(for: id) { throw loss }
@@ -1120,6 +1167,10 @@ final class BottleManager: ObservableObject {
     /// Counting the files of both prefixes takes seconds, so that is done in
     /// the background, with the bottle held. What changes the bottle is a few
     /// renames in one go: closing Fable during a count leaves it whole.
+    ///
+    /// Holding the bottle doesn't stop a program that starts without Fable,
+    /// from a desktop shortcut. So the first count comes before Wine is
+    /// stopped, and the last look at what runs right before the renames.
     @discardableResult
     func undoToRestorePoint(
         _ id: Bottle.ID, at date: Date = .now, stoppingWine: @MainActor () async throws -> Void = {}
@@ -1130,15 +1181,27 @@ final class BottleManager: ObservableObject {
         // its download is done.
         guard graphicsRequests[id] == nil else { throw BottleError.busyInstalling(bottle.name) }
         undoingBottles.insert(id)
-        defer { undoingBottles.remove(id) }
-        try await stoppingWine()
-        let folder = directory(for: bottle)
+        defer {
+            undoingBottles.remove(id)
+            noteUnfinishedUndo(of: bottle)
+        }
+        let folder = directory(for: bottle), prefix = prefixDirectory(for: bottle)
         try await Task.detached(priority: .userInitiated) { try RestorePoints.check(bottleDirectory: folder) }.value
+        try await stoppingWine()
+        // No await from here to the end of the renames.
+        guard !WineProcesses.isAnythingRunning(inPrefix: prefix) else {
+            throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name)
+        }
         let restored = try RestorePoints.swap(
-            prefix: prefixDirectory(for: bottle), bottleDirectory: folder,
+            prefix: prefix, bottleDirectory: folder,
             current: RestorePoint(date: date, reason: .undo, bottle: bottle)
         ) { try takeSettings(of: $0, into: id) }
-        await Task.detached(priority: .userInitiated) { RestorePoints.recordEntries(bottleDirectory: folder) }.value
+        // A program that got in between the look and the renames goes on in the
+        // state that was kept. What it deletes there later mustn't make that
+        // look damaged, so then it stays uncounted, like an older point.
+        if !WineProcesses.isAnythingRunning(inPrefix: prefix) {
+            await Task.detached(priority: .userInitiated) { RestorePoints.recordEntries(bottleDirectory: folder) }.value
+        }
         return restored
     }
 
@@ -1149,12 +1212,20 @@ final class BottleManager: ObservableObject {
         bottle.id = id
         bottle.name = bottles[index].name
         bottle.status = .ready
+        // An Undo cut off after this step repeats it. Then there is nothing to
+        // write, so it can't fail either.
+        if let same = try? JSONDecoder().decode(Bottle.self, from: Self.encoded(bottle)), same == bottles[index] { return }
         bottles[index] = try save(bottle)
     }
 
     /// True when the bottle has a restore point that can't be used.
     func hasDamagedRestorePoint(_ id: Bottle.ID) -> Bool {
         bottle(with: id).map { RestorePoints.isDamaged(bottleDirectory: directory(for: $0)) } ?? false
+    }
+
+    /// Its games and saves may still be in there, so nothing may replace it.
+    func refuseWhileRestorePointIsDamaged(_ id: Bottle.ID) throws {
+        guard !hasDamagedRestorePoint(id) else { throw RestorePointError.unreadable }
     }
 
     func deleteRestorePoint(_ id: Bottle.ID) throws {
@@ -1173,9 +1244,7 @@ final class BottleManager: ObservableObject {
     /// that is what belongs in `bottles`. One that is there already is updated.
     @discardableResult
     private func save(_ bottle: Bottle, in folder: URL? = nil) throws -> Bottle {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(bottle)
+        let data = try Self.encoded(bottle)
         try data.write(to: (folder ?? directory(for: bottle)).appending(path: Self.metadataFilename), options: .atomic)
         // What the file no longer holds is forgotten here too. Otherwise an
         // unknown value that was replaced would return once its replacement
@@ -1183,5 +1252,11 @@ final class BottleManager: ObservableObject {
         let written = (try? JSONDecoder().decode(Bottle.self, from: data)) ?? bottle
         if written != bottle, let index = bottles.firstIndex(of: bottle) { bottles[index] = written }
         return written
+    }
+
+    private static func encoded(_ bottle: Bottle) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(bottle)
     }
 }

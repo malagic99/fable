@@ -97,6 +97,24 @@ struct RunRecorderTests {
         #expect(run.findings?.contains("doctor-vcredist") == true)
     }
 
+    /// It takes a while to see how a run ended. The one after it can have
+    /// begun by then, and stays the last.
+    @Test func anOlderRunThatSettlesLateIsNotTheLast() async throws {
+        let f = try Fixture(), recorder = f.recorder(looksWithStore: 40)
+        // A store keeps the look at a short run open longer.
+        f.nowRunning([f.program("C:\\Program Files (x86)\\Steam\\steam.exe")])
+        let first = try #require(try f.begin(f.game, recorder))
+        recorder.ended(first, code: 1)
+        let second = try #require(try f.begin(f.game, recorder))
+        let other = try #require(try f.begin(f.other, recorder))
+        func record(_ id: UUID) -> RunRecord? { f.runs(f.game).first { $0.runID == id } }
+        for _ in 0..<2000 where record(first)?.findings == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(record(first)?.findings != nil)
+        #expect(recorder.last[f.game.id]?.runID == second && recorder.last[f.other.id]?.runID == other)
+        recorder.ended(second, code: 0)
+        #expect(try await settled(recorder, f.game).runID == second)
+    }
+
     @Test func stopIsNotAnEndOfItsOwn() async throws {
         let f = try Fixture(), recorder = f.recorder()
         let id = try f.begin(f.game, recorder)

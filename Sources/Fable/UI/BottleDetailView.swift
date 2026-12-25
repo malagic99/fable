@@ -55,9 +55,11 @@ struct BottleDetailView: View {
                         Task {
                             // Not on another Wine than the bottle's own.
                             if gameLauncher.missingEngine(for: .off, in: bottle, afterDownload: true) == nil {
-                                await wineManager.reconcileRetinaMode(
-                                    bottle.retinaMode, at: bottleManager.prefixDirectory(for: bottle)
-                                )
+                                try? await bottleManager.whileFilling(bottle.id) {
+                                    await wineManager.reconcileRetinaMode(
+                                        bottle.retinaMode, at: bottleManager.prefixDirectory(for: bottle)
+                                    )
+                                }
                             }
                             // After Retina, which can start Wine.
                             await gameLauncher.restorePlayStationPads(in: bottle)
@@ -884,9 +886,9 @@ struct BottleDetailView: View {
                    gameLauncher.missingEngine(for: backend, in: bottle, afterDownload: true) == nil {
                     // Its D3DMetal choices live in the prefix registry; write
                     // them now so Steam started any way finds them.
-                    let prefix = bottleManager.prefixDirectory(for: bottle)
-                    await sikarugir11Manager.ensureRegistryOverrides(
-                        prefix: prefix, baseEnvironment: wineManager.environment(forPrefix: prefix))
+                    // Not while an export reads the bottle: then the next
+                    // launch writes them.
+                    try? await gameLauncher.writeSikarugir11Overrides(in: bottle)
                 }
                 // Heavy D3DMetal backends get a steady-FPS default (60 cap +
                 // MetalFX) — only when the user hasn't tuned performance yet.
@@ -894,7 +896,7 @@ struct BottleDetailView: View {
                     toastCenter.success(L10n.string("toast.performance.recommended"))
                 }
                 errorMessage = nil
-            } catch let loss as RestorePointError where loss != .none {
+            } catch let loss as RestorePointError where loss.isQuestion {
                 undoLoss = UndoLossQuestion(loss) { setGraphicsBackend(backend, bottle: bottle, replacingUndo: true) }
             } catch is CancellationError {
             } catch {
@@ -932,12 +934,13 @@ struct BottleDetailView: View {
         }
         Task {
             do {
-                try await gameLauncher.confirmDefaultWine(for: bottle)
-                // Again: an Undo while the question was open brings back the old one.
-                try bottleManager.setRetinaMode(enabled, for: bottle.id)
-                try await wineManager.setRetinaMode(
-                    enabled, at: bottleManager.prefixDirectory(for: bottle)
-                )
+                // Held from the question to the last registry change.
+                try await bottleManager.whileFilling(bottle.id) {
+                    try await gameLauncher.confirmDefaultWine(for: bottle)
+                    try await wineManager.setRetinaMode(
+                        enabled, at: bottleManager.prefixDirectory(for: bottle)
+                    )
+                }
                 errorMessage = nil
             } catch {
                 try? bottleManager.setRetinaMode(!enabled, for: bottle.id)

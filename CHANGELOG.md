@@ -10,24 +10,30 @@ a full quality check of Fable.
 - **Stop closes only that game.** Steam, stores and other games stay open. If
   Fable can't tell which program is the game, it says so and usually closes
   nothing.
-- **Undo either works or changes nothing.** It checks its restore point first.
-  If it fails halfway, the bottle goes back to how it was. Fable asks before it
-  deletes the state that your last Undo kept, and shows a damaged restore point
-  in the Engine section, where you can delete it.
-- **Closing Fable, a crash or a full disk halfway leaves nothing broken.** An
-  Undo that was cut off is finished or taken back at the next start. A
+- **Undo either works or changes nothing.** It checks its restore point first,
+  and refuses if a program from a desktop shortcut started meanwhile. If it
+  fails halfway, the bottle goes back to how it was. Fable asks before it
+  deletes the state that your last Undo kept. It shows a damaged restore point
+  in the Engine section, and makes no new one until you delete that.
+- **Closing Fable, a crash or a full disk halfway does less harm.** An Undo that
+  was cut off is finished or taken back at the next start. If neither works,
+  Fable says so and keeps the bottle from being used until one does. A
   half-made copy of a bottle, restore point or engine is never used, and is
   cleaned up later, as is the hidden unfinished file of an export. When the
   disk is full, Fable says so.
 - **A bottle can't change while it's in use.** It can't be deleted or changed
   while something is being installed into it, copied into it or exported, or
-  while Undo puts it back. If you quit during a copy or an export, Fable asks
-  first.
+  while Undo puts it back. Fable starts nothing there during an export or Undo
+  either, but it can't stop a desktop shortcut from doing so. If you quit during
+  a copy or an export, Fable asks first.
 - **Fable asks before it uses another engine.** If the engine version a bottle
   stays on isn't on your Mac, Fable used to start the newest one and tell you
   afterwards. Now it asks first, for games, installers and Windows tools.
-  Cancel starts and changes nothing. A desktop shortcut whose engine is gone
-  says so.
+  Cancel starts and changes nothing. If the download failed and there is no
+  other version, it says that instead of asking. A desktop shortcut whose engine
+  is gone says so.
+- **Play time counts for the engine the game really ran on,** also when that
+  wasn't the bottle's own. Time from before stays where it is.
 - **Removing unused engines is careful.** An engine that a program still runs
   from stays, and none is offered while Fable can't read which ones your
   bottles need.
@@ -63,8 +69,9 @@ a full quality check of Fable.
   after you restart Fable.
 - **"Save Problem Report…" is new in a game's menu.** It shows what ran, on
   what, how it ended and what the Doctor found, and saves it as a file for
-  someone who helps you. Names, passwords and account numbers are taken out, but
-  read it before you share it. Fable sends nothing.
+  someone who helps you. Fable takes out the names, passwords and account
+  numbers it recognizes. It can miss some, so read the report before you share
+  it. Fable sends nothing.
 - **DOS and 16-bit Windows games are refused with a reason.** They can't run
   here, and used to be added and then hang without a window.
 - **A long session no longer fills the disk with its log.** Above 64 MB, Fable

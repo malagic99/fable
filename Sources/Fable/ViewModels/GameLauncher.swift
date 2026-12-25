@@ -28,6 +28,8 @@ enum GameLaunchError: LocalizedError {
     case engineMissing(MissingEngine)
     /// The same, for a shortcut: it would hold on to the other engine.
     case shortcutEngineMissing(MissingEngine)
+    /// No Wine is here, and it couldn't be downloaded. Says why.
+    case engineDownloadFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -61,6 +63,8 @@ enum GameLaunchError: LocalizedError {
         case .engineMissing(let missing):
             missing.pinned.map { L10n.string("launch.engine_missing.error", missing.bottle, $0) }
                 ?? L10n.string("launch.engine_unreadable.error", missing.bottle)
+        case .engineDownloadFailed(let reason):
+            reason
         case .shortcutEngineMissing(let missing):
             missing.pinned.map { L10n.string("launch.engine_missing.shortcut", missing.bottle, $0) }
                 ?? L10n.string("launch.engine_unreadable.shortcut", missing.bottle)
@@ -155,6 +159,9 @@ final class GameLauncher: ObservableObject {
     private var runningBottle: [Game.ID: Bottle.ID] = [:]
     /// The effective backend each run launched with (for crash correlation).
     private(set) var runningBackend: [Game.ID: GraphicsBackend] = [:]
+    /// The engine each run really is on, which can be another one than its
+    /// bottle's own: what its play time is filed under.
+    private(set) var runningEngineKey: [Game.ID: String] = [:]
     /// One watcher per bottle: a new launch replaces the last one's.
     private var steamPromptWatch: [Bottle.ID: Task<Void, Never>] = [:]
     /// Launches under way (`launchSmart`), which can take a minute or more.
@@ -502,6 +509,8 @@ final class GameLauncher: ObservableObject {
             assertionFailure("GameLauncher used before configure(_:)")
             throw GameLaunchError.notConfigured
         }
+        // Making the plan already writes: DXMT's DLLs, CrossOver's settings.
+        try refuseWhileHeld(bottle)
         try refuseUnknownBackend(of: game, in: bottle)
         let prefix = deps.bottleManager.prefixDirectory(for: bottle)
         // Resolve every engine path under the bottle's pins, so a launch (and
@@ -715,7 +724,13 @@ final class GameLauncher: ObservableObject {
 
     /// Settles which engine `game` runs on, for a caller of ``launch(_:in:onOtherEngine:)``:
     /// what to pass it, or nil when the user decided against another engine.
+    /// No Undo replaces the bottle during the download or the question.
     func agreeOnEngine(for game: Game, in bottle: Bottle) async throws -> Bool? {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        return try await deps.bottleManager.whileFilling(bottle.id) { try await self.settleEngine(for: game, in: bottle) }
+    }
+
+    private func settleEngine(for game: Game, in bottle: Bottle) async throws -> Bool? {
         let backend = game.graphicsBackend ?? bottle.graphicsBackend
         guard missingEngine(for: backend, in: bottle, afterDownload: true) != nil else { return false }
         if missingEngine(for: backend, in: bottle) == nil { try await prepareEngine(for: game, in: bottle) }
@@ -731,7 +746,14 @@ final class GameLauncher: ObservableObject {
         guard let deps else { throw GameLaunchError.notConfigured }
         try refuseWhileHeld(bottle)
         guard missingEngine(for: .off, in: bottle, afterDownload: true) != nil else { return }
-        if missingEngine(for: .off, in: bottle) == nil { try? await deps.wineManager.ensureWineInstalled() }
+        if missingEngine(for: .off, in: bottle) == nil {
+            do { try await downloadWine() } catch let error as GameLaunchError {
+                // Without another version the question would offer the one
+                // that is missing.
+                guard deps.wineManager.isWineInstalled else { throw error }
+                deps.toastCenter.error(error.localizedDescription)
+            }
+        }
         // The bottle as it is then: the question can stay open long, and an
         // Undo meanwhile brings back other engines.
         var agreed: MissingEngine?
@@ -740,7 +762,20 @@ final class GameLauncher: ObservableObject {
             guard try await ask(about: missing) else { throw CancellationError() }
             agreed = missing
         }
+        // What was agreed to can be the one this Fable downloads.
+        if !deps.wineManager.isWineInstalled { try await downloadWine() }
         try refuseWhileHeld(bottle)
+    }
+
+    private func downloadWine() async throws {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        do { try await deps.wineManager.ensureWineInstalled() } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw GameLaunchError.engineDownloadFailed(L10n.string(
+                "launch.engine_failed", BottleRuntime.displayName(forComponent: WineManager.componentID),
+                error.localizedDescription))
+        }
     }
 
     /// The engine test and the benchmark are shown as the bottle's own, so
@@ -760,8 +795,14 @@ final class GameLauncher: ObservableObject {
 
     /// What a desktop shortcut runs. It starts Wine without Fable, so it can't
     /// ask, and it keeps the engine it was made with: none is made while the
-    /// bottle's own isn't there.
+    /// bottle's own isn't there. Neither an export nor an Undo may be at work
+    /// or begin meanwhile: this can write to the bottle's registry.
     func makeShortcutPlan(_ game: Game, in bottle: Bottle) async throws -> LaunchPlan {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        return try await deps.bottleManager.whileFilling(bottle.id) { try await self.shortcutPlan(game, in: bottle) }
+    }
+
+    private func shortcutPlan(_ game: Game, in bottle: Bottle) async throws -> LaunchPlan {
         try refuseUnknownBackend(of: game, in: bottle)
         let backend = game.graphicsBackend ?? bottle.graphicsBackend
         if let missing = missingEngine(for: backend, in: bottle) { throw GameLaunchError.shortcutEngineMissing(missing) }
@@ -1057,12 +1098,21 @@ final class GameLauncher: ObservableObject {
     /// for Steam's web helper. Called before a launch and before a desktop
     /// shortcut is made, since the shortcut runs Wine on its own.
     func prepareEngine(for game: Game, in bottle: Bottle, onOtherEngine: Bool = false) async throws {
-        guard let deps else { throw GameLaunchError.notConfigured }
+        try refuseWhileHeld(bottle)
         try await downloadEngine(for: game, in: bottle, onOtherEngine: onOtherEngine)
         guard (game.graphicsBackend ?? bottle.graphicsBackend) == .sikarugir11 else { return }
+        try await writeSikarugir11Overrides(in: bottle)
+    }
+
+    /// Starts that engine's Wine several times, one after another, so no
+    /// export or Undo may be at work or begin between them.
+    func writeSikarugir11Overrides(in bottle: Bottle) async throws {
+        guard let deps else { throw GameLaunchError.notConfigured }
         let prefix = deps.bottleManager.prefixDirectory(for: bottle)
-        await deps.sikarugir11Manager.ensureRegistryOverrides(
-            prefix: prefix, baseEnvironment: deps.wineManager.environment(forPrefix: prefix))
+        try await deps.bottleManager.whileFilling(bottle.id) {
+            await deps.sikarugir11Manager.ensureRegistryOverrides(
+                prefix: prefix, baseEnvironment: deps.wineManager.environment(forPrefix: prefix))
+        }
     }
 
     /// Makes sure the engine `game` runs on in `bottle` is on disk, and
@@ -1465,7 +1515,7 @@ final class GameLauncher: ObservableObject {
     /// settings don't change.
     func openSteamWindowOnWine10(in bottle: Bottle) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
-        guard var steam = Self.steamClient(in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle)) else {
+        guard let steam = Self.steamClient(in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle)) else {
             throw GameLaunchError.noSteamClient(bottle.name)
         }
         let on = engine(ofRunning: steam, in: bottle)
@@ -1477,12 +1527,20 @@ final class GameLauncher: ObservableObject {
                        onOtherEngine: true)
             return
         }
-        try refuseWhileHeld(bottle)
-        let missing = missingEngine(for: .sikarugir, in: bottle)
-        if let missing, try await !ask(about: missing) { return }
+        try await deps.bottleManager.whileFilling(bottle.id) { try await self.moveSteamToWine10(steam, in: bottle) }
+    }
+
+    private func moveSteamToWine10(_ steam: Game, in bottle: Bottle) async throws {
+        guard let deps else { throw GameLaunchError.notConfigured }
+        var onWine10 = steam
+        onWine10.graphicsBackend = .sikarugir
+        // Before Steam is closed and the registry changed: the download can
+        // fail, and the answer can be no.
+        guard let onOtherEngine = try await agreeOnEngine(for: onWine10, in: bottle) else { return }
+        try await downloadEngine(for: onWine10, in: bottle, onOtherEngine: onOtherEngine)
         // The hidden Steam that Fable starts for a game stays when the game
         // ends, and would keep its window from ever opening.
-        if let on, Self.shouldCloseSteam(
+        if let on = engine(ofRunning: steam, in: bottle), Self.shouldCloseSteam(
             steam: steam.id, runningHere: gamesOnTheBooks(of: bottle).union([steam.id]), steamRuntime: runtimeFamily(of: on),
             gameRuntime: runtimeFamily(of: .sikarugir), commands: ProcessActivity.runningCommands()) {
             try await close(steam, on: on, in: bottle)
@@ -1492,14 +1550,12 @@ final class GameLauncher: ObservableObject {
         guard isBottleIdle(bottle) else { throw GameLaunchError.runtimeConflict(bottle.name) }
         // No Wine 11 server may hold the prefix while its registry is edited.
         try await prepareExclusivePrefix(for: bottle, runtime: .sikarugir)
-        try refuseWhileHeld(bottle)
         let userReg = deps.bottleManager.prefixDirectory(for: bottle).appending(path: "user.reg")
         if let text = try? String(contentsOf: userReg, encoding: .utf8),
            let cleaned = Self.removingSteamWebHelperOverrides(from: text) {
             try? cleaned.write(to: userReg, atomically: true, encoding: .utf8)
         }
-        steam.graphicsBackend = .sikarugir
-        try await launchSmart(steam, in: bottle, onOtherEngine: missing != nil)
+        try await launchSmart(onWine10, in: bottle, onOtherEngine: onOtherEngine)
     }
 
     /// Whether pressing Play should first close the bottle's Steam: it is the
@@ -1746,6 +1802,7 @@ final class GameLauncher: ObservableObject {
     ) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
         guard let reason = RestorePoints.reasonToSave(from: old, to: new, installsDXVK: installsDXVK) else { return }
+        try deps.bottleManager.refuseWhileRestorePointIsDamaged(bottle.id)
         // Before stopping Wine: the answer may be no.
         if !replacingUndo, let loss = deps.bottleManager.undoneStateLoss(for: bottle.id) { throw loss }
         if installsDXVK { try await confirmDefaultWine(for: bottle) }
@@ -1935,6 +1992,7 @@ final class GameLauncher: ObservableObject {
         runningBottle[game.id] = bottle.id
         // Same rule as composeLaunchPlan: per-game override wins.
         runningBackend[game.id] = game.graphicsBackend ?? bottle.graphicsBackend
+        runningEngineKey[game.id] = BottleRuntime(pins: plan.engineVersions).engineKey(for: launchedBackend)
         lastLog[game.id] = plan.logFile
         lastExitCode[game.id] = nil
         onProcessLifecycle?(game.id, process.processIdentifier)
@@ -1964,6 +2022,7 @@ final class GameLauncher: ObservableObject {
             self?.runningRuntime[game.id] = nil
             self?.runningBottle[game.id] = nil
             self?.runningBackend[game.id] = nil
+            self?.runningEngineKey[game.id] = nil
             self?.steamSignInFrom[game.id] = nil
             self?.lastExitCode[game.id] = code
             self?.onProcessLifecycle?(game.id, nil)

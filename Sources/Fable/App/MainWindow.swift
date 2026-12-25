@@ -160,14 +160,13 @@ struct FableApp: App {
                     gameLauncher.onCrashSignature = { [weak gameStatsStore] id, backend, signature in
                         gameStatsStore?.recordCrash(id, backend: backend.rawValue, signature: signature)
                     }
-                    gameLauncher.onProcessLifecycle = { [weak metricsStore, weak gameLauncher, weak gameStatsStore, weak bottleManager] id, pid in
+                    gameLauncher.onProcessLifecycle = { [weak metricsStore, weak gameLauncher, weak gameStatsStore] id, pid in
                         if let pid {
                             metricsStore?.startTracking(id, rootPID: pid)
-                            gameStatsStore?.sessionStarted(id)
+                            gameStatsStore?.sessionStarted(id, engineKey: gameLauncher?.runningEngineKey[id])
                         } else {
                             metricsStore?.stopTracking(id)
-                            let key = bottleManager.map { Bottle.engineKeys(in: $0.bottles)[id] } ?? nil
-                            gameStatsStore?.sessionEnded(id, engineKey: key)
+                            gameStatsStore?.sessionEnded(id)
                             // Re-match triggers to whatever's still running (a
                             // Steam bottle keeps its profile while other games
                             // run); clears only when the bottle goes idle.

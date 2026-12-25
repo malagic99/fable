@@ -604,6 +604,7 @@
 "restore.reason.other" = "creado por una versión más nueva de Fable";
 "restore.damaged" = "El punto de restauración de esta botella está dañado, así que no se puede deshacer nada. La botella no está afectada. Elimina el punto de restauración para liberar su espacio.";
 "restore.error.damaged" = "Este punto de restauración está dañado: le faltan archivos. No se ha cambiado nada y la botella sigue como está.";
+"restore.error.unreadable" = "No se puede leer el punto de restauración de esta botella, así que Fable no lo reemplaza: puede que aún contenga juegos y partidas guardadas. Para continuar, elimina primero el punto de restauración en la sección Motor de la botella.";
 "engine.renderer" = "Renderizador D3DMetal";
 "engine.unused.footer" = "Ninguna botella los usa. Eliminarlos libera %@.";
 "engine.unused.confirm" = "¿Eliminar %ld versiones de motor sin usar? No se puede deshacer.";
@@ -819,6 +820,7 @@
 "bottle.error.installing" = "Todavía se está instalando algo en “%@”. Espera a que termine.";
 "bottle.error.exporting" = "Esta botella se está exportando. Espera a que termine la exportación.";
 "bottle.error.undoing" = "“%@” está volviendo a como estaba. Espera a que termine.";
+"bottle.error.undo_unfinished" = "Se interrumpió un Deshacer de “%@”, y Fable no pudo terminarlo ni revertirlo. No se ha perdido nada, pero la botella no se puede usar hasta que se resuelva. Comprueba que haya espacio libre en el disco, cierra Fable y vuelve a abrirlo.";
 "restore.kept" = "Se mantuvo el punto de restauración de «%@» de antes de pasar a un Wine más nuevo: es la única forma de volver al Wine anterior. Deshacer vuelve a ese punto.";
 "restore.delete.title" = "¿Eliminar el punto de restauración de «%@»?";
 "restore.delete.confirm" = "Eliminar punto de restauración";

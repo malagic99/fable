@@ -45,7 +45,7 @@ final class GameStatsStore: ObservableObject {
     }
 
     @Published private(set) var stats: [UUID: Stats] = [:]
-    private var activeSessions: [UUID: Date] = [:]
+    private var activeSessions: [UUID: (start: Date, engineKey: String?)] = [:]
     private let fileURL: URL
 
     init(fileURL: URL = AppPaths.applicationSupport.appending(path: "game-stats.json")) {
@@ -73,20 +73,23 @@ final class GameStatsStore: ObservableObject {
 
     // MARK: Sessions
 
-    /// A Fable-launched game started running.
-    func sessionStarted(_ id: UUID, at date: Date = .now) {
-        activeSessions[id] = date
+    /// A Fable-launched game started running. `engineKey` is the engine it
+    /// really runs on, when Fable manages one: that needn't be the one its
+    /// bottle is pinned to. Known from the start, so quitting Fable during the
+    /// game files the time there too.
+    func sessionStarted(_ id: UUID, engineKey: String? = nil, at date: Date = .now) {
+        activeSessions[id] = (date, engineKey)
         stats[id, default: Stats()].lastPlayedAt = date
         save()
     }
 
     /// It exited — fold the session into the total.
-    /// `engineKey` is the engine the session ran on, when Fable manages one.
+    /// `engineKey`: for a session that began without one.
     func sessionEnded(_ id: UUID, engineKey: String? = nil, at date: Date = .now) {
-        guard let started = activeSessions.removeValue(forKey: id) else { return }
-        let seconds = max(0, date.timeIntervalSince(started))
+        guard let session = activeSessions.removeValue(forKey: id) else { return }
+        let seconds = max(0, date.timeIntervalSince(session.start))
         stats[id, default: Stats()].totalSeconds += seconds
-        if let engineKey {
+        if let engineKey = session.engineKey ?? engineKey {
             stats[id]?.secondsByEngine = (stats[id]?.secondsByEngine ?? [:])
                 .merging([engineKey: seconds], uniquingKeysWith: +)
         }

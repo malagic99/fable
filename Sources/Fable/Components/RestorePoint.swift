@@ -96,6 +96,40 @@ enum RestorePoints {
         }
     }
 
+    /// What undos that were cut off put aside: the bottle as it was before
+    /// each. nil for one whose settings can't be read.
+    static func interruptedUndos(bottleDirectory: URL) -> [RestorePoint?] {
+        foldersPutAside(in: bottleDirectory).map(metadata(in:))
+    }
+
+    /// The working folders of undos that hold a prefix.
+    private static func foldersPutAside(in bottleDirectory: URL) -> [URL] {
+        let fm = FileManager.default
+        return ((try? fm.contentsOfDirectory(atPath: bottleDirectory.path)) ?? [])
+            .filter { isWorkingFolder($0, undoPrefix) }
+            .map { bottleDirectory.appending(path: $0, directoryHint: .isDirectory) }
+            .filter { fm.fileExists(atPath: $0.appending(path: "prefix").path) }
+    }
+
+    /// True when an undo stopped between its renames and the settings, so
+    /// that the bottle has no prefix or maybe one its settings don't belong
+    /// to. Only the end may be missing: then the bottle is whole.
+    static func isUndoUnfinished(prefix: URL, bottleDirectory: URL) -> Bool {
+        let folder = folder(in: bottleDirectory)
+        func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+        return foldersPutAside(in: bottleDirectory).contains {
+            !exists(prefix) || (!exists(folder.appending(path: "prefix")) && needsSettings(folder, after: $0))
+        }
+    }
+
+    /// Whether the bottle may not have the settings yet that belong to the
+    /// prefix it got from `folder`, with the undo's own files in `left`.
+    private static func needsSettings(_ folder: URL, after left: URL) -> Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: folder.appending(path: metadataName).path)
+            && !fm.fileExists(atPath: left.appending(path: settingsDoneName).path)
+    }
+
     /// True when there is a restore point that can't be used.
     static func isDamaged(bottleDirectory: URL) -> Bool {
         FileManager.default.fileExists(atPath: folder(in: bottleDirectory).path) && load(bottleDirectory: bottleDirectory) == nil
@@ -220,6 +254,9 @@ enum RestorePoints {
     }
 
     /// Completes or takes back an undo that Fable was closed in the middle of.
+    /// When the settings can't be written, such as on a full disk, it is taken
+    /// back, which needs no space. If that fails too, this throws and
+    /// ``isUndoUnfinished(prefix:bottleDirectory:)`` is true.
     /// `applySettings` as in ``swap(prefix:bottleDirectory:current:applySettings:)``.
     /// Folders that an undo can't have left like this are not touched.
     static func finishInterruptedUndo(
@@ -239,11 +276,25 @@ enum RestorePoints {
                     try fm.moveItem(at: aside, to: prefix)
                     try fm.removeItem(at: left)
                 } else if !exists(saved) {   // both had: only the end is missing
-                    if exists(folder.appending(path: metadataName)), !exists(left.appending(path: settingsDoneName)) {
+                    if needsSettings(folder, after: left) {
+                        // Not known then whether the bottle has its settings
+                        // already, so neither way is safe.
                         guard let restored = metadata(in: folder) else { continue }
-                        try applySettings(restored)
+                        do { try applySettings(restored) } catch {
+                            NSLog("Fable: takes an undo back, because the settings can't be saved: %@", "\(error)")
+                            try fm.moveItem(at: prefix, to: saved)
+                            do { try fm.moveItem(at: aside, to: prefix) } catch {
+                                try? fm.moveItem(at: saved, to: prefix)
+                                throw error
+                            }
+                            try? fm.removeItem(at: left)
+                            continue
+                        }
                     }
-                    try replace(folder, with: left)
+                    do { try replace(folder, with: left) } catch {
+                        fm.createFile(atPath: left.appending(path: settingsDoneName).path, contents: nil)
+                        throw error
+                    }
                 }
             } else if isWorkingFolder(name, ".prefix-") {
                 // What an undo up to v1.4.5 left: the bottle's prefix itself.
@@ -354,9 +405,16 @@ enum RestorePointError: LocalizedError, Equatable {
     case none
     /// Files are missing from it, or its settings can't be read.
     case damaged
+    /// It can't be read, and a new one would replace it.
+    case unreadable
     /// The restore point holds what the last Undo put aside, and replacing it
     /// would delete that for good. Ask, then repeat with `replacingUndo`.
     case wouldLoseUndoneState(date: Date, games: [String])
+
+    /// The user can agree to it and go on. The others are only reported.
+    var isQuestion: Bool {
+        if case .wouldLoseUndoneState = self { true } else { false }
+    }
 
     var errorDescription: String? {
         switch self {
@@ -364,6 +422,8 @@ enum RestorePointError: LocalizedError, Equatable {
             L10n.string("restore.error.none")
         case .damaged:
             L10n.string("restore.error.damaged")
+        case .unreadable:
+            L10n.string("restore.error.unreadable")
         case .wouldLoseUndoneState(let date, let games):
             L10n.string("restore.replace.message", date.formatted(date: .abbreviated, time: .shortened))
                 + (games.isEmpty ? "" : "\n\n" + L10n.string("restore.replace.lost", games.joined(separator: ", ")))

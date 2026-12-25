@@ -184,7 +184,7 @@ struct SteamBridgeAddView: View {
         let done = AppPaths.downloads.appending(path: "steam-bridge-\(info.appID).done")
         errorMessage = nil
         do {
-            try bottleManager.refuseWhileUndoing(bottle)
+            try bottleManager.refuseWhileHeld(bottle)
             try FileManager.default.createDirectory(at: installDir, withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: done)
             try openInTerminal(

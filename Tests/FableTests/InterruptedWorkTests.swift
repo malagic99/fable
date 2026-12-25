@@ -91,7 +91,7 @@ struct MovedBottle {
         let steps: [(Step, () throws -> Void)] = [
             (.aside, { try fm.moveItem(at: bottle.prefix, to: undo.appending(path: "prefix")) }),
             (.restored, { try fm.moveItem(at: bottle.point.appending(path: "prefix"), to: bottle.prefix) }),
-            (.settings, { try bottle.manager.setGraphics(backend: #require(applied).bottle.graphicsBackend, for: bottle.id) }),
+            (.settings, { try JSONEncoder().encode(#require(applied).bottle).write(to: bottle.folder.appending(path: "bottle.json")) }),
             (.oldPointGone, { try fm.removeItem(at: bottle.point) }),
             (.done, { try fm.moveItem(at: undo, to: bottle.point) }),
         ]
@@ -113,6 +113,101 @@ struct MovedBottle {
         try await fable.undoToRestorePoint(bottle.id)
         #expect(try bottle.checkIsWhole(fable) != wine)
         try bottle.checkIsWhole(bottle.startAgain())
+    }
+
+    private func lock(_ file: URL, _ isLocked: Bool = true) {
+        try? fm.setAttributes([.immutable: isLocked], ofItemAtPath: file.path)
+    }
+
+    /// The bottle used to be offered with one state's folder and the other
+    /// one's settings, and deleting the "damaged" point made that permanent.
+    /// Settings that were written before Fable was closed aren't needed again.
+    @Test(arguments: [(Step.restored, "wine 11"), (.settings, "wine 10")])
+    func anUndoWhoseSettingsCannotBeSavedIsTakenBack(step: Step, wine: String) throws {
+        let root = try faultFolder()
+        defer { try? fm.removeItem(at: root) }
+        let bottle = try MovedBottle(in: root), settings = bottle.folder.appending(path: "bottle.json")
+        try stop(bottle, after: step)
+        lock(settings)
+        let fable = bottle.startAgain()
+        lock(settings, false)
+        #expect(try bottle.checkIsWhole(fable) == wine)
+        #expect(!fable.isHeld(bottle.id) && !fable.hasDamagedRestorePoint(bottle.id))
+        try bottle.checkIsWhole(bottle.startAgain())
+    }
+
+    @Test
+    func anUndoThatCannotBeTakenBackEitherHoldsTheBottle() async throws {
+        let root = try faultFolder()
+        defer { try? fm.removeItem(at: root) }
+        let bottle = try MovedBottle(in: root), settings = bottle.folder.appending(path: "bottle.json")
+        try stop(bottle, after: .restored)
+        lock(settings)
+        lock(bottle.point)
+        let fable = bottle.startAgain()
+        lock(settings, false)
+        lock(bottle.point, false)
+
+        let held = BottleError.undoUnfinished("B"), before = names(in: bottle.folder)
+        let offered = try #require(fable.bottle(with: bottle.id))
+        #expect(fable.isHeld(bottle.id))
+        #expect(throws: held) { try fable.deleteRestorePoint(bottle.id) }
+        #expect(throws: held) { try fable.takeRestorePoint(bottle.id, reason: .dxvkInstall) }
+        #expect(throws: held) { try fable.setGraphics(backend: .gptk, for: bottle.id) }
+        #expect(throws: held) { try fable.refuseWhileHeld(offered) }
+        await #expect(throws: held) { try await fable.undoToRestorePoint(bottle.id) }
+        await #expect(throws: held) { try await fable.whileFilling(bottle.id) {} }
+        #expect(names(in: bottle.folder) == before)
+        // The next start can do it.
+        let next = bottle.startAgain()
+        #expect(try bottle.checkIsWhole(next) == "wine 10")
+        #expect(!next.isHeld(bottle.id))
+    }
+
+    /// Its settings were written, and only the last rename failed again. The
+    /// bottle is used then, and the start that ends the undo keeps that.
+    @Test
+    func settingsChangedBeforeAnUndoCouldEndAreKept() throws {
+        let root = try faultFolder()
+        defer { try? fm.removeItem(at: root) }
+        let bottle = try MovedBottle(in: root)
+        try stop(bottle, after: .settings)
+        lock(bottle.point)
+        let fable = bottle.startAgain()
+        lock(bottle.point, false)
+        #expect(!fable.isHeld(bottle.id))
+        try fable.setRetinaMode(true, for: bottle.id)
+        let next = bottle.startAgain()
+        #expect(try bottle.checkIsWhole(next) == "wine 10")
+        #expect(next.bottle(with: bottle.id)?.retinaMode == true)
+    }
+
+    /// What the bottle ran on before is only in the folder put aside.
+    @Test
+    func anEngineOnlyACutOffUndoNeedsIsInUse() throws {
+        let root = try faultFolder()
+        defer { try? fm.removeItem(at: root) }
+        let bottle = try MovedBottle(in: root)
+        let components = ComponentManager(
+            componentsDirectory: root.appending(path: "Components"), downloadsDirectory: root.appending(path: "Downloads"))
+        for version in ["1", "2", "3"] { try put("x", at: root.appending(path: "Components/wine/\(version)/bin/wine")) }
+        try bottle.manager.setRuntime(BottleRuntime(pins: ["wine": "1"]), for: bottle.id)
+        try stop(bottle, after: .oldPointGone)
+        let left = try #require(names(in: bottle.folder).first { $0.hasPrefix(RestorePoints.undoPrefix) })
+        lock(bottle.folder.appending(path: left))
+        defer { lock(bottle.folder.appending(path: left), false) }
+
+        let fable = bottle.startAgain()
+        // Its folder and settings match: only the way back has no place yet.
+        #expect(names(in: bottle.folder) == [left, "bottle.json", "prefix"] && !fable.isHeld(bottle.id))
+        #expect(fable.bottle(with: bottle.id)?.enginePins == [:])
+        func unused() -> [String] {
+            EngineInventory.unusedVersions(bottleManager: fable, componentManager: components, keep: [:]).map(\.version)
+        }
+        #expect(unused() == ["2"])
+        // And when nobody can say which one it was, none is unused.
+        try put("{", at: bottle.folder.appending(path: "\(left)/\(RestorePoints.metadataName)"))
+        #expect(unused().isEmpty)
     }
 
     /// Up to v1.4.5 the prefix waited in a folder of its own, and nothing
@@ -197,6 +292,37 @@ struct MovedBottle {
         #expect(names(in: bottle.folder) == ["bottle.json", "prefix"])
     }
 
+    /// It used to be replaced and deleted without a word.
+    @Test(arguments: [Damage.prefixGone, .settingsGone, .settingsCut])
+    func aPointThatCannotBeReadIsNotReplaced(damage: Damage) throws {
+        let root = try faultFolder()
+        defer { try? fm.removeItem(at: root) }
+        let bottle = try MovedBottle(in: root), manager = bottle.manager
+        let settings = bottle.point.appending(path: RestorePoints.metadataName)
+        try put("saved", at: bottle.point.appending(path: "prefix/drive_c/save.dat"))
+        switch damage {
+        case .prefixGone: try fm.moveItem(at: bottle.point.appending(path: "prefix"), to: bottle.point.appending(path: "other"))
+        case .settingsGone: try fm.removeItem(at: settings)
+        default: try Data(contentsOf: settings).dropLast(40).write(to: settings)
+        }
+        let before = names(in: bottle.point)
+        for replacingUndo in [false, true] {
+            #expect(throws: RestorePointError.unreadable) {
+                try manager.takeRestorePoint(bottle.id, reason: .dxvkInstall, replacingUndo: replacingUndo)
+            }
+        }
+        #expect(names(in: bottle.point) == before)
+        #expect(names(in: bottle.folder) == ["bottle.json", "prefix", "restore-point"])
+        let place = damage == .prefixGone ? "other" : "prefix"
+        #expect(textOf(bottle.point.appending(path: "\(place)/drive_c/save.dat")) == "saved")
+        // It is told, not asked about like the state an Undo put aside.
+        #expect(!RestorePointError.unreadable.isQuestion)
+        #expect(RestorePointError.wouldLoseUndoneState(date: .now, games: []).isQuestion)
+        // Only the user deletes it. Then a new one can be made.
+        try manager.deleteRestorePoint(bottle.id)
+        #expect(try manager.takeRestorePoint(bottle.id, reason: .dxvkInstall))
+    }
+
     /// Points from before the files were counted, and ones Finder looked into.
     @Test
     func anOlderPointAndOneWithMoreFilesCanBeUndone() async throws {
@@ -251,6 +377,7 @@ struct MovedBottle {
         func look() {
             Task { seen.append("\(manager.undoingBottles.contains(bottle.id)) \(textOf(bottle.prefix.appending(path: "system.reg")) ?? "")") }
         }
+        let begun = manager.$undoingBottles.filter { !$0.isEmpty }.sink { _ in look() }
         let changes = manager.$bottles.dropFirst().sink { _ in look() }
         try await manager.undoToRestorePoint(bottle.id) {
             let held = BottleError.busyUndoing("B")
@@ -262,8 +389,8 @@ struct MovedBottle {
             #expect(throws: held) { try manager.setGraphics(backend: .gptk, for: bottle.id) }
             #expect(throws: held) { try manager.addGame(Game(name: "G", executablePath: "g.exe"), to: bottle.id) }
             #expect(manager.isHeld(bottle.id))
-            look()
         }
+        begun.cancel()
         changes.cancel()
         #expect(seen == ["true wine 11", "true wine 10"])
         #expect(manager.undoingBottles.isEmpty)
@@ -273,6 +400,56 @@ struct MovedBottle {
         try fm.removeItem(at: bottle.point)
         await #expect(throws: RestorePointError.none) { try await manager.undoToRestorePoint(bottle.id) }
         #expect(manager.undoingBottles.isEmpty)
+    }
+
+    /// A desktop shortcut starts Wine without asking Fable, also after Undo
+    /// has looked for what runs.
+    @Test
+    func aProgramStartedFromOutsideDuringAnUndoKeepsTheBottleAsItIs() async throws {
+        let root = try faultFolder()
+        defer { try? fm.removeItem(at: root) }
+        let bottle = try MovedBottle(in: root)
+        var shortcut: LaunchedProcess?
+        await #expect(throws: PrefixRuntimeGate.BottleBusyError.self) {
+            try await bottle.manager.undoToRestorePoint(bottle.id) {
+                shortcut = try await StandIn.start(
+                    at: root.appending(path: "engine/wine"), environment: ["WINEPREFIX": bottle.prefix.path])
+            }
+        }
+        let other = try #require(shortcut)
+        #expect(other.isRunning)
+        #expect(try bottle.checkIsWhole(bottle.manager) == "wine 11")
+        #expect(!bottle.manager.isHeld(bottle.id))
+        other.terminate()
+        _ = await other.waitForExit()
+        try await bottle.manager.undoToRestorePoint(bottle.id)
+        #expect(try bottle.checkIsWhole(bottle.manager) == "wine 10")
+    }
+
+    /// One that begins in the middle of the renames works on in the state
+    /// that is kept. What it deletes there doesn't take the way back away.
+    @Test
+    func aProgramThatGotInDuringTheRenamesLeavesAGoodPoint() async throws {
+        let root = try faultFolder()
+        defer { try? fm.removeItem(at: root) }
+        let bottle = try MovedBottle(in: root), program = root.appending(path: "engine/wine")
+        try await StandIn.build(at: program)
+        var shortcut: LaunchedProcess?
+        let changes = bottle.manager.$bottles.dropFirst().sink { _ in
+            guard shortcut == nil else { return }
+            shortcut = try? ProcessRunner.start(program, arguments: [], environment: ["WINEPREFIX": bottle.prefix.path])
+            // Until it is really the program, and not Fable's copy starting it.
+            for _ in 0..<200 where !WineProcesses.isAnythingRunning(inPrefix: bottle.prefix) { usleep(10_000) }
+        }
+        try await bottle.manager.undoToRestorePoint(bottle.id)
+        changes.cancel()
+        let other = try #require(shortcut)
+        try #require(other.isRunning)
+        try fm.removeItem(at: bottle.point.appending(path: "prefix/drive_c/1/1"))
+        other.terminate()
+        _ = await other.waitForExit()
+        try await bottle.manager.undoToRestorePoint(bottle.id)
+        #expect(try bottle.checkIsWhole(bottle.manager) == "wine 11")
     }
 
     /// A graphics choice that still downloads writes into the bottle after it.

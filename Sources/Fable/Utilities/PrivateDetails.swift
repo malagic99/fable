@@ -11,6 +11,9 @@ struct PrivateDetails: Sendable {
     var home: String
     /// What the user and this Mac are called.
     var names: [String]
+    /// What they are called too, but only where it stands as a word: a first
+    /// name can be part of an ordinary one.
+    var words: [String] = []
     /// Launch arguments, environment values and account names that are known.
     var secrets: [String] = []
 
@@ -21,11 +24,23 @@ struct PrivateDetails: Sendable {
         var host = [CChar](repeating: 0, count: 256)
         gethostname(&host, host.count - 1)
         let mac = String(decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        return PrivateDetails(home: home.path, names: [
-            NSUserName(), NSFullUserName(), home.lastPathComponent, mac.components(separatedBy: ".")[0],
-        ])
+        return of(
+            home: FileManager.default.homeDirectoryForCurrentUser, user: NSUserName(), fullName: NSFullUserName(),
+            mac: mac.components(separatedBy: ".")[0])
     }()
+
+    static func of(home: URL, user: String, fullName: String, mac: String) -> PrivateDetails {
+        // Windows programs see only so much of the Mac's name, in capitals. A
+        // name that isn't cut is known already, so what is left of a longer
+        // one is always too long to be an ordinary word.
+        let windowsLength = 15
+        let cut = mac.count > windowsLength ? [String(mac.prefix(windowsLength))] : []
+        let first = fullName.split(whereSeparator: \.isWhitespace).first.map(String.init)?
+            .trimmingCharacters(in: .letters.inverted) ?? ""
+        return PrivateDetails(
+            home: home.path, names: [user, fullName, home.lastPathComponent, mac] + cut,
+            words: first.count >= 4 ? [first] : [])
+    }
 
     // MARK: Cleaning
 
@@ -34,8 +49,10 @@ struct PrivateDetails: Sendable {
     func cleaned(_ text: String) -> String {
         var text = CommandMode.shorteningHome(home, in: text)
         for (pattern, replacement) in Self.people { text = Self.replace(pattern, in: text, with: replacement) }
-        for name in names.sorted(by: { $0.count > $1.count }) {
-            guard let pattern = Self.pattern(forName: name) else { continue }
+        // The longest first; a first name is part of others.
+        let known = names.map { ($0, false) } + words.map { ($0, true) }
+        for (name, isWord) in known.sorted(by: { $0.0.count > $1.0.count }) {
+            guard let pattern = Self.pattern(forName: name, isWord: isWord) else { continue }
             text = Self.replace(pattern, in: text, with: Self.person)
         }
         return text
@@ -61,11 +78,11 @@ struct PrivateDetails: Sendable {
     /// nil for a name that says nothing about anyone, such as “wine”: taking
     /// that out would only spoil the text. A short name counts as a word of
     /// its own, a longer one wherever it stands.
-    private static func pattern(forName name: String) -> String? {
+    private static func pattern(forName name: String, isWord: Bool) -> String? {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard name.count >= 2, !ordinaryNames.contains(name.lowercased()) else { return nil }
         let literal = NSRegularExpression.escapedPattern(for: name)
-        return name.count >= 5 ? "(?i)\(literal)" : #"(?i)(?<![\p{L}\p{N}])\#(literal)(?![\p{L}\p{N}])"#
+        return name.count >= 5 && !isWord ? "(?i)\(literal)" : #"(?i)(?<![\p{L}\p{N}])\#(literal)(?![\p{L}\p{N}])"#
     }
 
     private static let ordinaryNames: Set<String> = [
