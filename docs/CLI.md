@@ -20,7 +20,7 @@ To save typing, use an alias rather than a link: started through a link, Fable d
 alias fablectl='/Applications/Fable.app/Contents/MacOS/Fable --cli'
 ```
 
-**No command changes your real bottles, games, engines or settings.** Commands without `--lab` only read, and all are safe while Fable is open. Commands that write, or that start Wine, need a [lab](#the-lab) and work only inside it. No command goes online.
+**No command changes your real bottles, games, engines or settings.** Commands without `--lab` only read, and all are safe while Fable is open. Commands that write, or that start Wine, need a [lab](#the-lab) and work only inside it. No command connects to other computers itself, and macOS blocks such connections from everything that runs in a lab. That has [limits](#the-lab): macOS's own services can still go online for a program, for example to look up a name.
 
 ## Commands
 
@@ -103,7 +103,7 @@ A Windows program can see the whole Mac disk. So Fable starts every `--lab` comm
 
 If macOS doesn't apply the limits, nothing runs. They stop mistakes, and are **no protection against a hostile program**. It can still read all your other files, change other programs' temporary files, end your other programs, take connections from other computers, and ask macOS's own services for things: looking up an internet name, for one, still goes online.
 
-Fable won't make a lab of its real data folder, a folder inside or around it, the home folder, or a folder that already holds something else.
+Fable won't make a lab of its real data folder, a folder inside or around it, the home folder, a folder inside another lab, or a folder that already holds something else.
 
 One run at a time uses a lab; a second one is told that it's busy. Ctrl-C stops a run, cleans up and still gives a result, marked as interrupted. What a run that was killed outright left running or in `work` is removed by the next run, or by `lab clean`. Its folder in `results` stays until `lab clean`. `bottle create`, `game add` and `game copy` leave nothing after Ctrl-C, and answer `run.interrupted`.
 
@@ -123,7 +123,7 @@ A copy of a lab isn't a lab: make a new one.
 
 `lab show` gives each engine that was changed `differences`: which files were `changed`, are `missing` or were `added` since it was copied. Each has the `count` and the first 20 `names`, which start in `DIR/data/Components/ID/VERSION`.
 
-`differencesUnknown` stands there instead when Fable can't name them: `noRecord` for an engine copied before labs kept one, `recordUnreadable` for a damaged record. `filesID` is left out, and `differences` too, when the engine is gone.
+`differencesUnknown` stands there instead when Fable can't name them: `noRecord` for an engine copied before labs kept one, `recordUnreadable` for a damaged record. When the whole engine is gone, `filesID` is left out and all its files are `missing`.
 
 To get the original files back, delete `DIR/data/Components/ID/VERSION` and run `lab create --engines ID --lab DIR`. It copies the engine that Fable has installed now, and makes a new record.
 
