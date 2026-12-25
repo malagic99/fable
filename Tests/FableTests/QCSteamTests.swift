@@ -81,15 +81,15 @@ struct QCSteamTests {
         defer { try? fm.removeItem(at: f.folder) }
         if !firstHasNumber { try f.addWithoutNumber("Half-Life", "half-life/hl.exe") }
         try f.install(70, folder: "Half-Life", exe: "hl.exe")
-        #expect(await f.bottles.syncSteamLibrary(for: f.id) == (firstHasNumber ? ["Half-Life"] : []))
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added == (firstHasNumber ? ["Half-Life"] : []))
         try f.install(10, folder: "Half-Life", exe: "hl.exe")
-        #expect(await f.bottles.syncSteamLibrary(for: f.id) == ["Counter-Strike"])
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added == ["Counter-Strike"])
         #expect(f.names == ["Half-Life", "Counter-Strike"])
 
         // Removed by hand, both stay removed.
         for game in f.bottle.games { try f.bottles.removeGame(game.id, from: f.id) }
         try f.record(10, folder: "Half-Life", flags: 6)
-        #expect(await f.bottles.syncSteamLibrary(for: f.id).isEmpty)
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added.isEmpty)
     }
 
     /// Fable can't tell which of the two the entry is: it adds neither, and
@@ -100,11 +100,11 @@ struct QCSteamTests {
         try f.addWithoutNumber("My launcher", "Half-Life/launcher.exe")
         try f.install(70, folder: "Half-Life", exe: "hl.exe")
         try f.install(10, folder: "Half-Life", exe: "hl.exe")
-        #expect(await f.bottles.syncSteamLibrary(for: f.id).isEmpty)
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added.isEmpty)
         #expect(f.bottle.steamSyncedAppIDs ?? [] == [])
         try f.bottles.removeGame(f.bottle.games[0].id, from: f.id)
         try f.record(10, folder: "Half-Life", flags: 6)
-        #expect(await f.bottles.syncSteamLibrary(for: f.id) == ["Counter-Strike", "Half-Life"])
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added == ["Counter-Strike", "Half-Life"])
     }
 
     /// An entry whose name or program is one game's is that game, not the other.
@@ -114,12 +114,12 @@ struct QCSteamTests {
         try f.addWithoutNumber("half-life", "Half-Life/hl.exe")
         try f.install(70, folder: "Half-Life", exe: "hl.exe")
         try f.install(10, folder: "Half-Life", exe: "hl.exe")
-        #expect(await f.bottles.syncSteamLibrary(for: f.id) == ["Counter-Strike"])
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added == ["Counter-Strike"])
         #expect(f.bottle.steamSyncedAppIDs == [70, 10])
         // Removed by hand, it stays away.
         try f.bottles.removeGame(f.bottle.games[0].id, from: f.id)
         try f.record(10, folder: "Half-Life", flags: 6)
-        #expect(await f.bottles.syncSteamLibrary(for: f.id).isEmpty)
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added.isEmpty)
     }
 
     @Test func aNumberedGameBesideOneAddedByHandIsAdded() async throws {
@@ -128,7 +128,7 @@ struct QCSteamTests {
         try f.addWithoutNumber("Counter-Strike", "Half-Life/hl.exe")
         try f.install(70, folder: "Half-Life", exe: "hl.exe")
         try f.install(10, folder: "Half-Life", exe: "hl.exe")
-        #expect(await f.bottles.syncSteamLibrary(for: f.id) == ["Half-Life"])
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added == ["Half-Life"])
         #expect(f.names == ["Counter-Strike", "Half-Life"])
     }
 
@@ -139,7 +139,7 @@ struct QCSteamTests {
         defer { try? fm.removeItem(at: f.folder) }
         try f.addWithoutNumber("My launcher", "Half-Life/launcher.exe")
         try f.install(70, folder: "Half-Life", exe: "hl.exe")
-        #expect(await f.bottles.syncSteamLibrary(for: f.id).isEmpty)
+        #expect(await f.bottles.syncSteamLibrary(for: f.id).added.isEmpty)
         #expect(f.bottle.steamSyncedAppIDs == [70])
     }
 

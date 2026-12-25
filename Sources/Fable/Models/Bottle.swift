@@ -176,6 +176,19 @@ enum BottleStatus: String, Codable, Sendable {
     case broken
 }
 
+/// A game that was deleted in Steam, with everything the user had set for it.
+/// Installing it again puts it back as it was, under the same id, so its
+/// play time is still its own.
+struct ShelvedGame: Codable, Hashable, Sendable {
+    /// Which game it is to Steam. `game.storeAppID` can't say: entries added
+    /// by hand don't have one.
+    var appID: Int
+    var game: Game
+    /// Whether this is the game itself, not a mod's launcher beside it. Only
+    /// the game itself may be pointed at another program Steam starts.
+    var isMain: Bool
+}
+
 /// A Wine prefix and its metadata. Stored on disk as
 /// Bottles/<id>/bottle.json, with the prefix itself at Bottles/<id>/prefix.
 struct Bottle: Codable, Identifiable, Hashable, Sendable {
@@ -209,6 +222,8 @@ struct Bottle: Codable, Identifiable, Hashable, Sendable {
     /// list. A game is added automatically once; after that it's the user's
     /// to keep or remove, and removing it must not bring it back.
     var steamSyncedAppIDs: Set<Int>? = nil
+    /// Games Fable took off the list because they were deleted in Steam.
+    var steamShelvedGames: [ShelvedGame]? = nil
 
     init(
         id: UUID = UUID(),
@@ -284,5 +299,6 @@ struct Bottle: Codable, Identifiable, Hashable, Sendable {
         // it gets re-stamped at the next launch.
         runtime = try? container.decodeIfPresent(BottleRuntime.self, forKey: .runtime)
         steamSyncedAppIDs = try? container.decodeIfPresent(Set<Int>.self, forKey: .steamSyncedAppIDs)
+        steamShelvedGames = try? container.decodeIfPresent([ShelvedGame].self, forKey: .steamShelvedGames)
     }
 }

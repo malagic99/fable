@@ -309,6 +309,7 @@
 "bench.compare.line" = "Compared with %@: %@.";
 
 /* Steam library sync */
+"steam.deleted" = "Deleted in Steam: %@ (in %@). The settings are kept in case you install it again.";
 "steam.auto_added" = "Added from Steam: %@ (in %@).";
 
 /* Engine prepared at launch */

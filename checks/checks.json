@@ -253,6 +253,22 @@
       }
     },
     {
+      "id": "live-steam-deletions",
+      "title": "Which games of a real bottle count as deleted in Steam",
+      "command": ["swift", "test", "--filter", "LiveSteamDeletions"],
+      "needs": [],
+      "usualSeconds": null,
+      "touches": "nothing: it only reads the given bottle",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Components/SteamLibrarySync.swift",
+        "Tests/FableTests/SteamDeletionTests.swift"
+      ],
+      "variables": {
+        "FABLE_STEAM_BOTTLE": "The folder of a bottle, Bottles/<id>"
+      }
+    },
+    {
       "id": "live-engine-downloads",
       "title": "Every engine, from its download to a drawn frame",
       "command": ["swift", "test", "--filter", "everyEngineDownloadsAndDraws"],

@@ -74,6 +74,8 @@ final class BottleManager: ObservableObject {
     /// What each bottle's Steam library looked like at its last sync, so an
     /// unchanged library costs a few file stats and nothing more.
     private var steamLibraryFingerprints: [Bottle.ID: String] = [:]
+    /// What was last looked into for games missing from the Steam library.
+    private var steamDeletionChecks: [Bottle.ID: String] = [:]
 
     let bottlesDirectory: URL
 
@@ -245,6 +247,7 @@ final class BottleManager: ObservableObject {
         // New ids so the two bottles' games stop sharing state; their history
         // is copied, not shared (see `gameIDCopies`).
         clone.games = Self.withFreshGameIDs(source.games)
+        clone.steamShelvedGames = source.steamShelvedGames.map(Self.withFreshGameIDs)
         clone.name = trimmed
         clone.createdAt = .now
         // A copy of a half-made bottle is half-made too, and needs Repair.
@@ -273,6 +276,9 @@ final class BottleManager: ObservableObject {
         for (new, old) in zip(clone.games.map(\.id), source.games.map(\.id)) {
             gameIDCopies[new] = old
         }
+        for (new, old) in zip(clone.steamShelvedGames ?? [], source.steamShelvedGames ?? []) {
+            gameIDCopies[new.game.id] = old.game.id
+        }
         return clone
     }
 
@@ -288,6 +294,7 @@ final class BottleManager: ObservableObject {
         // An archive exported from this Mac carries ids its source bottle
         // still uses.
         imported.games = Self.withFreshGameIDs(imported.games)
+        imported.steamShelvedGames = imported.steamShelvedGames.map(Self.withFreshGameIDs)
         imported.name = dedupedName(unpacked.manifest.originalBottleName)
         imported.createdAt = .now
         imported.status = .ready
@@ -320,6 +327,14 @@ final class BottleManager: ObservableObject {
         games.map { game in
             var copy = game
             copy.id = UUID()
+            return copy
+        }
+    }
+
+    nonisolated static func withFreshGameIDs(_ shelved: [ShelvedGame]) -> [ShelvedGame] {
+        shelved.map { entry in
+            var copy = entry
+            copy.game.id = UUID()
             return copy
         }
     }
@@ -438,42 +453,183 @@ final class BottleManager: ObservableObject {
             ? SteamPaths.clientRoot(inDriveC: driveC) : nil
     }
 
-    /// Adds the games Steam has finished installing in this bottle that
-    /// Fable hasn't seen before, each pointed at the executable Steam's own
-    /// launch data names. Returns the names added. Cheap to call often: it
-    /// does nothing while the Steam library's files are unchanged.
-    func syncSteamLibrary(for id: Bottle.ID) async -> [String] {
+    /// What following a bottle's Steam library changed, by game name.
+    struct SteamChanges: Equatable, Sendable {
+        var added: [String] = []
+        var deleted: [String] = []
+    }
+
+    /// Makes the bottle's list follow its Steam library: games deleted in
+    /// Steam leave it, and games Steam has finished installing join it, each
+    /// pointed at the executable Steam's own launch data names. With `addNew`
+    /// off, only games that left this way come back, and those in `asked`,
+    /// which the user installed from Fable. Cheap to call often: while nothing
+    /// changed it costs a few file looks.
+    func syncSteamLibrary(for id: Bottle.ID, addNew: Bool = true, asked: Set<Int> = []) async -> SteamChanges {
         guard let bottle = bottles.first(where: { $0.id == id }), bottle.status == .ready,
               let root = steamRoot(for: bottle)
-        else { return [] }
+        else { return SteamChanges() }
         let driveC = driveCDirectory(for: bottle)
+        var changes = SteamChanges()
+        changes.deleted = await shelveDeletedSteamGames(bottle, root: root, driveC: driveC)
+        changes.added = await unshelveReturnedSteamGames(id, root: root, driveC: driveC)
 
-        let previous = steamLibraryFingerprints[id]
+        // Looked at again when the list changes too: a game added by hand has
+        // to be recognised while Steam still has its record.
+        let key = Self.steamScanKey(bottles.first { $0.id == id } ?? bottle, addNew: addNew)
+        let previous = asked.isEmpty
+            ? steamLibraryFingerprints[id].flatMap { $0.hasPrefix(key) ? String($0.dropFirst(key.count)) : nil } : nil
         let scan = await Task.detached(priority: .utility) {
             SteamLibrarySync.discoverIfChanged(steamRoot: root, driveC: driveC, previousFingerprint: previous)
         }.value
-        guard let (fingerprint, discovered) = scan else { return [] }
+        guard let (fingerprint, discovered) = scan else { return changes }
 
         // The bottle may have changed while the scan ran.
-        guard let index = bottles.firstIndex(where: { $0.id == id }) else { return [] }
-        let known = bottles[index].steamSyncedAppIDs ?? []
-        let fresh = SteamLibrarySync.newGames(discovered, bottle: bottles[index], known: known)
-        let seen = known.union(SteamLibrarySync.seen(discovered, fresh: fresh, bottle: bottles[index]))
-        if !fresh.isEmpty || seen != known {
-            for game in fresh {
+        guard var current = bottles.first(where: { $0.id == id }) else { return changes }
+        let before = current
+        let known = current.steamSyncedAppIDs ?? []
+        let shelf = (current.steamShelvedGames ?? []).filter(\.isMain)
+        // On the list already, whoever put it there: Fable has to know which
+        // game that is to notice when it's deleted.
+        let onList = discovered.filter { SteamLibrarySync.isListed($0, among: discovered, bottle: current, known: known) }
+        // Games whose own entry is still on the shelf come back whatever else
+        // is in their folder: a mod's launcher there doesn't stand for them.
+        let waiting = discovered.filter { game in
+            shelf.contains { $0.appID == game.appID }
+                && !SteamLibrarySync.isCertainlyListed(game, among: discovered, bottle: current)
+        }
+        let fresh = waiting + SteamLibrarySync.newGames(discovered, bottle: current, known: known.subtracting(asked))
+            .filter { game in
+                !waiting.contains(game)
+                    && (addNew || asked.contains(game.appID) || shelf.contains { $0.appID == game.appID })
+            }
+        var names: [String] = []
+        for game in fresh {
+            // Its entry waits on the shelf, but Steam now starts it with
+            // another program than it did then.
+            if let old = shelf.first(where: { $0.appID == game.appID }) {
+                var back = unshelve([old], in: &current)[0]
+                back.executablePath = game.executablePath
+                current.games[current.games.count - 1] = back
+                names.append(back.name)
+            } else {
                 var added = Game(name: game.name, executablePath: game.executablePath, arguments: game.arguments)
                 added.storeAppID = game.appID
-                bottles[index].games.append(added)
-            }
-            bottles[index].steamSyncedAppIDs = seen
-            do {
-                try save(bottles[index])
-            } catch {
-                return []   // not recorded: the next pass tries again
+                current.games.append(added)
+                names.append(added.name)
             }
         }
-        steamLibraryFingerprints[id] = fingerprint
-        return fresh.map(\.name)
+        let recordable = SteamLibrarySync.seen(discovered, fresh: fresh, bottle: current)
+        let seen = known.union(addNew ? recordable : recordable.intersection((fresh + onList).map(\.appID)))
+        if seen != known { current.steamSyncedAppIDs = seen }
+        if current != before, !replace(current) { return changes }   // not recorded: the next pass tries again
+        steamLibraryFingerprints[id] = Self.steamScanKey(current, addNew: addNew) + fingerprint
+        changes.added += names
+        return changes
+    }
+
+    /// The folders in Steam's library that the bottle's entries start from.
+    private static func steamFolders(_ bottle: Bottle) -> Set<String> {
+        Set(bottle.games.compactMap { SteamAppManifest.installDir(fromExecutablePath: $0.executablePath)?.lowercased() })
+    }
+
+    private static func steamScanKey(_ bottle: Bottle, addNew: Bool) -> String {
+        ([addNew ? "all" : "returning"] + steamFolders(bottle).sorted()).joined(separator: "|") + "||"
+    }
+
+    /// Takes the games deleted in Steam off the bottle's list and keeps them
+    /// on its shelf. Returns their names.
+    private func shelveDeletedSteamGames(_ bottle: Bottle, root: URL, driveC: URL) async -> [String] {
+        let checked = steamDeletionChecks[bottle.id]
+        let (check, deleted) = await Task.detached(priority: .utility) { () -> (String?, [ShelvedGame]) in
+            let missing = SteamLibrarySync.missingPrograms(in: bottle, steamRoot: root, driveC: driveC)
+            guard !missing.isEmpty else { return (nil, []) }
+            // An entry that stays missing isn't looked into again until
+            // something about it, or about Steam's libraries, changes.
+            let libraries = try? FileManager.default.attributesOfItem(atPath: SteamLibrarySync.librariesFile(steamRoot: root).path)
+            let check = ([SteamLibrarySync.fingerprint(steamRoot: root), "\((libraries?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0):\(libraries?[.size] as? Int ?? 0)"]
+                + missing.map { "\($0.id)\($0.executablePath)" }).joined(separator: "|")
+            guard check != checked else { return (check, []) }
+            return (check, SteamLibrarySync.deleted(missing, known: (bottle.steamSyncedAppIDs ?? []).union((bottle.steamShelvedGames ?? []).map(\.appID)),
+                                                   steamRoot: root, driveC: driveC))
+        }.value
+        // The list may have changed meanwhile: only entries that are still the
+        // same go now, and one that was edited is looked at again next time.
+        guard let current = bottles.first(where: { $0.id == bottle.id }) else { return [] }
+        let still = deleted.filter { gone in current.games.contains(gone.game) }
+        guard still.isEmpty || shelve(still, in: bottle.id) else { return [] }
+        steamDeletionChecks[bottle.id] = still.count == deleted.count ? check : nil
+        return still.map(\.game.name)
+    }
+
+    /// Puts shelved games whose own program is back on the list again. Each
+    /// by itself: a mod's launcher returns with the mod, not with its game.
+    private func unshelveReturnedSteamGames(_ id: Bottle.ID, root: URL, driveC: URL) async -> [String] {
+        guard let shelf = bottles.first(where: { $0.id == id })?.steamShelvedGames, !shelf.isEmpty else { return [] }
+        let (back, installed) = await Task.detached(priority: .utility) {
+            let back = SteamLibrarySync.returned(shelf, steamRoot: root, driveC: driveC)
+            return (back, back.isEmpty ? [] : SteamLibrarySync.discover(steamRoot: root, driveC: driveC))
+        }.value
+        guard !back.isEmpty, var current = bottles.first(where: { $0.id == id }) else { return [] }
+        let entries = back.filter { current.steamShelvedGames?.contains($0) == true }
+        // The user made a new entry for that game in the meantime: it replaces the old one.
+        // The program alone doesn't say so, since games and mods can share one. In
+        // doubt both stay: a double entry can be removed, lost settings can't be restored.
+        let replaced = entries.filter { old in
+            let names = [old.game.name] + installed.filter { $0.appID == old.appID }.map(\.name)
+            return current.games.contains { entry in
+                guard entry.executablePath.lowercased() == old.game.executablePath.lowercased() else { return false }
+                if let number = entry.storeAppID { return number == old.appID }
+                return names.contains { $0.caseInsensitiveCompare(entry.name) == .orderedSame }
+            }
+        }
+        current.steamShelvedGames?.removeAll { replaced.contains($0) }
+        let games = unshelve(entries.filter { !replaced.contains($0) }, in: &current)
+        current.steamSyncedAppIDs = (current.steamSyncedAppIDs ?? []).union(entries.map(\.appID))
+        return replace(current) ? games.map(\.name) : []
+    }
+
+    /// Moves entries from the shelf to the end of the list.
+    private func unshelve(_ entries: [ShelvedGame], in bottle: inout Bottle) -> [Game] {
+        let left = (bottle.steamShelvedGames ?? []).filter { !entries.contains($0) }
+        bottle.steamShelvedGames = left.isEmpty ? nil : left
+        var taken = Set(bottles.flatMap(\.games).map(\.id))
+        let games = entries.map { entry in
+            var game = entry.game
+            if taken.contains(game.id) {
+                // Never two games with one id; the history is copied.
+                game.id = UUID()
+                gameIDCopies[game.id] = entry.game.id
+            }
+            taken.insert(game.id)
+            return game
+        }
+        bottle.games += games
+        return games
+    }
+
+    /// Moves games from the list to the shelf. Fable also forgets that it ever
+    /// added them, so installing one again brings it back. (Removing a game by
+    /// hand keeps that memory: it must not return by itself.)
+    private func shelve(_ gone: [ShelvedGame], in id: Bottle.ID) -> Bool {
+        guard var bottle = bottles.first(where: { $0.id == id }) else { return false }
+        let ids = Set(gone.map(\.game.id)), apps = Set(gone.filter(\.isMain).map(\.appID))
+        bottle.games.removeAll { ids.contains($0.id) }
+        bottle.steamSyncedAppIDs?.subtract(apps)
+        // One place on the shelf per game and program: the newest settings count.
+        bottle.steamShelvedGames = (bottle.steamShelvedGames ?? []).filter { old in
+            !gone.contains { $0.appID == old.appID && $0.game.executablePath.lowercased() == old.game.executablePath.lowercased() }
+        } + gone
+        guard replace(bottle) else { return false }
+        steamLibraryFingerprints[id] = nil
+        return true
+    }
+
+    /// Saves `bottle`, and only then shows it.
+    private func replace(_ bottle: Bottle) -> Bool {
+        guard let index = bottles.firstIndex(where: { $0.id == bottle.id }), (try? save(bottle)) != nil else { return false }
+        bottles[index] = bottle
+        return true
     }
 
     /// Finishes any Steam install that downloaded + extracted but stalled on

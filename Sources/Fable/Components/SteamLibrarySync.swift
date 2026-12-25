@@ -161,6 +161,110 @@ enum SteamLibrarySync {
         }
     }
 
+    // MARK: Noticing what is gone
+
+    /// The entries of `bottle` inside Steam's own library whose program isn't
+    /// on disk. Costs one look per Steam game.
+    static func missingPrograms(in bottle: Bottle, steamRoot: URL, driveC: URL) -> [Game] {
+        guard let library = relativePath(of: steamRoot.appending(path: "steamapps/common", directoryHint: .isDirectory), from: driveC)
+        else { return [] }
+        let inside = library.lowercased() + "/"
+        return bottle.games.filter { game in
+            let path = game.executablePath.replacingOccurrences(of: "\\", with: "/")
+            return game.steamAppID == nil && path.lowercased().hasPrefix(inside) && isContained(path)
+                && !FileManager.default.fileExists(atPath: driveC.appending(path: path).path)
+        }
+    }
+
+    /// Those of `missing` that were deleted in Steam. Needs Steam to have
+    /// dropped its record of the game as well: a program that is only missing
+    /// may be updating, broken or on a drive that isn't connected. Left alone
+    /// too: a game Fable can't tie to Steam, and one Steam now keeps in
+    /// another library.
+    static func deleted(_ missing: [Game], known: Set<Int>, steamRoot: URL, driveC: URL) -> [ShelvedGame] {
+        let steamapps = steamRoot.appending(path: "steamapps", directoryHint: .isDirectory)
+        // Unreadable is not the same as empty.
+        guard !missing.isEmpty,
+              let files = try? FileManager.default.contentsOfDirectory(at: steamapps, includingPropertiesForKeys: nil),
+              let elsewhere = appsInOtherLibraries(steamRoot: steamRoot, driveC: driveC)
+        else { return [] }
+        var installed = elsewhere, folders = Set<String>()
+        for file in files {
+            // The name alone counts, so a record that can't be read still protects its game.
+            guard let id = appID(ofManifest: file) else { continue }
+            installed.insert(id)
+            if let text = SteamAppManifest.readText(at: file), let folder = SteamAppManifest.value(of: "installdir", in: text) {
+                folders.insert(folder.lowercased())
+            }
+        }
+
+        // Entries from before Fable noted Steam's number, or added by hand:
+        // Steam's own list of folder names says which game they are.
+        var byFolder: [String: [(id: Int, info: VDFValue)]] = [:]
+        if missing.contains(where: { $0.storeAppID == nil }), !known.isEmpty {
+            for (id, info) in SteamAppInfoCache.entries(for: known, steamRoot: steamRoot) ?? [:] {
+                if let folder = info["config"]?.string("installdir") { byFolder[folder.lowercased(), default: []].append((id, info)) }
+            }
+        }
+        return missing.compactMap { game in
+            guard let folder = SteamAppManifest.installDir(fromExecutablePath: game.executablePath)?.lowercased() else { return nil }
+            // By its own number first: another game may still use the folder.
+            if let id = game.storeAppID {
+                return installed.contains(id) ? nil : ShelvedGame(appID: id, game: game, isMain: true)
+            }
+            guard !folders.contains(folder) else { return nil }
+            // Some games share a folder: then only the program can tell, and
+            // when it doesn't, the entry stays.
+            var apps = byFolder[folder] ?? []
+            if apps.count > 1 { apps = apps.filter { isMain(game, appInfo: $0.info) } }
+            guard apps.count == 1, !installed.contains(apps[0].id) else { return nil }
+            return ShelvedGame(appID: apps[0].id, game: game, isMain: isMain(game, appInfo: apps[0].info))
+        }
+    }
+
+    /// Whether an entry is the game itself: it starts a program Steam starts,
+    /// or still has the name Steam gives the game.
+    static func isMain(_ game: Game, appInfo: VDFValue) -> Bool {
+        if let name = appInfo["common"]?.string("name"), name.caseInsensitiveCompare(game.name) == .orderedSame { return true }
+        guard case .object(let entries)? = appInfo["config"]?["launch"] else { return false }
+        let path = game.executablePath.replacingOccurrences(of: "\\", with: "/").lowercased()
+        guard let common = path.range(of: "steamapps/common/") else { return false }
+        let program = path[common.upperBound...].split(separator: "/").dropFirst().joined(separator: "/")
+        return entries.contains { entry in
+            entry.value.string("executable")?.replacingOccurrences(of: "\\", with: "/").lowercased()
+                .split(separator: "/").joined(separator: "/") == program
+        }
+    }
+
+    /// The app a file in `steamapps` is Steam's record of, by its name.
+    static func appID(ofManifest file: URL) -> Int? {
+        let name = file.lastPathComponent
+        guard name.hasPrefix("appmanifest_"), name.hasSuffix(".acf") else { return nil }
+        return Int(name.dropFirst("appmanifest_".count).dropLast(".acf".count))
+    }
+
+    /// Apps in Steam libraries outside Steam's own folder: what
+    /// `libraryfolders.vdf` lists there, and the records in those folders,
+    /// because the list lags behind when a game is moved. nil when the file is
+    /// there but can't be read: then nothing is known about them.
+    static func appsInOtherLibraries(steamRoot: URL, driveC: URL) -> Set<Int>? {
+        let file = librariesFile(steamRoot: steamRoot), fm = FileManager.default
+        guard fm.fileExists(atPath: file.path) else { return [] }
+        guard let text = SteamAppManifest.readText(at: file),
+              case .object(let libraries)? = SteamKeyValues.parse(text)?.value
+        else { return nil }
+        var apps = Set<Int>()
+        for library in libraries where library.key != "0" {
+            if case .object(let list)? = library.value["apps"] { apps.formUnion(list.compactMap { Int($0.key) }) }
+            if let path = library.value.string("path"), let folder = hostFolder(ofWindowsPath: path, driveC: driveC) {
+                let records = (try? fm.contentsOfDirectory(
+                    at: folder.appending(path: "steamapps", directoryHint: .isDirectory), includingPropertiesForKeys: nil)) ?? []
+                apps.formUnion(records.compactMap(appID(ofManifest:)))
+            }
+        }
+        return apps
+    }
+
     /// Whether an entry of `bottle` already stands for `game`. The folder alone
     /// doesn't say so: Half-Life and Counter-Strike share one. An entry with
     /// Steam's number is that game only. One without (added by hand, or before
@@ -174,6 +278,17 @@ enum SteamLibrarySync {
             let here = discovered.filter { $0.installDir.lowercased() == folder }
             if let id = identity(of: entry, among: here) { return id == game.appID }
             return !here.contains { $0.appID != game.appID && known.contains($0.appID) }
+        }
+    }
+
+    /// Whether an entry of `bottle` is `game` beyond doubt: by Steam's number,
+    /// or without one, by its ``identity(of:among:)``.
+    static func isCertainlyListed(_ game: SteamLibraryGame, among discovered: [SteamLibraryGame], bottle: Bottle) -> Bool {
+        let folder = game.installDir.lowercased(), here = discovered.filter { $0.installDir.lowercased() == folder }
+        return bottle.games.contains { entry in
+            if let id = entry.storeAppID { return id == game.appID }
+            return SteamAppManifest.installDir(fromExecutablePath: entry.executablePath)?.lowercased() == folder
+                && identity(of: entry, among: here) == game.appID
         }
     }
 
@@ -194,11 +309,7 @@ enum SteamLibrarySync {
     static func seen(_ discovered: [SteamLibraryGame], fresh: [SteamLibraryGame], bottle: Bottle) -> Set<Int> {
         Set(discovered.filter { game in
             let folder = game.installDir.lowercased(), here = discovered.filter { $0.installDir.lowercased() == folder }
-            return here.count == 1 || fresh.contains(game) || bottle.games.contains { entry in
-                if let id = entry.storeAppID { return id == game.appID }
-                return SteamAppManifest.installDir(fromExecutablePath: entry.executablePath)?.lowercased() == folder
-                    && identity(of: entry, among: here) == game.appID
-            }
+            return here.count == 1 || fresh.contains(game) || isCertainlyListed(game, among: discovered, bottle: bottle)
         }.map(\.appID))
     }
 
@@ -226,6 +337,22 @@ enum SteamLibrarySync {
         guard let drive = parts.first, drive.count == 2, drive.hasSuffix(":"), !parts.contains("..") else { return nil }
         let link = driveC.deletingLastPathComponent().appending(path: "dosdevices/\(drive.lowercased())")
         return parts.dropFirst().reduce(link.resolvingSymlinksInPath()) { $0.appending(path: $1) }
+    }
+
+    // MARK: Bringing them back
+
+    static func programExists(_ game: Game, driveC: URL) -> Bool {
+        FileManager.default.fileExists(atPath: driveC.appending(path: game.executablePath.replacingOccurrences(of: "\\", with: "/")).path)
+    }
+
+    /// The shelved entries whose own program is back and whose game Steam has
+    /// finished installing. Costs one look per shelved entry.
+    static func returned(_ shelved: [ShelvedGame], steamRoot: URL, driveC: URL) -> [ShelvedGame] {
+        shelved.filter { entry in
+            let record = steamRoot.appending(path: "steamapps/appmanifest_\(entry.appID).acf")
+            return programExists(entry.game, driveC: driveC)
+                && SteamAppManifest.readText(at: record).flatMap(Manifest.parse)?.isFullyInstalled == true
+        }
     }
 
     /// ``discover(steamRoot:driveC:)``, but only when the library changed

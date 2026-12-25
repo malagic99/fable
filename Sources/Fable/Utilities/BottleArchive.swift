@@ -143,6 +143,7 @@ enum BottleArchive {
         var donor = bottle
         donor.games.removeAll { !DonorExport.isSteamClient($0) }
         donor.steamSyncedAppIDs = nil
+        donor.steamShelvedGames = nil
         return donor
     }
 
