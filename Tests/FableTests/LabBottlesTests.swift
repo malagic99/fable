@@ -198,8 +198,10 @@ struct LabBottlesTests {
     /// Something Wine left running kept its output open, and the command waited.
     @Test
     func aHelperThatStaysBehindIsNotWaitedFor() async throws {
+        // `exec`, or a shell that still has the bottle's name stays behind too.
+        // macOS hides that name here, but not on GitHub's machines.
         let bench = try await Bench(then: """
-        [ "$1" = wineboot ] && /usr/bin/env -u WINEPREFIX /bin/sh -c '\(Bench.waitToBeLetGo)' &
+        [ "$1" = wineboot ] && exec /usr/bin/env -u WINEPREFIX /bin/sh -c '\(Bench.waitToBeLetGo)' &
         """)
         let bottle = try await bench.create()
         #expect(bottle.status == .ready && !bench.gaveUp)
