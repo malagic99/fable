@@ -45,6 +45,8 @@ than that. The road there is the Runtime Integrity & Compatibility Lab
   downloads belong to other projects: two were deleted and one renamed in
   December 2026, which broke every new install until v1.4.5.
   `LiveEngineDownloadsTests` checks them all from an empty home.
+  `scripts/check-downloads.py` asks every address without downloading, once a
+  day on GitHub and before each release (its first real run is still to come).
 - **Runtime identity.** Each bottle records and keeps its engine version
   (`BottleRuntime`), with a backed-up, explicit move to a newer one.
 - **Runtime proof (v1.3).** Every engine has a file record checked on demand

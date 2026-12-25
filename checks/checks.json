@@ -21,7 +21,10 @@
         "checks",
         "docs",
         "scripts/build-info.py",
-        "scripts/check.py"
+        "scripts/check-downloads.py",
+        "scripts/check.py",
+        "scripts/release-checks.py",
+        "scripts/release.sh"
       ]
     },
     {
@@ -84,6 +87,25 @@
       "touches": ".build",
       "permission": "free",
       "covers": ["Sources/Fable/App/AppPaths.swift", "Sources/Fable/CommandMode"]
+    },
+    {
+      "id": "download-addresses",
+      "title": "Every file Fable downloads is still at its address",
+      "command": ["scripts/check.py", "run", "download-addresses"],
+      "needs": ["network"],
+      "usualSeconds": null,
+      "timeoutSeconds": 600,
+      "touches": "nothing: it downloads none of the files",
+      "permission": "askFirst",
+      "covers": [
+        ".github/workflows/downloads.yml",
+        "Sources/Fable/Components/DependencyCatalog.swift",
+        "Sources/Fable/Components/SteamCmd.swift",
+        "Sources/Fable/Resources/versions.json",
+        "scripts/check-downloads.py",
+        "scripts/dxmt/pin.env",
+        "scripts/steam-bridge/build.sh"
+      ]
     },
     {
       "id": "engine-sikarugir",

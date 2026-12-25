@@ -27,6 +27,14 @@ final class AppUpdateChecker: ObservableObject {
 
     static let repo = "malagic99/fable"
 
+    private let github: GitHubReleases
+    /// GitHub takes no more requests before then.
+    private var pausedUntil: Date?
+
+    init(github: GitHubReleases = GitHubReleases(repo: AppUpdateChecker.repo)) {
+        self.github = github
+    }
+
     /// `CFBundleShortVersionString`. Falls back to "0" so the comparator
     /// always treats released builds as newer in dev builds.
     nonisolated static let currentVersion: String = {
@@ -51,9 +59,10 @@ final class AppUpdateChecker: ObservableObject {
         }
 
         do {
-            let release = try await Self.fetchLatestRelease(repo: Self.repo)
-            applyResult(release)
+            if let pausedUntil, pausedUntil > .now { throw UpdateError.tooManyRequests(until: pausedUntil) }
+            applyResult(try await Self.fetchLatestRelease(from: github))
         } catch {
+            if case UpdateError.tooManyRequests(let until) = error { pausedUntil = until }
             // Network failure / 404 / private repo are all "unknown" —
             // don't pester the user, just remember the error for the
             // Settings tab to surface if asked.
@@ -99,40 +108,50 @@ final class AppUpdateChecker: ObservableObject {
         available = release
     }
 
-    private struct GitHubRelease: Decodable {
-        let tag_name: String
-        let name: String?
-        let html_url: URL
-        let body: String?
-        let draft: Bool?
-        let prerelease: Bool?
-    }
-
-    nonisolated static func fetchLatestRelease(repo: String) async throws -> Release? {
-        let url = URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=10")!
-        let (data, response) = try await URLSession.shared.data(from: url)
-        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-            throw UpdateError.badResponse("GitHub returned HTTP \(http.statusCode) for \(repo)")
+    /// The newest stable release, however many pre-releases came after it.
+    ///
+    /// Asks for the latest release and for the list. The first alone would do
+    /// if nobody ever marked the wrong release as the latest one. The list
+    /// alone stopped at its 10 newest entries before, so that pre-releases
+    /// could push the stable one out.
+    nonisolated static func fetchLatestRelease(from github: GitHubReleases) async throws -> Release {
+        var found: [GitHubReleases.Release] = []
+        var failure: (any Error)?
+        do {
+            if let latest = try await github.latest() { found.append(latest) }
+        } catch let error as UpdateError {
+            // Asking on would only make it longer.
+            if case .tooManyRequests = error { throw error }
+            failure = error
         }
-        return try parseLatest(fromReleasesJSON: data)
+        do {
+            for page in 1...3 {
+                let (releases, hasMore) = try await github.list(page: page)
+                found += releases
+                if newestStable(in: found) != nil || !hasMore { break }
+            }
+        } catch {
+            failure = error
+        }
+        if let newest = newestStable(in: found) { return newest }
+        // "Up to date" would be a guess.
+        throw failure ?? UpdateError.unexpectedAnswer
     }
 
-    /// Pure parsing step. Picks the first non-draft, non-prerelease
-    /// release in the response (already date-ordered by GitHub).
+    /// Pure parsing step.
     nonisolated static func parseLatest(fromReleasesJSON data: Data) throws -> Release? {
-        let releases = try JSONDecoder().decode([GitHubRelease].self, from: data)
-        for release in releases where release.draft != true && release.prerelease != true {
-            let version = release.tag_name.hasPrefix("v")
-                ? String(release.tag_name.dropFirst())
-                : release.tag_name
-            return Release(
-                tagName: release.tag_name,
-                version: version,
-                displayName: release.name ?? release.tag_name,
-                url: release.html_url,
-                body: release.body ?? ""
-            )
+        newestStable(in: try GitHubReleases.decodeList(data).releases)
+    }
+
+    /// The highest version among the full releases. Other things are released
+    /// in the same place (DXMT builds, test apps): their tags aren't versions.
+    nonisolated private static func newestStable(in releases: [GitHubReleases.Release]) -> Release? {
+        releases.compactMap { release -> Release? in
+            guard release.draft != true, release.prerelease != true,
+                  let version = release.version, let page = release.page else { return nil }
+            return Release(tagName: release.tagName, version: version, displayName: release.name ?? release.tagName,
+                           url: page, body: release.body ?? "")
         }
-        return nil
+        .max { VersionCompare.isNewer($1.version, than: $0.version) }
     }
 }
