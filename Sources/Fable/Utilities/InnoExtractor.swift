@@ -134,7 +134,7 @@ enum InnoExtractor {
     }
 
     /// True when the installer packs its real payload with a custom
-    /// decompressor (ISDone/FreeArc repacks). innoextract can only pull
+    /// decompressor (ISDone/FreeArc). innoextract can only pull
     /// out the shell files — such installers must be *run*, not extracted.
     static func usesCustomUnpacker(_ installer: URL) async -> Bool {
         guard let tool = find() else { return false }

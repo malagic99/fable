@@ -79,12 +79,11 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// from an installed Game Porting Toolkit 4 instead of the one Sikarugir
     /// ships.
     ///
-    /// Apple's GPTK 4 carries a much newer D3DMetal than Sikarugir's bundled
-    /// copy, but binds it to wine-7.7, whose SEH can't unwind modern MSVC C++
-    /// exceptions — so GPTK can't use its own framework for modern titles.
-    /// Sikarugir has the opposite halves: modern Wine, older framework. Pairing
-    /// Sikarugir's Wine with GPTK 4's framework is the matched set neither
-    /// ships, and the exported `GFXT` ABI is a superset, so the dispatch links.
+    /// Only useful with Sikarugir templates before 1.0.31, whose D3DMetal is
+    /// older than GPTK 4's; newer templates already carry it. GPTK 4 binds its
+    /// D3DMetal to wine-7.7, whose SEH can't unwind modern MSVC C++ exceptions.
+    /// This pairs that framework with Sikarugir's Wine; the exported `GFXT` ABI
+    /// is a superset, so the dispatch links.
     ///
     /// Off by default and honestly experimental: matching symbol *names* is not
     /// matching struct layouts, and a mismatch there would surface as
@@ -94,8 +93,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     var sikarugirUsesGPTK4D3DMetal: Bool = false
 
     /// Ask GitHub for a newer Fable release when the app starts (at most once
-    /// an hour). The only network call Fable makes on its own; off keeps it
-    /// silent until you press Check for Updates.
+    /// an hour). Off stops this check until you press Check for Updates; cover
+    /// art has its own switch, `onlineArtwork`.
     var checkForUpdatesAutomatically: Bool = true
     /// Put games on the wall as Steam finishes installing them in a bottle.
     /// Reads Steam's own files on this Mac; no network.

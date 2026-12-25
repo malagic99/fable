@@ -149,9 +149,10 @@ import Testing
     }
 
     @Test
-    func denuvoIsABlockerAndPointsAtStreaming() {
+    func denuvoIsACaveatThatPointsAtSikarugir11AndStreaming() {
         let finding = GameDoctor.diagnose(log: "denuvo").first { $0.id == "doctor-denuvo" }
-        #expect(finding?.severity == .knownBlocker)
+        #expect(finding?.severity == .caveat)
+        #expect(finding?.suggestion.contains("Sikarugir 11") == true)
         #expect(finding?.suggestion.contains("streaming") == true)
     }
 
@@ -186,6 +187,8 @@ import Testing
         #expect(finding.severity == .knownBlocker)
         #expect(finding.detail.contains("GPTK and Sikarugir"))
         #expect(finding.suggestion.contains("Stop switching backends"))
+        // Not an absolute verdict: the Wine 11 engine is worth one try.
+        #expect(finding.suggestion.contains("Sikarugir 11"))
     }
 
     // ——— Naming the culprit DLL ———

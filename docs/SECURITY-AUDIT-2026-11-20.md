@@ -2,7 +2,7 @@
 
 Scope: everything changed since the first audit (`docs/SECURITY-AUDIT-2026-11.md`, at `26f6733`) — about 6,200 lines in 75 files — plus a re-check of that audit's claims. `main` at `48b2ef5` (v1.3.1). Three independent reviewers read the code (untrusted-data parsers; downloads and processes; privacy and data); every finding below was then checked again.
 
-**Status:** findings 1–5 are fixed — 1 and 3 in **v1.3.2**, 2, 4 and 5 in **v1.3.3** (both released 2026-11-20). This report stayed out of the public repository until they had shipped. Findings 6–14 are open. Checking the donor-export fix on a real bottle also turned up a bug outside the scan's list; it's described under "Found while fixing" below.
+**Status:** findings 1–5 are fixed — 1 and 3 in **v1.3.2**, 2, 4 and 5 in **v1.3.3** (both released 2026-11-20). This report stayed out of the public repository until they had shipped. Findings 6–8 are fixed in **v1.3.4**; 9–14 were open when this was written. Checking the donor-export fix on a real bottle also turned up a bug outside the scan's list; it's described under "Found while fixing" below.
 
 Threat model unchanged from the first audit: Wine is not a sandbox, so "a bottle runs Windows code" is not a finding. Findings are things that go further — file access outside the bottle without launching anything, crashes from crafted input, or behaviour contrary to what the interface promises.
 
@@ -57,7 +57,7 @@ Unchanged: Microsoft redistributables unverified (Authenticode check needed); th
 
 ## What's next
 
-1. ~~#6–#8~~ — fixed on main (#137), not yet in a release.
+1. ~~#6–#8~~ — fixed in v1.3.4 (#137).
 2. **#9–#14** as small follow-ups; #12 and #13 are mostly wording.
 
 Every fix shipped so far comes with tests that were run against the code before the fix and failed there.

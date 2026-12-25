@@ -6,7 +6,7 @@ import GameController
 ///
 /// The plain-float trigger setters aren't in GameController's Swift overlay, so
 /// we bridge to the ObjC selectors (which exist) via an `@objc` protocol and
-/// `AnyObject` dynamic dispatch. See memory: fable-dualsense-triggers.
+/// `AnyObject` dynamic dispatch.
 @objc private protocol DSAdaptiveTrigger {
     @objc optional func setModeWeapon(withStartPosition s: Float, endPosition e: Float, resistiveStrength r: Float)
     @objc optional func setModeFeedback(withStartPosition s: Float, resistiveStrength r: Float)

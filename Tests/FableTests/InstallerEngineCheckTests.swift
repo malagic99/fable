@@ -4,8 +4,8 @@ import Testing
 
 @Suite("Installer engine 32-bit check")
 struct InstallerEngineCheckTests {
-    /// What the 32-bit canary wrote on the installer engine (CrossOver 24
-    /// engine 24.0.7_7), 2026-12-19.
+    /// What the 32-bit canary wrote on the installer engine (version
+    /// 24.0.7_7), 2026-12-19.
     private let passingOutput = """
         fable-canary 1
         pe=ok bits=32

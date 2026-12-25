@@ -3,8 +3,8 @@ import SwiftUI
 
 /// One thing the compatibility scanner noticed about a game install
 /// that the user should know about *before* spending an hour debugging
-/// a crash. Forms the foundation of Smart Bottle — same Finding shape
-/// will later feed the log-pattern matcher (Tier 3 Day 54).
+/// a crash. Forms the foundation of Smart Bottle; the log-pattern
+/// matcher (``GameDoctor``) uses the same shape.
 struct CompatibilityFinding: Hashable, Sendable, Identifiable {
     enum Severity: String, Codable, Hashable, Sendable {
         /// Worth knowing about but not a real obstacle.

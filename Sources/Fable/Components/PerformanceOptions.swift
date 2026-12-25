@@ -2,7 +2,7 @@ import Foundation
 
 /// Per-bottle performance toggles applied at game launch via env vars.
 /// Backend-agnostic — the launcher decides which ones make sense per
-/// graphics backend (e.g. MetalFX only matters when GPTK is active).
+/// graphics backend (e.g. MetalFX only matters on the D3DMetal backends).
 struct PerformanceOptions: Codable, Hashable, Sendable {
     /// Apple's built-in Metal performance HUD (FPS / frametime / GPU%).
     /// Activated by `MTL_HUD_ENABLED=1` in the game's environment.
@@ -10,7 +10,7 @@ struct PerformanceOptions: Codable, Hashable, Sendable {
 
     /// GPTK/D3DMetal 4 MetalFX upscaler. Lets games render at lower
     /// internal resolution and upscale via Metal's neural upscaler.
-    /// Only honored by the GPTK backend.
+    /// Only honored by the D3DMetal backends (Sikarugir, GPTK).
     var metalFXUpscaling: Bool = false
 
     /// Frame-rate cap in FPS. nil = uncapped.
@@ -95,11 +95,12 @@ struct PerformanceOptions: Codable, Hashable, Sendable {
 
     /// Env additions specific to the GPTK/D3DMetal backend.
     ///
-    /// Var names verified by strings-dump of every D3DMetal binary we ship —
+    /// Variable names checked on 2026-07-12 against the strings in the D3DMetal
+    /// of Sikarugir 1.x, GPTK 3.0-3 and GPTK 4.0 (Fable doesn't ship D3DMetal) —
     /// the previous D3DM_USE_METALFX_UPSCALER / D3DM_FRAME_RATE_LIMIT appear
     /// in none of them (silent no-ops). D3DM_MAX_FPS exists in GPTK 4.0+
     /// only; older D3DMetal ignores it, matching the old behavior. Full
-    /// inventory: wine-quirks.md, "D3DMetal env vars".
+    /// inventory: wine-quirks.md, "D3DMetal environment variables".
     func gptkEnvironment() -> [String: String] {
         var env: [String: String] = [:]
         if metalFXUpscaling {

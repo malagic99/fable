@@ -115,7 +115,7 @@
 "backend.display.off"         = "Built-in Wine — DirectX 9–11, older games";
 "backend.display.dxmt"        = "DXMT — DirectX 10/11 → Metal";
 "backend.display.gptk"        = "Apple GPTK — DirectX → Metal (legacy, Wine 7.7)";
-"backend.display.dxvk"        = "DXVK + vkd3d — DirectX → Vulkan → Metal";
+"backend.display.dxvk"        = "DXVK — DirectX 9–11 → Vulkan → Metal";
 "backend.display.crossover"   = "CrossOver — uses your installed copy (paid)";
 "backend.display.sikarugir"   = "Sikarugir — DirectX 12 + Steam → Metal (free)";
 "backend.display.sikarugir11" = "Sikarugir 11 — Wine 11 + D3DMetal, for newer Denuvo games (free)";
@@ -460,7 +460,7 @@
 /* Open Steam Window (Wine 10) */
 "steam_window.no_client" = "“%@” has no Steam client to open.";
 "steam_window.stuck_footer" = "For downloads stuck at “installing files”. Runs automatically when you open this bottle.";
-"steam_window.footer" = "Steam's window can't draw on this bottle's Wine 11 engine (a bug in Sikarugir's build). Open Steam Window runs this bottle's Steam on Wine 10 instead, so you can browse, download and change settings. Finish Stuck Steam Downloads is for downloads stuck at “installing files”.";
+"steam_window.footer" = "Steam's window can't draw on this bottle's Wine 11 engine (seen with Sikarugir 11.0_1; the cause isn't known yet). Open Steam Window runs this bottle's Steam on Wine 10 instead, so you can browse, download and change settings. Finish Stuck Steam Downloads is for downloads stuck at “installing files”.";
 "steam_window.confirm" = "Fable runs this bottle's Steam on the Wine 10 engine, where its window draws. Your bottle's settings don't change.\n\nGames you start from that Steam window run on Wine 10 too. To play, press Play in Fable: it closes this Steam window first, and the game runs on this bottle's own engine.";
 
 /* Installer engine 32-bit check */

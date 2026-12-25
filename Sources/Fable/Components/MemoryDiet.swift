@@ -33,9 +33,10 @@ enum MemoryDiet {
     }
 
     /// Dedicated-VRAM figure (MB) to advertise on backends that let us
-    /// correct the report (DXVK; D3DMetal has no such knob — it hardwires
-    /// Metal's ~3/4-of-RAM working set, verified by strings-dump of every
-    /// D3DMetal generation we ship). A quarter of unified memory leaves the
+    /// correct the report (DXVK; D3DMetal's figure appears to follow
+    /// Metal's ~3/4-of-RAM working set, and we found no setting for it in the
+    /// D3DMetal of Sikarugir 1.x, GPTK 3.0-3 or GPTK 4.0, checked
+    /// 2026-07-12). A quarter of unified memory leaves the
     /// game's own CPU side, macOS, and Wine room in the same pool; clamped
     /// so small machines still pass min-spec checks and big ones don't
     /// re-inflate the budget.

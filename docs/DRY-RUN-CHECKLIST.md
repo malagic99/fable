@@ -1,5 +1,8 @@
 # Cold-Start Dry-Run Checklist (the 1.0 gate)
 
+> Written for v0.23.1 (July 2026). Since v1.2 Fable downloads its engine itself,
+> so skip the Sikarugir steps in section 2.
+
 Goal: prove a stranger's first hour works, using a **fresh macOS user
 account** on this Mac. A fresh account shares `/Applications` but has its own
 `~/Library` — which is exactly the surface Fable and Sikarugir live on, so it

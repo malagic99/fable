@@ -119,7 +119,7 @@ import Testing
     func handlesUE4WindowsNoEditorAndBackslashPaths() throws {
         let driveC = try tempDriveC()
         defer { try? fm.removeItem(at: driveC.deletingLastPathComponent()) }
-        try plantUEGame(driveC: driveC, installDir: "VotV", project: "VotV", platform: "WindowsNoEditor", user: "markoalagic")
+        try plantUEGame(driveC: driveC, installDir: "VotV", project: "VotV", platform: "WindowsNoEditor", user: "player")
         // Windows-style stored path.
         let ini = MemoryDietLocator.engineINI(driveC: driveC, executablePath: #"VotV\VotV.exe"#)
         #expect(ini?.lastPathComponent == "Engine.ini")

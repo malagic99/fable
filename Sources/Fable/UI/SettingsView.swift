@@ -413,7 +413,7 @@ private struct AdvancedSettingsTab: View {
                 Text(sikarugirManager.shipsGPTK4
                      ? L10n.string("settings.gptk4.already_included")
                      : gptk4Available
-                     ? "Apple's Game Porting Toolkit 4 ships a much newer D3DMetal than Sikarugir does, but ties it to a Wine too old for modern games. This pairs GPTK 4's renderer with Sikarugir's modern Wine — a combination neither project ships, and one that isn't tested the way the stock pairing is. If a game starts misbehaving, turn this off: Sikarugir's own renderer is kept and restored."
+                     ? "Apple's Game Porting Toolkit 4 has a newer D3DMetal than older Sikarugir engines, but ties it to a Wine too old for modern games. This pairs GPTK 4's renderer with Sikarugir's Wine. It isn't tested the way the stock pairing is. If a game starts misbehaving, turn this off: Sikarugir's own renderer is kept and restored."
                      : "Needs Game Porting Toolkit 4 installed. GPTK 3's renderer is too old to pair with Sikarugir's Wine, so this stays off.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

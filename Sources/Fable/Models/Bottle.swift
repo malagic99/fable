@@ -1,6 +1,6 @@
 import Foundation
 
-/// Windows version a bottle reports to programs (applied via winecfg on Day 3).
+/// Windows version a bottle reports to programs (applied via winecfg).
 enum WindowsVersion: String, Codable, CaseIterable, Identifiable, Sendable {
     case win11
     case win10
@@ -17,7 +17,7 @@ enum WindowsVersion: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// A game installed inside a bottle. Populated by the game installer (Day 4).
+/// A game installed inside a bottle. Populated by the game installer.
 struct Game: Codable, Identifiable, Hashable, Sendable {
     var id: UUID
     var name: String
@@ -96,8 +96,8 @@ struct Game: Codable, Identifiable, Hashable, Sendable {
 /// |----------------------------------------|--------------|------------------------------|
 /// | Older DirectX 9–11 (1999–2012)         | `.off`       | Wine's built-in wined3d is enough |
 /// | DirectX 10/11 (2012–2020)              | `.dxmt`      | Best D3D11→Metal, modern Wine|
-/// | DirectX 12 / modern AAA / Steam client | `.sikarugir` | Free matched Wine-10 + D3DMetal: modern SEH + D3D12→Metal, and the only free path that renders Steam's CEF |
-/// | Vulkan-friendly / DXVK titles          | `.dxvk`      | DirectX→Vulkan→Metal, modern Wine |
+/// | DirectX 12 / modern AAA / Steam client | `.sikarugir` | Free matched Wine-10 + D3DMetal: modern SEH + D3D12→Metal, and it renders Steam's CEF client |
+/// | Vulkan-friendly / DXVK titles          | `.dxvk`      | DirectX 9–11→Vulkan→Metal, modern Wine |
 /// | You already own CrossOver              | `.crossover` | Routes through its engine     |
 /// | Denuvo titles Wine 10 can't start      | `.sikarugir11` | Sikarugir's Wine 11 engine + its D3DMetal renderer, downloaded by Fable |
 /// | Legacy fallback                        | `.gptk`      | Apple GPTK on Wine 7.7 — superseded by `.sikarugir` for anything needing modern SEH |
@@ -114,17 +114,16 @@ enum GraphicsBackend: String, Codable, CaseIterable, Identifiable, Sendable {
     /// the GPTK Wine (7.7 base) — can't unwind modern MSVC SEH, so it's a
     /// LEGACY fallback now superseded by `.sikarugir` for modern titles.
     case gptk
-    /// DXVK + vkd3d-proton: D3D9/10/11 via DXVK and D3D12 via vkd3d,
-    /// both → Vulkan → MoltenVK → Metal, on modern Wine (11.10). Higher
-    /// overhead than D3DMetal but a solid Vulkan-path alternative.
+    /// DXVK: D3D9/10/11 → Vulkan → MoltenVK → Metal, on Wine 11.10. D3D12
+    /// would need vkd3d-proton, which has no production macOS support.
     case dxvk
-    /// Route through the user's installed CrossOver (when present).
-    /// Same D3DMetal class of result; requires the paid app.
+    /// Route through the user's installed CrossOver (when present), with
+    /// the D3DMetal it includes. Needs the paid app.
     case crossover
     /// Sikarugir: free matched Wine-10.0 + D3DMetal pair. Modern SEH
     /// (unwinds modern C++ throws GPTK's wine-7.7 can't) AND real
-    /// D3D12→Metal — and, with the D3DMetal framework wired, the only
-    /// free backend that renders Steam's CEF client. The modern flagship.
+    /// D3D12→Metal. With the D3DMetal framework wired it also renders
+    /// Steam's CEF client. The default backend.
     case sikarugir
     /// Sikarugir's Wine 11 engine + the D3DMetal renderer built for it,
     /// downloaded by Fable. For games Wine 10 can't run — newer Denuvo builds
@@ -267,7 +266,7 @@ struct Bottle: Codable, Identifiable, Hashable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         windowsVersion = try container.decode(WindowsVersion.self, forKey: .windowsVersion)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
-        // Fields added after Day 2 get defaults so older bottles keep working.
+        // Fields added later get defaults so older bottles keep working.
         status = try container.decodeIfPresent(BottleStatus.self, forKey: .status) ?? .ready
         games = try container.decodeIfPresent([Game].self, forKey: .games) ?? []
         if let backend = try container.decodeIfPresent(GraphicsBackend.self, forKey: .graphicsBackend) {
@@ -282,7 +281,7 @@ struct Bottle: Codable, Identifiable, Hashable, Sendable {
         if let perf = try container.decodeIfPresent(PerformanceOptions.self, forKey: .performance) {
             performance = perf
         } else {
-            // Pre-Day 12 bottles only carried a frame-rate cap on DXMTConfig.
+            // Older bottles only carried a frame-rate cap on DXMTConfig.
             var migrated = PerformanceOptions()
             migrated.frameRateCap = dxmtConfig.maxFrameRate
             performance = migrated

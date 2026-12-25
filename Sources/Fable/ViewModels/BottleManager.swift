@@ -28,7 +28,7 @@ enum BottleError: LocalizedError, Equatable {
 
 /// Owns the list of bottles and their on-disk representation.
 /// Each bottle is a directory Bottles/<id>/ containing bottle.json;
-/// the Wine prefix is created at Bottles/<id>/prefix on Day 3.
+/// the Wine prefix is created at Bottles/<id>/prefix.
 @MainActor
 final class BottleManager: ObservableObject {
     @Published private(set) var bottles: [Bottle] = []

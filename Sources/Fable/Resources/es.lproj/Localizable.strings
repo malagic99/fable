@@ -412,7 +412,7 @@
 "backend.display.off"         = "Wine integrado — DirectX 9–11, juegos antiguos";
 "backend.display.dxmt"        = "DXMT — DirectX 10/11 → Metal";
 "backend.display.gptk"        = "Apple GPTK — DirectX → Metal (heredado, Wine 7.7)";
-"backend.display.dxvk"        = "DXVK + vkd3d — DirectX → Vulkan → Metal";
+"backend.display.dxvk"        = "DXVK — DirectX 9–11 → Vulkan → Metal";
 "backend.display.crossover"   = "CrossOver — usa tu copia instalada (de pago)";
 "backend.display.sikarugir"   = "Sikarugir — DirectX 12 + Steam → Metal (gratis)";
 "backend.display.sikarugir11" = "Sikarugir 11 — Wine 11 + D3DMetal, para juegos con Denuvo reciente (gratis)";
@@ -898,7 +898,7 @@
 /* Open Steam Window (Wine 10) */
 "steam_window.no_client" = "“%@” no tiene un cliente de Steam que abrir.";
 "steam_window.stuck_footer" = "Para descargas atascadas en “instalando archivos”. Se ejecuta automáticamente al abrir esta botella.";
-"steam_window.footer" = "La ventana de Steam no se puede dibujar con el motor Wine 11 de esta botella (un fallo de la versión de Sikarugir). Abrir ventana de Steam ejecuta el Steam de esta botella en Wine 10, para que puedas explorar, descargar y cambiar ajustes. Terminar descargas atascadas es para descargas atascadas en “instalando archivos”.";
+"steam_window.footer" = "La ventana de Steam no se puede dibujar con el motor Wine 11 de esta botella (visto con Sikarugir 11.0_1; aún no se conoce la causa). Abrir ventana de Steam ejecuta el Steam de esta botella en Wine 10, para que puedas explorar, descargar y cambiar ajustes. Terminar descargas atascadas es para descargas atascadas en “instalando archivos”.";
 "steam_window.confirm" = "Fable ejecuta el Steam de esta botella con el motor Wine 10, donde su ventana sí se dibuja. Los ajustes de la botella no cambian.\n\nLos juegos que inicies desde esa ventana de Steam también se ejecutan en Wine 10. Para jugar, pulsa Jugar en Fable: primero cierra esta ventana de Steam y el juego usa el motor propio de esta botella.";
 "Open Steam Window" = "Abrir ventana de Steam";
 "Open on Wine 10" = "Abrir en Wine 10";

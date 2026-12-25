@@ -90,7 +90,7 @@ import Testing
             crossOverAvailable: true,
             sikarugirAvailable: true
         )
-        #expect(result == .sikarugir, "Sikarugir is free with the same capability — wins over paid CrossOver")
+        #expect(result == .sikarugir, "Sikarugir is the path Fable downloads and tests, so it comes first")
     }
 
     @Test
@@ -146,8 +146,8 @@ import Testing
     }
 
     @Test
-    func realFirstLightScenarioRoutesToSikarugir() {
-        // The actual 007 First Light fingerprint, with Sikarugir present.
+    func combinedFindingsRouteToSikarugir() {
+        // Several findings at once, with Sikarugir present.
         let result = CompatibilityScanner.recommendedBackend(
             for: [
                 finding(id: "streamline"),
@@ -159,6 +159,6 @@ import Testing
             crossOverAvailable: true,
             sikarugirAvailable: true
         )
-        #expect(result == .sikarugir, "The whole saga's resolution: First Light → Sikarugir")
+        #expect(result == .sikarugir, "Streamline and DirectStorage with Sikarugir → Sikarugir")
     }
 }

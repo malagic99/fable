@@ -214,11 +214,11 @@ import Testing
             for: [finding(id: "repack-install", severity: .info)],
             crossOverAvailable: false
         )
-        #expect(result == .gptk, "Repack tag alone shouldn't push off GPTK")
+        #expect(result == .gptk, "A repackaged-copy tag alone shouldn't push off GPTK")
     }
 
     @Test
-    func combinedRealisticFirstLightFindingsRouteToDXVK() {
+    func combinedFindingsRouteToDXVK() {
         let result = CompatibilityScanner.recommendedBackend(
             for: [
                 finding(id: "streamline"),
@@ -229,6 +229,6 @@ import Testing
             ],
             crossOverAvailable: false
         )
-        #expect(result == .dxvk, "Today's 007 First Light scenario without CrossOver → DXVK")
+        #expect(result == .dxvk, "Streamline and DirectStorage without CrossOver → DXVK")
     }
 }

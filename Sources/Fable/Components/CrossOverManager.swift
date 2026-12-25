@@ -14,12 +14,9 @@ enum CrossOverError: LocalizedError {
     }
 }
 
-/// Detects CrossOver's app bundle and exposes its wine binary for use
-/// as a Fable graphics backend. CrossOver bundles wine 9+ AND Apple's
-/// licensed D3DMetal in a version-matched pair — modern SEH for games
-/// that fail under GPTK's wine 7.7, plus the D3DMetal optimization
-/// layer. The trade-off is CrossOver is paid ($74/yr); we can't ship
-/// it, only use it when the user has it installed.
+/// Finds the CrossOver app the user has installed and uses its Wine as a
+/// Fable graphics backend. CrossOver is CodeWeavers' commercial product,
+/// with its own Wine and Apple's D3DMetal. Fable never bundles or changes it.
 @MainActor
 final class CrossOverManager: ObservableObject {
     /// Canonical install location. `/usr/local` style installs aren't

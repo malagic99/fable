@@ -412,7 +412,7 @@
 "backend.display.off"         = "Wine integrado — DirectX 9–11, jogos antigos";
 "backend.display.dxmt"        = "DXMT — DirectX 10/11 → Metal";
 "backend.display.gptk"        = "Apple GPTK — DirectX → Metal (legado, Wine 7.7)";
-"backend.display.dxvk"        = "DXVK + vkd3d — DirectX → Vulkan → Metal";
+"backend.display.dxvk"        = "DXVK — DirectX 9–11 → Vulkan → Metal";
 "backend.display.crossover"   = "CrossOver — usa sua cópia instalada (pago)";
 "backend.display.sikarugir"   = "Sikarugir — DirectX 12 + Steam → Metal (grátis)";
 "backend.display.sikarugir11" = "Sikarugir 11 — Wine 11 + D3DMetal, para jogos com Denuvo recente (grátis)";
@@ -898,7 +898,7 @@
 /* Open Steam Window (Wine 10) */
 "steam_window.no_client" = "“%@” não tem um cliente Steam para abrir.";
 "steam_window.stuck_footer" = "Para downloads travados em “instalando arquivos”. É executado automaticamente ao abrir esta garrafa.";
-"steam_window.footer" = "A janela da Steam não consegue ser desenhada com o motor Wine 11 desta garrafa (um bug da versão do Sikarugir). Abrir janela da Steam executa a Steam desta garrafa no Wine 10, para você navegar, baixar e mudar ajustes. Concluir downloads travados é para downloads travados em “instalando arquivos”.";
+"steam_window.footer" = "A janela da Steam não consegue ser desenhada com o motor Wine 11 desta garrafa (visto com o Sikarugir 11.0_1; a causa ainda não é conhecida). Abrir janela da Steam executa a Steam desta garrafa no Wine 10, para você navegar, baixar e mudar ajustes. Concluir downloads travados é para downloads travados em “instalando arquivos”.";
 "steam_window.confirm" = "O Fable executa a Steam desta garrafa com o motor Wine 10, onde a janela dela é desenhada. Os ajustes da garrafa não mudam.\n\nJogos que você abrir por essa janela da Steam também rodam no Wine 10. Para jogar, clique em Jogar no Fable: ele fecha esta janela da Steam primeiro, e o jogo usa o motor próprio desta garrafa.";
 "Open Steam Window" = "Abrir janela da Steam";
 "Open on Wine 10" = "Abrir no Wine 10";

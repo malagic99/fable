@@ -125,7 +125,7 @@ struct GOGInstallView: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 if isRepack {
-                    // Extraction can't unpack repacks — running is the
+                    // Extraction can't open a custom unpacker — running is the
                     // only viable path.
                     Button("Extract Shell Only") { startExtraction(shellOnly: true) }
                     Button("Run Installer") {

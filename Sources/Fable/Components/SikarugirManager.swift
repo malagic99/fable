@@ -23,19 +23,17 @@ enum SikarugirError: LocalizedError {
     }
 }
 
-/// The breakthrough D3D12-on-Metal backend: Sikarugir ships a modern
-/// Wine (10.0) engine PLUS a D3DMetal renderer whose dispatch DLLs are
-/// recompiled against that same wine. This is the matched pair Apple's
-/// GPTK lacks — GPTK binds D3DMetal to wine-7.7 whose SEH can't unwind
-/// modern MSVC C++ exceptions (the 007 First Light int3 wall).
+/// Runs games on Sikarugir's Wine 10 engine and a D3DMetal renderer whose
+/// dispatch DLLs are built against that same Wine. GPTK pairs D3DMetal with
+/// Wine 7.7, which can't unwind the C++ exceptions of modern MSVC builds.
 ///
 /// Fable doesn't ship any of this (D3DMetal.framework is Apple's). It
 /// downloads the engine and the template that carries the renderer from
 /// Sikarugir's own GitHub releases, pinned by SHA-256 in versions.json — the
-/// same files the Sikarugir app fetches for itself — extracts the GPL wine
+/// same files the Sikarugir app fetches for itself — extracts the LGPL wine
 /// engine into its own component dir, and overlays the d3dmetal renderer
-/// onto it. Until v1.2 both came from the user's Sikarugir install, which
-/// exists only as a Homebrew cask: a Terminal wall before the first game.
+/// onto it. Until v1.2 both came from the user's Sikarugir install, a
+/// Homebrew cask: a Terminal step before the first game.
 /// That install is still read as a fallback when the catalog has no entry.
 @MainActor
 final class SikarugirManager: ObservableObject {
@@ -531,9 +529,8 @@ final class SikarugirManager: ObservableObject {
     /// alone proves nothing — only a framework that exports GPTK 4's
     /// additional `IUnknownIface` symbol is new enough to pair with modern
     /// Wine. Checked by symbol rather than by version string because the
-    /// component directory is named for the Wine build, not the framework, and
-    /// on this machine a directory labelled `3.0-3` already held GPTK 4's
-    /// framework after a hand-injection.
+    /// component directory is named for the Wine build, not the framework: a
+    /// directory labelled `3.0-3` can hold GPTK 4's framework.
     func gptk4Framework() -> URL? {
         guard let root = componentManager.installedDirectory(for: GPTKManager.componentID) else {
             return nil
@@ -683,14 +680,14 @@ final class SikarugirManager: ObservableObject {
     /// `os_sync_wait_on_address`, so those threads block properly — measured
     /// 411%→32% CPU and 0→60+ Mbps on a stuck 30 GB download. The Sikarugir
     /// wine supports both; we deliberately override its esync default.
-    /// See memory fable-steam-install-wow64-gap.
+    /// See docs/wine-quirks.md.
     ///
     /// `D3DMETAL_FRAMEWORK_PATH` is the load-bearing piece: the d3dmetal
     /// dispatch (d3d11.so) dlopens D3DMetal via this env var, falling back
     /// to /System/Library/Frameworks (where it isn't). Without it the
     /// Metal client surface is never created, so anything using the GPU
     /// compositor — most visibly Steam's CEF login — renders as a black
-    /// square. Discovered 2026-06-24; see memory fable-winemac-drv-gap.
+    /// square. Discovered 2026-06-24; see docs/wine-quirks.md.
     /// `CX_APPLEGPTK_LIBD3DSHARED_PATH` points at the shared GPTK lib the
     /// dispatch also needs. Both files ship inside the bundle's
     /// `lib/external` (staged from Sikarugir's renderer at install).
