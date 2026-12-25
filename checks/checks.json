@@ -309,6 +309,24 @@
       }
     },
     {
+      "id": "live-controllers",
+      "title": "What Fable says about controllers for the games of a real bottle",
+      "command": ["swift", "test", "--filter", "LivePads"],
+      "needs": [],
+      "usualSeconds": null,
+      "touches": "nothing: it only reads the given bottle",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/Components/ControllerRouting.swift",
+        "Sources/Fable/Components/ControllerStatus.swift",
+        "Sources/Fable/Utilities/PEInfo.swift",
+        "Tests/FableTests/ControllerStatusTests.swift"
+      ],
+      "variables": {
+        "FABLE_PADS_BOTTLE": "The folder of a bottle, Bottles/<id>"
+      }
+    },
+    {
       "id": "live-engine-download",
       "title": "Wine 10 on a Mac with no Homebrew",
       "command": ["swift", "test", "--filter", "LiveEngineDownloadTests"],

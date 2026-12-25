@@ -641,6 +641,7 @@ final class GameLauncher: ObservableObject {
         }
 
         try refuseWhileInstalling(bottle)
+        try refuseWhileExporting(bottle)
         // Pressing Play again while this launch is still working on it.
         guard beginLaunch(game, in: bottle) else { return }
         defer { endLaunch(game) }
@@ -682,6 +683,10 @@ final class GameLauncher: ObservableObject {
         await drainForeignServersIfIdle(
             for: fresh, runtime: prepared.graphicsBackend ?? fresh.graphicsBackend
         )
+
+        // An export can have begun since the check at the top, and what
+        // follows writes to the registry.
+        try refuseWhileExporting(bottle)
 
         // Cold bottle (no live server after the drain) → safe to repair the
         // user.reg keyboard layout that crashes WPF apps on non-US locales.
@@ -1003,7 +1008,8 @@ final class GameLauncher: ObservableObject {
     func controllerDecision(for game: Game, in bottle: Bottle) -> ControllerRouting.Decision? {
         guard let deps else { return nil }
         return ControllerRouting.decision(
-            for: game, in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle))
+            for: game, in: bottle, driveC: deps.bottleManager.driveCDirectory(for: bottle),
+            pad: HIDControllerScanner.playStationPadLink(in: HIDControllerScanner.scan()))
     }
 
     /// Sets winebus's mode for `game` before its launch. A cold bottle gets
@@ -1014,18 +1020,119 @@ final class GameLauncher: ObservableObject {
         guard let deps, let decision = controllerDecision(for: game, in: bottle) else { return }
         controllerChecked.insert(game.id)
         let prefix = deps.bottleManager.prefixDirectory(for: bottle)
-        let current = WineManager.currentPlayStationPadsAsXInput(at: prefix) ?? false
-        if current != decision.route.disableHidraw {
-            if bottleIsIdle {
-                deps.wineManager.writePlayStationPadsAsXInputOffline(decision.route.disableHidraw, at: prefix)
-            } else if decision.isGameSpecific {
-                deps.toastCenter.advise(Self.controllerMismatchMessage(
-                    game: game.name, bottle: bottle.name, route: decision.route), style: .error)
-                return
+        let engine = game.graphicsBackend ?? bottle.graphicsBackend
+        let step = ControllerRouting.step(
+            for: decision, onDisk: WineManager.currentPlayStationPadsAsXInput(at: prefix),
+            bottleIsIdle: bottleIsIdle, engine: engine)
+        switch step {
+        case .keep:
+            controllerNotSaved.remove(bottle.id)
+        case .write:
+            if deps.wineManager.writePlayStationPadsAsXInputOffline(decision.route.disableHidraw, at: prefix) {
+                controllerNotSaved.remove(bottle.id)
+            } else {
+                // The game still starts: most play fine without a controller.
+                controllerNotSaved.insert(bottle.id)
+                // On an engine where no mode helps, say that instead.
+                if ControllerRouting.advice(for: decision, step: step, engine: engine) != .engine {
+                    deps.toastCenter.advise(L10n.string("controller.problem.not_saved"), style: .error)
+                    return
+                }
             }
+        case .tooLate:
+            break
         }
-        adviseEngine(for: game, in: bottle, decision: decision)
-        adviseBluetooth(for: game, decision: decision)
+        adviseController(for: game, in: bottle, decision: decision, step: step)
+    }
+
+    /// Bottles whose controller mode couldn't be written at the last launch.
+    private var controllerNotSaved: Set<Bottle.ID> = []
+
+    private func isIdle(_ bottle: Bottle) async -> Bool {
+        guard !bottle.games.contains(where: { isRunning($0.id) }) else { return false }
+        let id = bottle.id
+        return await Task.detached(priority: .userInitiated) {
+            !PrefixRuntimeGate.hasProcesses(commands: ProcessActivity.runningCommands(), bottleID: id)
+        }.value
+    }
+
+    /// What Fable will do about controllers for `game`, for its page. nil for
+    /// Steam itself, which has no mode of its own.
+    func controllerStatus(for game: Game, in bottle: Bottle) async -> ControllerStatus? {
+        guard let deps, !game.executablePath.lowercased().hasSuffix("steam.exe") else { return nil }
+        let idle = await isIdle(bottle), notSaved = controllerNotSaved.contains(bottle.id)
+        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+        let driveC = deps.bottleManager.driveCDirectory(for: bottle)
+        return await Task.detached(priority: .userInitiated) {
+            let onDisk = WineManager.currentPlayStationPadsAsXInput(at: prefix)
+            let decision = ControllerRouting.decision(
+                for: game, in: bottle, driveC: driveC,
+                pad: HIDControllerScanner.playStationPadLink(in: HIDControllerScanner.scan()))
+            let step = ControllerRouting.step(
+                for: decision, onDisk: onDisk, bottleIsIdle: idle,
+                engine: game.graphicsBackend ?? bottle.graphicsBackend)
+            return ControllerStatus(
+                decision: decision,
+                clues: decision.reason == .bottleDefault ? ControllerClues.look(at: driveC.appending(path: game.executablePath)) : nil,
+                engine: game.graphicsBackend ?? bottle.graphicsBackend,
+                step: step, onDisk: onDisk, notSaved: notSaved)
+        }.value
+    }
+
+    enum PadSwitchResult { case applied, whenBottleStops, notSaved }
+
+    /// The bottle's own setting for PlayStation pads. Written right away when
+    /// nothing runs in the bottle, so desktop shortcuts follow it too. Never
+    /// starts Wine for it.
+    func setPlayStationPadsAsXInput(_ enabled: Bool, for bottle: Bottle) async throws -> PadSwitchResult {
+        guard let deps else { return .notSaved }
+        try refuseWhileExporting(bottle)
+        try deps.bottleManager.setPlayStationPadsAsXInput(enabled, for: bottle.id)
+        let result = await writeOwnPadMode(of: bottle)
+        switch result {
+        case .applied: controllerNotSaved.remove(bottle.id)
+        case .notSaved: controllerNotSaved.insert(bottle.id)
+        case .whenBottleStops: break
+        }
+        return result
+    }
+
+    /// Puts the bottle's own mode back after a game that needed the other one,
+    /// for desktop shortcuts, which don't set it. Says nothing, and gives up
+    /// when the bottle stays busy; Wine can take a few seconds to close.
+    func restorePlayStationPads(in bottle: Bottle, waitingUpTo limit: Duration = .seconds(10)) async {
+        guard let deps else { return }
+        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+        let onDisk = await Task.detached(priority: .userInitiated) {
+            WineManager.currentPlayStationPadsAsXInput(at: prefix) ?? false
+        }.value
+        guard let saved = deps.bottleManager.bottle(with: bottle.id),
+              saved.playStationPadsAsXInput != onDisk else { return }
+        let end = ContinuousClock.now + limit
+        while await writeOwnPadMode(of: bottle) == .whenBottleStops, ContinuousClock.now < end {
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// Writes the bottle's own mode into system.reg, if nothing of Wine's is
+    /// alive in the bottle. winecfg and a wineserver that is still closing
+    /// count too: the server would write its own copy over the file.
+    private func writeOwnPadMode(of bottle: Bottle) async -> PadSwitchResult {
+        guard let deps else { return .notSaved }
+        let prefix = deps.bottleManager.prefixDirectory(for: bottle)
+        guard await isIdle(bottle) else { return .whenBottleStops }
+        let wineIsAlive = await Task.detached(priority: .userInitiated) {
+            WineProcesses.isAnythingRunning(inPrefix: prefix)
+        }.value
+        // Any of these may have begun during the checks above, so no await
+        // from here to the write. A launch sets the mode itself.
+        guard !wineIsAlive, !isLaunching(in: bottle.id),
+              !deps.bottleManager.installingBottles.contains(bottle.id),
+              !deps.bottleManager.exportingBottles.contains(bottle.id),
+              let saved = deps.bottleManager.bottle(with: bottle.id),
+              !saved.games.contains(where: { isRunning($0.id) }) else { return .whenBottleStops }
+        return deps.wineManager.writePlayStationPadsAsXInputOffline(saved.playStationPadsAsXInput, at: prefix)
+            ? .applied : .notSaved
     }
 
     /// The same check for games started from inside Steam, which Fable only
@@ -1043,26 +1150,37 @@ final class GameLauncher: ObservableObject {
                       let decision = controllerDecision(for: game, in: bottle),
                       decision.isGameSpecific else { continue }
                 let prefix = deps.bottleManager.prefixDirectory(for: bottle)
-                let current = WineManager.currentPlayStationPadsAsXInput(at: prefix) ?? false
-                if current != decision.route.disableHidraw {
-                    deps.toastCenter.advise(Self.controllerMismatchMessage(
-                        game: game.name, bottle: bottle.name, route: decision.route), style: .error)
-                } else {
-                    adviseEngine(for: game, in: bottle, decision: decision)
-                    adviseBluetooth(for: game, decision: decision)
-                }
+                let step = ControllerRouting.step(
+                    for: decision, onDisk: WineManager.currentPlayStationPadsAsXInput(at: prefix),
+                    bottleIsIdle: false, engine: game.graphicsBackend ?? bottle.graphicsBackend)
+                adviseController(for: game, in: bottle, decision: decision, step: step)
             }
         }
         controllerChecked.formIntersection(active)
     }
 
-    /// Warns when the game reads the DualSense through Sony's library and
-    /// the engine can't run it, and names the engine that can.
-    private func adviseEngine(for game: Game, in bottle: Bottle, decision: ControllerRouting.Decision) {
-        guard let deps, decision.needsNewerEngine else { return }
+    /// Says what stands between this game and the controller, if anything.
+    /// What Fable can't be sure of is shown on the game's page only.
+    private func adviseController(
+        for game: Game, in bottle: Bottle, decision: ControllerRouting.Decision, step: ControllerRouting.Step
+    ) {
+        guard let deps else { return }
         let engine = game.graphicsBackend ?? bottle.graphicsBackend
-        deps.toastCenter.advise(Self.controllerEngineMessage(
-            game: game.name, engine: engine.shortName, route: decision.route))
+        switch ControllerRouting.advice(for: decision, step: step, engine: engine) {
+        case .engine, .engineFallback:
+            deps.toastCenter.advise(Self.controllerEngineMessage(
+                game: game.name, engine: engine.shortName, route: decision.route))
+        case .otherMode where decision.isGameSpecific:
+            deps.toastCenter.advise(Self.controllerMismatchMessage(
+                game: game.name, bottle: bottle.name, reason: decision.reason), style: .error)
+        case .cableOrRestart:
+            deps.toastCenter.advise(L10n.string("controller.mismatch.cable_or_restart", game.name, bottle.name))
+        case .cable:
+            let pad = HIDControllerScanner.playStationPadOnBluetooth(in: HIDControllerScanner.scan())
+            if let pad { deps.toastCenter.advise(L10n.string("controller.bluetooth_native", game.name, pad.name)) }
+        case .otherMode, .noEffect, .maybeCable, .maybeCableOrRestart, nil:
+            break
+        }
     }
 
     nonisolated static func controllerEngineMessage(
@@ -1072,21 +1190,15 @@ final class GameLauncher: ObservableObject {
                     game, engine, GraphicsBackend.sikarugir11.shortName)
     }
 
-    /// Warns when a game that reads PlayStation pads itself meets one on
-    /// Bluetooth, which Wine doesn't pass through intact yet.
-    private func adviseBluetooth(for game: Game, decision: ControllerRouting.Decision) {
-        guard let deps, decision.route == .playStationNative, decision.isGameSpecific,
-              !decision.needsNewerEngine,
-              let pad = HIDControllerScanner.playStationPadOnBluetooth(in: HIDControllerScanner.scan())
-        else { return }
-        deps.toastCenter.advise(L10n.string("controller.bluetooth_native", game.name, pad.name))
-    }
-
     nonisolated static func controllerMismatchMessage(
-        game: String, bottle: String, route: ControllerRouting.Route
+        game: String, bottle: String, reason: ControllerRouting.Reason
     ) -> String {
-        L10n.string(route == .playStationNative ? "controller.mismatch.playstation" : "controller.mismatch.xbox",
-                    game, bottle)
+        let key = switch reason {
+        case .sonyPadLibrary: "controller.mismatch.playstation"
+        case .xinputOnly: "controller.mismatch.xbox"
+        default: "controller.mismatch.other"
+        }
+        return L10n.string(key, game, bottle)
     }
 
     // MARK: Steam's window on Wine 11

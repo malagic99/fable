@@ -856,24 +856,44 @@
 
 /* Per-game controller mode */
 "controller.mismatch.playstation" = "%1$@ lê os controles PlayStation diretamente, mas %2$@ já está em execução com os controles no modo Xbox, então o jogo pode não ver seu controle. Feche tudo na garrafa, inclusive a Steam, e depois abra %1$@ pelo Fable.";
-"controller.mismatch.xbox" = "%1$@ só lê controles pelo XInput, mas %2$@ já está em execução com os controles PlayStation no modo direto, então o jogo pode não ver seu controle. Feche tudo na garrafa, inclusive a Steam, e depois abra %1$@ pelo Fable.";
-"controller.bluetooth_native" = "%1$@ lê seu %2$@ diretamente, e o Wine ainda não consegue passar intacta a entrada Bluetooth de um controle PlayStation. Se o controle não responder, conecte-o com um cabo USB.";
+"controller.mismatch.xbox" = "%1$@ lê controles no padrão do Xbox, mas %2$@ já está em execução com os controles PlayStation no modo direto, então o jogo pode não ver seu controle. Feche tudo na garrafa, inclusive a Steam, e depois abra %1$@ pelo Fable.";
+"controller.bluetooth_native" = "%1$@ só lê controles PlayStation por cabo. Conecte seu %2$@ com um.";
 "game.controller.mode.automatic" = "Automático";
 "game.controller.route.playstation" = "PlayStation (nativo)";
 "game.controller.route.xbox" = "Xbox (XInput)";
-"game.controller.footer.playstation" = "O jogo recebe o controle PlayStation diretamente, para jogos com suporte próprio a DualSense ou DualShock.";
-"game.controller.footer.xbox" = "O jogo vê os controles PlayStation como um controle de Xbox, para jogos que de outra forma os ignoram.";
-"game.controller.footer.recipe" = "Automático escolhe %@: a receita testada do Fable para este jogo indica isso.";
-"game.controller.footer.sony_library" = "Automático escolhe PlayStation (nativo): o jogo inclui a biblioteca de controles da Sony.";
-"game.controller.footer.xinput_only" = "Automático escolhe Xbox (XInput): o jogo só lê controles pelo XInput.";
-"game.controller.footer.bottle" = "Automático segue o ajuste da garrafa, %@: o Fable não consegue deduzir pelo jogo.";
 "game.controller.footer.applies" = "Vale quando a garrafa inicia; se a Steam ou outro jogo já estiver em execução nela, feche-os primeiro.";
+"controller.status.playstation" = "O Fable passa os controles PlayStation para este jogo como eles são.";
+"controller.status.xbox" = "O Fable mostra os controles PlayStation a este jogo como controles de Xbox.";
+"controller.why.chosen" = "Você escolheu isto.";
+"controller.why.recipe" = "É o que diz a receita testada do Fable para este jogo.";
+"controller.why.sony" = "O jogo lê os controles PlayStation por conta própria, com a biblioteca da Sony.";
+"controller.why.xinput" = "O jogo lê controles no padrão do Xbox.";
+"controller.why.several" = "O jogo consegue ler mais de um tipo de controle, então segue o ajuste da garrafa.";
+"controller.why.maybe_xinput" = "O jogo parece ler controles de Xbox. O Fable não tem certeza, então segue o ajuste da garrafa.";
+"controller.why.joystick" = "O jogo parece ler controles do jeito antigo do Windows, como joysticks. Segue o ajuste da garrafa.";
+"controller.why.wrapper" = "O jogo roda no %@, que tem seus próprios ajustes de controle.";
+"controller.why.unknown" = "O Fable não consegue saber como este jogo lê controles, então segue o ajuste da garrafa.";
+"controller.problem.other_mode" = "Esta garrafa já está em execução no outro modo. Feche tudo nela, incluindo a Steam, e inicie o jogo pelo Fable.";
+"controller.problem.not_saved" = "O Fable não conseguiu salvar o ajuste do controle nesta garrafa, então o jogo pode não ver seu controle.";
+"controller.problem.engine" = "A biblioteca da Sony não funciona no %1$@, então o jogo pode não ver seu controle. No %2$@ ela funciona.";
+"controller.problem.engine_fallback" = "A biblioteca da Sony não funciona no %1$@, então o jogo recebe um controle de Xbox. No %2$@ ela funciona.";
+"controller.why.gptk" = "O %@ mostra todos os controles assim.";
+"controller.problem.gptk" = "O ajuste PlayStation não tem efeito no %1$@. No %2$@ tem.";
+"controller.problem.cable_or_restart" = "Aqui um controle PlayStation só funciona por cabo. Para usar Bluetooth, feche tudo nesta garrafa, incluindo a Steam, e inicie o jogo pelo Fable.";
+"controller.mismatch.cable_or_restart" = "Para jogar %1$@ com um controle PlayStation, conecte-o por cabo. Para usar Bluetooth, feche tudo em %2$@, incluindo a Steam, e inicie o jogo pelo Fable.";
+"controller.mismatch.other" = "%1$@ precisa dos controles em um modo diferente do que %2$@ está usando, então pode não ver o seu. Feche tudo na garrafa, incluindo a Steam, e depois abra %1$@ pelo Fable.";
+"controller.problem.maybe_cable" = "Alguns jogos só leem controles PlayStation por cabo. Se o seu não fizer nada, tente com um.";
+"controller.problem.maybe_cable_or_restart" = "Se o seu controle PlayStation não fizer nada, conecte-o por cabo. Ou feche tudo nesta garrafa, incluindo a Steam, e inicie o jogo pelo Fable.";
+"controller.problem.cable" = "O jogo só lê controles PlayStation por cabo. Conecte o seu com um.";
+"controller.why.sony_cable" = "O jogo lê os controles PlayStation por conta própria, mas só por cabo. Assim funciona também sem ele.";
+"controller.why.sony_maybe_cable" = "O jogo lê os controles PlayStation por conta própria, mas talvez só por cabo. Sem cabo, assim é mais seguro.";
+"controller.switch_later" = "Salvo. Feche tudo em %@ e depois inicie um jogo pelo Fable para aplicar.";
+"install.sixteen_bit_game" = "%@ é um programa de 16 bits da época do Windows 3. Eles não funcionam no Apple silicon.";
+"install.dos_game" = "%@ é um programa de DOS, não de Windows. Jogos de DOS precisam do DOSBox.";
 "PlayStation Pads" = "Controles PlayStation";
 "The default for games Fable can't classify. Fable picks per game when it can tell, and each game's settings can override it." = "O padrão para jogos que o Fable não consegue classificar. O Fable escolhe por jogo quando consegue deduzir, e os ajustes de cada jogo podem mudar isso.";
 "controller.engine.xinput_fallback" = "%1$@ lê o DualSense pela biblioteca própria da Sony, que não funciona no %2$@. O Fable apresenta seu controle a ele como um controle de Xbox. Para o suporte completo ao DualSense, mude o backend gráfico do jogo para %3$@.";
 "controller.engine.no_fallback" = "%1$@ lê o DualSense pela biblioteca própria da Sony, que não funciona no %2$@, então o jogo pode não ver seu controle. Mude o backend gráfico do jogo para %3$@.";
-"game.controller.footer.sony_old_engine" = "Automático escolhe Xbox (XInput): o jogo inclui a biblioteca de controles da Sony, que não funciona neste motor. O %@ a executa, com suporte completo ao DualSense.";
-"game.controller.footer.engine_note" = "A biblioteca de controles da Sony deste jogo precisa do %@ para funcionar.";
 
 /* Open Steam Window (Wine 10) */
 "steam_window.no_client" = "“%@” não tem um cliente Steam para abrir.";

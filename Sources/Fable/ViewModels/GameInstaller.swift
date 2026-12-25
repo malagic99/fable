@@ -8,6 +8,8 @@ enum GameInstallError: LocalizedError {
     case missingExecutable(String)
     /// The folder chosen to bring in doesn't hold the game's .exe.
     case notInFolder(exe: String, folder: String)
+    case sixteenBitGame(String)
+    case dosGame(String)
 
     var errorDescription: String? {
         switch self {
@@ -23,6 +25,10 @@ enum GameInstallError: LocalizedError {
             "\(name) is a 16-bit Windows program (Windows 3.x era), which can't run on Apple Silicon — it would hang without ever showing a window. Look on the disc for a 32-bit installer instead (often SETUP32.EXE, or a setup.exe in a subfolder)."
         case .notInFolder(let exe, let folder):
             L10n.string("install.not_in_folder", exe, folder)
+        case .sixteenBitGame(let name):
+            L10n.string("install.sixteen_bit_game", name)
+        case .dosGame(let name):
+            L10n.string("install.dos_game", name)
         }
     }
 }
@@ -333,6 +339,13 @@ final class GameInstaller: ObservableObject {
         return String(filePath.dropFirst(folderPath.count))
     }
 
+    /// Refuses a program that can never open here, instead of adding a game
+    /// that hangs without a window.
+    nonisolated static func checkCanRun(_ executable: URL) throws {
+        if PEInfo.isSixteenBit(executable) { throw GameInstallError.sixteenBitGame(executable.lastPathComponent) }
+        if PEInfo.isDOSProgram(executable) { throw GameInstallError.dosGame(executable.lastPathComponent) }
+    }
+
     /// Registers an executable that is already inside the bottle.
     @discardableResult
     func registerGame(
@@ -353,6 +366,7 @@ final class GameInstaller: ObservableObject {
         guard FileManager.default.fileExists(atPath: executable.path) else {
             throw GameInstallError.missingExecutable(executable.lastPathComponent)
         }
+        try Self.checkCanRun(executable)
 
         let game = Game(
             name: name ?? executable.deletingPathExtension().lastPathComponent,
@@ -419,6 +433,7 @@ final class GameInstaller: ObservableObject {
         guard FileManager.default.fileExists(atPath: executable.path) else {
             throw GameInstallError.missingExecutable(executable.lastPathComponent)
         }
+        try Self.checkCanRun(executable)
 
         let driveC = bottleManager.driveCDirectory(for: bottle)
         let programFiles = driveC.appending(path: "Program Files", directoryHint: .isDirectory)

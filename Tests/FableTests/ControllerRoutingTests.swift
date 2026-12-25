@@ -38,7 +38,7 @@ struct ControllerRoutingTests {
         #expect(libraries.sonyPadLibrary && libraries.xinput)
         let decision = ControllerRouting.decide(
             gameMode: .automatic, recipeMode: nil, detected: libraries, bottlePadsAsXInput: true)
-        #expect(decision == .init(route: .playStationNative, reason: .sonyPadLibrary))
+        #expect(decision.route == .playStationNative && decision.reason == .sonyPadLibrary && !decision.needsNewerEngine)
         #expect(decision.isGameSpecific)
     }
 
@@ -70,12 +70,12 @@ struct ControllerRoutingTests {
         #expect(decision.route == .playStationNative && decision.needsNewerEngine)
     }
 
-    @Test(arguments: [GraphicsBackend.sikarugir11, .dxmt, .off, .dxvk, .gptk, .crossover])
+    @Test(arguments: [GraphicsBackend.sikarugir11, .dxmt, .off, .dxvk, .crossover])
     func sonyLibraryRunsNativeOnOtherEngines(_ engine: GraphicsBackend) {
         let decision = ControllerRouting.decide(
             gameMode: .automatic, recipeMode: nil, detected: .init(sonyPadLibrary: true, xinput: true),
             bottlePadsAsXInput: true, engine: engine)
-        #expect(decision == .init(route: .playStationNative, reason: .sonyPadLibrary))
+        #expect(decision.route == .playStationNative && decision.reason == .sonyPadLibrary && !decision.needsNewerEngine)
     }
 
     /// A chosen mode is kept, but the engine problem is still flagged.
@@ -330,9 +330,15 @@ struct ControllerRoutingTests {
     @Test @MainActor
     func messagesNameTheGameAndBottle() {
         let message = GameLauncher.controllerMismatchMessage(
-            game: "007 First Light", bottle: "Steam Ready", route: .playStationNative)
+            game: "007 First Light", bottle: "Steam Ready", reason: .sonyPadLibrary)
         #expect(message.contains("007 First Light") && message.contains("Steam Ready"))
         #expect(!message.contains("controller.mismatch"))
+        // Only a game found to read XInput is said to do so.
+        let xinput = GameLauncher.controllerMismatchMessage(game: "G", bottle: "B", reason: .xinputOnly)
+        for reason in [ControllerRouting.Reason.gameSetting, .recipe, .sonyPadLibraryOldEngine] {
+            let other = GameLauncher.controllerMismatchMessage(game: "G", bottle: "B", reason: reason)
+            #expect(other != xinput && other.contains("G") && !other.contains("controller.mismatch"))
+        }
         let engine = GameLauncher.controllerEngineMessage(game: "007 First Light", engine: "Sikarugir", route: .xinput)
         #expect(engine.contains("Sikarugir 11") && !engine.contains("controller.engine"))
     }

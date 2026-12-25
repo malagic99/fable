@@ -420,22 +420,42 @@
 
 /* Per-game controller mode */
 "controller.mismatch.playstation" = "%1$@ reads PlayStation pads directly, but %2$@ is already running with pads set to Xbox mode, so the game may not see your controller. Quit everything in the bottle, Steam included, then start %1$@ from Fable.";
-"controller.mismatch.xbox" = "%1$@ reads controllers through XInput only, but %2$@ is already running with PlayStation pads passed through raw, so the game may not see your controller. Quit everything in the bottle, Steam included, then start %1$@ from Fable.";
-"controller.bluetooth_native" = "%1$@ reads your %2$@ directly, and Wine can't pass a PlayStation pad's Bluetooth input through intact yet. If the controller does nothing, connect it with a USB cable.";
+"controller.mismatch.xbox" = "%1$@ reads controllers the Xbox way, but %2$@ is already running with PlayStation pads passed through raw, so the game may not see your controller. Quit everything in the bottle, Steam included, then start %1$@ from Fable.";
+"controller.bluetooth_native" = "%1$@ only reads PlayStation controllers over a cable. Connect your %2$@ with one.";
 "game.controller.mode.automatic" = "Automatic";
 "game.controller.route.playstation" = "PlayStation (native)";
 "game.controller.route.xbox" = "Xbox (XInput)";
-"game.controller.footer.playstation" = "The game gets the PlayStation pad itself, for games with built-in DualSense or DualShock support.";
-"game.controller.footer.xbox" = "The game sees PlayStation pads as an Xbox controller, for games that ignore them otherwise.";
-"game.controller.footer.recipe" = "Automatic picks %@: Fable's tested recipe for this game says so.";
-"game.controller.footer.sony_library" = "Automatic picks PlayStation (native): the game ships Sony's own pad library.";
-"game.controller.footer.xinput_only" = "Automatic picks Xbox (XInput): the game reads controllers through XInput only.";
-"game.controller.footer.bottle" = "Automatic follows the bottle's setting, %@: Fable can't tell from the game.";
 "game.controller.footer.applies" = "Applies when the bottle starts; if Steam or another game is already running in it, quit them first.";
-"controller.engine.xinput_fallback" = "%1$@ reads the DualSense through Sony's own library, which can't run on %2$@. Fable is presenting your pad to it as an Xbox controller instead. For full DualSense support, switch the game's graphics backend to %3$@.";
-"controller.engine.no_fallback" = "%1$@ reads the DualSense through Sony's own library, which can't run on %2$@, so the game may not see your pad. Switch the game's graphics backend to %3$@.";
-"game.controller.footer.sony_old_engine" = "Automatic picks Xbox (XInput): the game ships Sony's pad library, which can't run on this engine. %@ runs it, with full DualSense support.";
-"game.controller.footer.engine_note" = "Sony's pad library in this game needs %@ to work.";
+"controller.status.playstation" = "Fable passes PlayStation controllers to this game as they are.";
+"controller.status.xbox" = "Fable shows PlayStation controllers to this game as Xbox ones.";
+"controller.why.chosen" = "You chose this.";
+"controller.why.recipe" = "Fable's tested recipe for this game says so.";
+"controller.why.sony" = "The game reads PlayStation controllers itself, through Sony's library.";
+"controller.why.xinput" = "The game reads controllers the Xbox way.";
+"controller.why.several" = "The game can read more than one kind of controller, so it follows the bottle's setting.";
+"controller.why.maybe_xinput" = "The game seems to read Xbox controllers. Fable can't be sure, so it follows the bottle's setting.";
+"controller.why.joystick" = "The game seems to read controllers the older Windows way, as joysticks. It follows the bottle's setting.";
+"controller.why.wrapper" = "The game runs in %@, which has its own controller settings.";
+"controller.why.unknown" = "Fable can't tell how this game reads controllers, so it follows the bottle's setting.";
+"controller.problem.other_mode" = "This bottle is already running in the other mode. Quit everything in it, Steam included, then start the game from Fable.";
+"controller.problem.not_saved" = "Fable couldn't save the controller setting in this bottle, so the game may not see your controller.";
+"controller.problem.engine" = "Sony's library doesn't work on %1$@, so the game may not see your controller. It does on %2$@.";
+"controller.problem.engine_fallback" = "Sony's library doesn't work on %1$@, so the game gets an Xbox controller instead. It works on %2$@.";
+"controller.why.gptk" = "%@ shows every controller that way.";
+"controller.problem.gptk" = "The PlayStation setting has no effect on %1$@. It does on %2$@.";
+"controller.problem.cable_or_restart" = "A PlayStation controller only works here over a cable. For Bluetooth, quit everything in this bottle, Steam included, then start the game from Fable.";
+"controller.mismatch.cable_or_restart" = "To play %1$@ with a PlayStation controller, connect it with a cable. For Bluetooth, quit everything in %2$@, Steam included, then start the game from Fable.";
+"controller.mismatch.other" = "%1$@ needs controllers in the other mode than %2$@ is running in, so it may not see yours. Quit everything in the bottle, Steam included, then start %1$@ from Fable.";
+"controller.problem.maybe_cable" = "Some games only read PlayStation controllers over a cable. If yours does nothing, try one.";
+"controller.problem.maybe_cable_or_restart" = "If your PlayStation controller does nothing, connect it with a cable. Or quit everything in this bottle, Steam included, then start the game from Fable.";
+"controller.problem.cable" = "The game only reads PlayStation controllers over a cable. Connect yours with one.";
+"controller.why.sony_cable" = "The game reads PlayStation controllers itself, but only over a cable. This way it works without one.";
+"controller.why.sony_maybe_cable" = "The game reads PlayStation controllers itself, but maybe only over a cable. Without one, this way is safer.";
+"controller.switch_later" = "Saved. Close everything in %@, then start a game from Fable to apply it.";
+"install.sixteen_bit_game" = "%@ is a 16-bit program from the Windows 3 days. Those can't run on Apple silicon.";
+"install.dos_game" = "%@ is a DOS program, not a Windows one. DOS games need DOSBox.";
+"controller.engine.xinput_fallback" = "%1$@ reads the DualSense through Sony's own library, which doesn't work on %2$@. Fable is presenting your pad to it as an Xbox controller instead. For full DualSense support, switch the game's graphics backend to %3$@.";
+"controller.engine.no_fallback" = "%1$@ reads the DualSense through Sony's own library, which doesn't work on %2$@, so the game may not see your pad. Switch the game's graphics backend to %3$@.";
 
 /* Open Steam Window (Wine 10) */
 "steam_window.no_client" = "“%@” has no Steam client to open.";
