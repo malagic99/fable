@@ -433,6 +433,8 @@ struct LabBottles {
         within seconds: Double?, stop: StopSignal, whenCutShort: @escaping @MainActor () async -> Void = {},
         _ work: @escaping @MainActor () async throws -> Void
     ) async throws {
+        // Short work can be done before `watching` first looks.
+        if stop.isStopped { throw CancellationError() }
         let working = Task { try await work() }
         let watching = Task {
             let end = seconds.map { ContinuousClock.now + .seconds($0) }
