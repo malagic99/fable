@@ -847,7 +847,7 @@
 "shaders.restore_failed" = "Não foi possível recuperar os sombreadores. A unidade com a cópia está ligada?";
 "shaders.backed_up" = "Sombreadores copiados para %@.";
 "shaders.backup_failed" = "Não foi possível copiar os sombreadores para %@. Nada foi apagado deste Mac.";
-"log.showing_tail" = "Mostra-se o fim de um registo grande. Mostre-o no Finder para o ver todo.";
+"log.showing_tail" = "Mostra-se o fim de um registo grande. Mostre-o no Finder para ver o ficheiro inteiro. Os registos muito longos perdem a parte do meio.";
 "log.unavailable" = "(ficheiro de registo indisponível)";
 "Couldn't Launch" = "Não foi possível iniciar";
 "Couldn't Launch Game" = "Não foi possível iniciar o jogo";

@@ -52,10 +52,13 @@ enum AppPaths {
             guard let option = arguments.firstIndex(of: "--lab"), option + 1 < arguments.count else { return usual }
             return data(inLab: arguments[option + 1])
         }
-        guard ["swiftpm-testing-helper", "xctest"].contains(processName) else { return usual }
+        guard testRunners.contains(processName) else { return usual }
         if let lab = environment["FABLE_LAB_DIR"], !lab.isEmpty { return data(inLab: lab) }
         return environment["CFFIXED_USER_HOME", default: ""].isEmpty ? temporary : usual
     }
+
+    /// The programs that run the tests.
+    static let testRunners = ["swiftpm-testing-helper", "xctest"]
 
     /// Wine prefixes ("bottles"), one subdirectory per bottle.
     static var bottles: URL {
