@@ -66,6 +66,20 @@ struct EngineProbeTests {
             try Data().write(to: copy.appending(path: DXMTManager.engineMarker))
         }
 
+        /// Fable's own Wine, and a DXVK like the one a lab gets.
+        func addDXVK(wine: String) throws {
+            let engine = components.appending(path: "wine/1", directoryHint: .isDirectory)
+            try addBundle(in: engine, wine: wine)
+            for file in ["x64/d3d11.dll", "x64/dxgi.dll", "x32/d3d11.dll"] {
+                try addLibrary(file, at: components.appending(path: "dxvk/3.0/\(file)"))
+            }
+        }
+
+        func addLibrary(_ text: String, at url: URL) throws {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try DXVKEngineTestTests.library(text).write(to: url)
+        }
+
         private func addBundle(in engine: URL, wine: String) throws {
             let bin = engine.appending(path: "wswine.bundle/bin", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
@@ -309,7 +323,7 @@ struct EngineProbeTests {
         #expect(try bench.file("stderr.txt").contains("/v dxgi /t REG_SZ /d builtin /f” ended with exit code 4"))
     }
 
-    @Test(arguments: [GraphicsBackend.sikarugir, .sikarugir11, .dxmt, .gptk])
+    @Test(arguments: [GraphicsBackend.sikarugir, .sikarugir11, .dxmt, .gptk, .dxvk])
     func aMissingEngineIsNamedAndNotDownloaded(backend: GraphicsBackend) async throws {
         let bench = try Bench()
         defer { try? fm.removeItem(at: bench.root) }
@@ -377,6 +391,68 @@ struct EngineProbeTests {
         #expect(bench.runtime.root(ofComponent: "dxmt", version: "2") != nil)
         // What bottles are stamped with stays as it was.
         #expect(bench.runtime.launchVersions(for: .dxmt) == ["sikarugir11": "11.0_1"])
+    }
+
+    /// The libraries are where winetricks puts them, the variables those of a
+    /// launch, and Wine is asked whose libraries it loads.
+    @Test
+    func dxvkRunsWithItsLibrariesInTheBottle() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        let script = #"""
+            cd "$WINEPREFIX/drive_c/windows"
+            { ls system32 syswow64 | tr '\n' ' '; echo; tail -c 13 system32/d3d11.dll; echo; echo "$WINEDLLOVERRIDES|$WINEDEBUG"; } > ../fable-canary/result.txt
+            cat ../fable-canary/result.txt
+            echo 'info:  DXVK: v3.0' >&2
+            """#
+        try bench.addDXVK(wine: script)
+        var request = bench.request(.dxvk)
+        request.writesResultFile = true
+        let run = await bench.run(request)
+        #expect(run.failureCode == nil)
+        let lines = run.output.split(separator: "\n").map(String.init)
+        #expect(lines.first == "system32: d3d11.dll dxgi.dll  syswow64: d3d11.dll ")
+        #expect(lines.dropFirst().first == "x64/d3d11.dll")
+        #expect(lines.last?.contains("d3d9,d3d10core,d3d11,d3d12,d3d12core,dxgi=n") == true)
+        #expect(lines.last?.hasSuffix("|\(WineEnv.debugDiagnostic),+loaddll") == true)
+        #expect(try bench.file("launch.txt").contains("+loaddll"))
+        #expect(run.dxvk?.version == "v3.0")
+        #expect(run.versions == ["wine": "1", "dxvk": "3.0"])
+        // What bottles are stamped with stays as it was.
+        #expect(bench.runtime.launchVersions(for: .dxvk) == ["wine": "1"])
+        #expect(bench.leftInWork.isEmpty)
+
+        // A program of one's own runs as a launch would start it.
+        request.writesResultFile = false
+        request.workFolder = bench.work.appending(path: "second")
+        let own = await bench.run(request)
+        #expect(own.output.contains("x64/d3d11.dll") && !own.output.contains("loaddll"))
+        #expect(own.dxvk == nil)
+    }
+
+    /// The app tests the DXVK that is in the bottle, not another one.
+    @Test
+    func aBottlesOwnDXVKIsTestedAndLeftAsItIs() async throws {
+        let bench = try Bench()
+        defer { try? fm.removeItem(at: bench.root) }
+        try bench.addDXVK(wine: #"tail -c 9 "$WINEPREFIX/drive_c/windows/system32/d3d11.dll""#)
+        let driveC = bench.root.appending(path: "mine/drive_c")
+        let library = driveC.appending(path: "windows/system32/d3d11.dll")
+        try bench.addLibrary("my bottle", at: library)
+        var request = bench.request(.dxvk)
+        request.dxvk = .init(inBottle: driveC)
+        #expect(await bench.run(request).output == "my bottle")
+        #expect(try fm.subpathsOfDirectory(atPath: driveC.path).count == 3)
+
+        // Only Wine's own: nothing to test, and never the lab's instead.
+        try DXVKEngineTestTests.library("d3d11", wines: true).write(to: library)
+        request.workFolder = bench.work.appending(path: "second")
+        let without = await bench.run(request)
+        #expect(without.failureCode == StepCode.engineNotInstalled.rawValue)
+        #expect(without.exit == .couldNotStart(L10n.string("canary.dxvk_missing")))
+        #expect(without.output.isEmpty)
+        #expect(EngineCanary.rungs(output: "", exit: without.exit, errorTail: "", backend: .dxvk).first?.status == .inconclusive)
+        #expect(bench.leftInWork.isEmpty)
     }
 
     // MARK: Variables

@@ -280,6 +280,7 @@
 "canary.summary.incomplete" = "The engine test did not finish every check (%@). First one without a result: %@.";
 "canary.summary.unsupported" = "Fable can’t test the %@ engine this way yet, so nothing is claimed about it.";
 "canary.move_blocked" = "The newer engine failed its test on this Mac, so the bottle was not moved. The result is listed under Engine.";
+"canary.dxvk_missing" = "DXVK isn’t in this bottle, so there was nothing to test. Add “dxvk” to the bottle in Winetricks, then test again.";
 "canary.rung.windowsProgram" = "Wine starts and runs a Windows program";
 "canary.rung.rendererLoads" = "The Direct3D libraries load";
 "canary.rung.direct3D12" = "A DirectX 12 device is created";

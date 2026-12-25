@@ -13,7 +13,7 @@ enum CheckCommands {
             path: ["engine", "test"], summary: "Run Fable's test program on one of the lab's engines",
             arguments: [
                 .init(name: "BACKEND", kind: .value, required: true, allowed: backends,
-                      help: "sikarugir, sikarugir11, dxmt and gptk can be tested. The others answer “unsupported”"),
+                      help: "sikarugir, sikarugir11, dxmt, gptk and dxvk can be tested. The others answer “unsupported”"),
                 .init(name: "--benchmark", kind: .flag, help: "Time a fixed DirectX 12 scene instead"),
                 keep,
                 .init(name: "--timeout", kind: .option, value: "SECONDS", help: "When to give up"),

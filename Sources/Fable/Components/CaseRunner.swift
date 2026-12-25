@@ -165,7 +165,15 @@ extension GraphicsBackend {
     /// The parts whose files a run on this backend uses. DXMT brings its own
     /// copy of Sikarugir 11, so nothing is read from that engine's folder.
     /// `DXMTManager.componentID` is for the main actor only.
-    var testedComponentIDs: [String] { self == .dxmt ? ["dxmt"] : engineComponentIDs }
+    ///
+    /// DXVK's libraries are files of the bottle. A lab has them in a folder.
+    var testedComponentIDs: [String] {
+        switch self {
+        case .dxmt: ["dxmt"]
+        case .dxvk: engineComponentIDs + [DXVKManager.componentID]
+        default: engineComponentIDs
+        }
+    }
 
     /// Parts named in a result by version only: their files were copied into
     /// a tested one when it was set up.
@@ -190,11 +198,17 @@ extension CheckCase {
 
     /// Whether Fable has a way to run it.
     var isSupported: Bool {
-        // CrossOver isn't in a lab, and DXVK needs its libraries set up in the
-        // bottle. A game can also be watched on Wine's own Direct3D.
+        // CrossOver isn't in a lab, and a lab's bottles don't get DXVK. A
+        // game can also be watched on Wine's own Direct3D.
         if program.kind == .game { return ![.crossover, .dxvk].contains(backend) }
-        // The benchmark is a D3D12 scene, and DXMT has no D3D12.
-        return EngineCanary.supports(backend) && !(program.kind == .benchmark && backend == .dxmt)
+        // The benchmark is a D3D12 scene.
+        return EngineCanary.supports(backend) && (program.kind != .benchmark || EngineCanary.hasDirect3D12(backend))
+    }
+
+    /// Whether a step decides the status of a run.
+    func isRequired(_ step: String) -> Bool {
+        guard program.kind == .engineTest, let id = CanaryRung.ID(rawValue: step) else { return GameWatch.isRequired(step) }
+        return EngineCanary.isRequired(id, for: backend)
     }
 
     /// The steps of a run, in order.
@@ -358,7 +372,7 @@ struct CaseRunner {
     ) async -> Attempt {
         var attempt = Attempt(value: value)
         guard value.isSupported else {
-            attempt.steps = value.stepIDs.map { Step(id: $0, status: .unsupported, required: GameWatch.isRequired($0)) }
+            attempt.steps = value.stepIDs.map { Step(id: $0, status: .unsupported, required: value.isRequired($0)) }
             return attempt
         }
 
@@ -372,7 +386,7 @@ struct CaseRunner {
         let missing = Set(value.backend.testedComponentIDs + value.backend.engineComponentIDs).filter { versions[$0] == nil }
         guard missing.isEmpty else {
             attempt.steps = Self.notReached(
-                value.stepIDs, .skipped, .engineNotInstalled, "Not in this lab: \(missing.sorted().joined(separator: ", "))")
+                value, .skipped, .engineNotInstalled, "Not in this lab: \(missing.sorted().joined(separator: ", "))")
             return attempt
         }
         let (engines, unread) = await self.engines(versions, of: value.backend)
@@ -380,7 +394,7 @@ struct CaseRunner {
         attempt.notRecorded += unread.keys.sorted().map { "engines.\($0).filesID" }
         guard !stop.isStopped else {
             attempt.ending = .interrupted
-            attempt.steps = Self.notReached(value.stepIDs, .inconclusive, .runInterrupted, Self.stopped)
+            attempt.steps = Self.notReached(value, .inconclusive, .runInterrupted, Self.stopped)
             return attempt
         }
         let wanted = value.engines ?? [:]
@@ -393,13 +407,13 @@ struct CaseRunner {
         if !allowsDifferentEngine {
             guard different.isEmpty else {
                 attempt.steps = Self.notReached(
-                    value.stepIDs, .inconclusive, .engineDiffers,
+                    value, .inconclusive, .engineDiffers,
                     "Not as in the case: \(different.keys.sorted().joined(separator: ", "))")
                 return attempt
             }
             guard unknown.isEmpty else {
                 attempt.steps = Self.notReached(
-                    value.stepIDs, .inconclusive, .runCouldNotStart,
+                    value, .inconclusive, .runCouldNotStart,
                     "The engine can't be compared with the case. " + unknown.values.sorted().joined(separator: " "))
                 return attempt
             }
@@ -481,13 +495,13 @@ struct CaseRunner {
         // Wine may still write to it.
         if let left = Self.leftover(in: lab.work, sharing: game.prefix) {
             attempt.steps = Self.notReached(
-                value.stepIDs, .inconclusive, .runCouldNotStart,
+                value, .inconclusive, .runCouldNotStart,
                 "An earlier run in this bottle couldn't be ended: work/\(left). “lab clean” tries again.")
             return false
         }
         guard Lab.kind(of: program.resolvingSymlinksInPath()) != nil else {
             attempt.steps = Self.notReached(
-                value.stepIDs, .failed, .runCouldNotStart, "The game's program isn't in the bottle: \(value.game?.programPath ?? "")")
+                value, .failed, .runCouldNotStart, "The game's program isn't in the bottle: \(value.game?.programPath ?? "")")
             return false
         }
         let stateID: String, hash: String
@@ -497,7 +511,7 @@ struct CaseRunner {
             }.value
         } catch {
             attempt.steps = Self.notReached(
-                value.stepIDs, .inconclusive, .runCouldNotStart, "The bottle can't be read: \(error.localizedDescription)")
+                value, .inconclusive, .runCouldNotStart, "The bottle can't be read: \(error.localizedDescription)")
             return false
         }
         attempt.bottle?.stateID = stateID
@@ -509,7 +523,7 @@ struct CaseRunner {
                 }.value
             } catch {
                 attempt.steps = Self.notReached(
-                    value.stepIDs, .inconclusive, .runCouldNotStart,
+                    value, .inconclusive, .runCouldNotStart,
                     (error as? CommandMode.Problem)?.message ?? "The bottle can't be read: \(error.localizedDescription)")
                 return false
             }
@@ -519,7 +533,7 @@ struct CaseRunner {
         if isOtherProgram || isOtherState {
             guard allowsDifferent else {
                 attempt.steps = Self.notReached(
-                    value.stepIDs, .inconclusive, .bottleDiffers, isOtherProgram
+                    value, .inconclusive, .bottleDiffers, isOtherProgram
                         ? "The game's program isn't the one in the case." : "The bottle isn't as it was before the case's run.")
                 return false
             }
@@ -603,10 +617,10 @@ struct CaseRunner {
     // MARK: Reading a run
 
     /// Steps that weren't reached. The first says why, the rest are skipped.
-    private static func notReached(_ ids: [String], _ status: CanaryStatus, _ code: StepCode, _ detail: String) -> [Step] {
-        ids.enumerated().map { index, id in
+    private static func notReached(_ value: CheckCase, _ status: CanaryStatus, _ code: StepCode, _ detail: String) -> [Step] {
+        value.stepIDs.enumerated().map { index, id in
             index == 0 ? Step(id: id, status: status, code: code.rawValue, detail: detail)
-                : Step(id: id, status: .skipped, required: GameWatch.isRequired(id))
+                : Step(id: id, status: .skipped, required: value.isRequired(id))
         }
     }
 
@@ -621,7 +635,7 @@ struct CaseRunner {
         }
         if let neverRan, !run.interrupted {
             let code = run.failureCode.flatMap { StepCode(rawValue: $0) } ?? .runCouldNotStart
-            return (notReached(value.stepIDs, code == .engineNotInstalled ? .skipped : .inconclusive, code, neverRan), [])
+            return (notReached(value, code == .engineNotInstalled ? .skipped : .inconclusive, code, neverRan), [])
         }
         // Stopped, the step in progress isn't the engine's failure. Read as
         // never started, it comes out as inconclusive.
@@ -629,8 +643,11 @@ struct CaseRunner {
         var steps: [Step], measurements: [CheckResult.Measurement] = []
         switch value.program.kind {
         case .engineTest:
-            steps = EngineCanary.rungs(output: run.output, exit: exit, errorTail: run.errorTail, backend: value.backend)
-                .map { Step(id: $0.id.rawValue, status: $0.status, code: $0.code, detail: $0.detail) }
+            steps = EngineCanary.rungs(
+                output: run.output, exit: exit, errorTail: run.errorTail, backend: value.backend, dxvk: run.dxvk
+            ).map {
+                Step(id: $0.id.rawValue, status: $0.status, required: value.isRequired($0.id.rawValue), code: $0.code, detail: $0.detail)
+            }
         case .benchmark:
             let result = EngineBenchmark.result(
                 backend: value.backend, engineKey: nil, manifestID: nil, date: .now, durationSeconds: seconds,
@@ -640,14 +657,14 @@ struct CaseRunner {
         case .file:
             return (Self.steps(ofProgram: run, value: value), [])
         case .game:
-            guard let watch = run.watch else { return (notReached(value.stepIDs, .inconclusive, .runInterrupted, stopped), []) }
+            guard let watch = run.watch else { return (notReached(value, .inconclusive, .runInterrupted, stopped), []) }
             return (watch.steps, watch.measurements)
         }
         if run.interrupted, let index = steps.firstIndex(where: { $0.status == .inconclusive }) {
             steps[index].code = StepCode.runInterrupted.rawValue
             steps[index].detail = stopped
         }
-        if !run.interrupted, steps.allSatisfy({ $0.status == .passed }), let step = badEnding(of: run) { steps.append(step) }
+        if !run.interrupted, steps.filter(\.required).allSatisfy({ $0.status == .passed }), let step = badEnding(of: run) { steps.append(step) }
         return (steps, measurements)
     }
 
@@ -684,7 +701,7 @@ struct CaseRunner {
     /// exit. Whether it got going can't be told until it has ended.
     private static func steps(ofProgram run: EngineProbeRun, value: CheckCase) -> [Step] {
         let ids = value.stepIDs
-        if run.interrupted { return notReached(ids, .inconclusive, .runInterrupted, stopped) }
+        if run.interrupted { return notReached(value, .inconclusive, .runInterrupted, stopped) }
         guard case .exited(let code) = run.exit else {
             let (reason, detail): (StepCode, String) = if case .signalled(let number) = run.exit {
                 (.runCrashed, "Wine was ended by signal \(number).")

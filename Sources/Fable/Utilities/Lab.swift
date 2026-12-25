@@ -128,14 +128,15 @@ struct Lab: Sendable {
     /// it lacks, and keeps the others as they are now.
     ///
     /// When it fails or is stopped (`CancellationError`), a new lab is removed
-    /// again.
+    /// again. An engine in `optional` that can't be copied is only left out.
     static func make(
-        at place: URL, copying ids: [String], from source: URL, stop: StopSignal, progress: @Sendable (String) -> Void
+        at place: URL, copying ids: [String], optional: Set<String> = [], from source: URL, stop: StopSignal,
+        progress: @Sendable (String) -> Void
     ) async throws -> Lab {
         try checkAllowed(place)
         try checkAllowed(place, real: source, home: AppPaths.accountHome)
         guard let root = place.asOnDisk else { throw LabError.notALab }
-        let engines = try ids.flatMap { try finishedVersions(of: $0, in: source) }
+        let engines = try ids.flatMap { try copyableVersions(of: $0, in: source) }
 
         let fm = FileManager.default
         let isNewFolder = information(on: root) == nil
@@ -169,7 +170,11 @@ struct Lab: Sendable {
             try lab.checkRoom(for: missing.map(\.folder), size: size)
             for engine in missing {
                 progress("Copying \(engine.component) \(engine.version)")
-                try await lab.copy(engine, protected: [source, AppPaths.realApplicationSupport], stop: stop)
+                do {
+                    try await lab.copy(engine, protected: [source, AppPaths.realApplicationSupport], stop: stop)
+                } catch let problem as CommandMode.Problem where optional.contains(engine.component) {
+                    progress("Left out \(engine.name): \(problem.message)")
+                }
             }
             if stop.isStopped { throw CancellationError() }
         } catch {
@@ -191,6 +196,7 @@ struct Lab: Sendable {
     struct EngineFolder: Sendable {
         var component: String
         var version: String
+        /// For DXVK the archive that winetricks downloaded.
         var folder: URL
         var name: String { "\(component) \(version)" }
     }
@@ -214,6 +220,27 @@ struct Lab: Sendable {
             guard kind(of: real) == S_IFDIR, RuntimeIntegrity.isFullyAssembled(componentID: component, root: real) else { return nil }
             return EngineFolder(component: component, version: version, folder: real)
         }
+    }
+
+    /// What a lab can get from a data folder: its engines, and DXVK as
+    /// winetricks downloaded it for a bottle. winetricks knows no checksum for
+    /// that file, so the lab's record of it is the only one.
+    static func copyableVersions(of component: String, in source: URL) throws -> [EngineFolder] {
+        guard component == DXVKManager.componentID else { return try finishedVersions(of: component, in: source) }
+        let place = source.appending(path: "Components/winetricks-cache/dxvk", directoryHint: .isDirectory)
+        switch FileAccess.of(place) {
+        case .missing: return []
+        case .blocked:
+            throw CommandMode.Problem(code: "engines.unreadableFolder", subject: component, message: "The folder with DXVK's download can't be opened.")
+        case .readable: break
+        }
+        let versions = try FileManager.default.contentsOfDirectory(atPath: place.path).compactMap { name -> EngineFolder? in
+            guard name.hasPrefix("dxvk-"), name.hasSuffix(".tar.gz") else { return nil }
+            let version = String(name.dropFirst(5).dropLast(7)), file = place.appending(path: name)
+            guard version.first?.isNumber == true, kind(of: file) == S_IFREG else { return nil }
+            return EngineFolder(component: component, version: version, folder: file)
+        }
+        return versions.sorted { $0.version < $1.version }
     }
 
     /// Where an engine is in the lab.
@@ -260,6 +287,7 @@ struct Lab: Sendable {
 
     /// Hidden files included, which `BottleDiskUsage` leaves out.
     static func size(of folder: URL) throws -> Int64 {
+        if kind(of: folder) == S_IFREG { return Int64(try folder.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
         var total: Int64 = 0
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
         guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys)) else {
@@ -283,7 +311,11 @@ struct Lab: Sendable {
         // If this fails, the next `make` does it.
         defer { try? fm.removeItem(at: partial) }
 
+        if Self.kind(of: engine.folder) == S_IFREG { try fm.createDirectory(at: partial, withIntermediateDirectories: false) }
         try await Self.clone(engine, to: partial, stop: stop)
+        if engine.component == DXVKManager.componentID, !DXVKManager.Libraries(unpacked: partial).areInstalled {
+            throw CommandMode.Problem(code: "lab.copyFailed", subject: engine.name, message: "DXVK's libraries aren't in its download.")
+        }
         let copied = try await Task.detached {
             if let link = try Self.link(in: partial, to: protected) {
                 throw CommandMode.Problem(
@@ -300,8 +332,15 @@ struct Lab: Sendable {
     }
 
     private static func clone(_ engine: EngineFolder, to copy: URL, stop: StopSignal) async throws {
+        let isArchive = kind(of: engine.folder) == S_IFREG
         let copying = Task {
-            try await ProcessRunner.run(
+            if isArchive {
+                // Without the folder that everything in it is in.
+                return try await ProcessRunner.run(
+                    URL(filePath: "/usr/bin/tar"),
+                    arguments: ["-xzf", engine.folder.path, "-C", copy.path, "--strip-components", "1"], stopsWhenCancelled: true)
+            }
+            return try await ProcessRunner.run(
                 URL(filePath: "/bin/cp"), arguments: ["-c", "-R", engine.folder.path, copy.path], stopsWhenCancelled: true)
         }
         let watch = Task {
@@ -314,7 +353,7 @@ struct Lab: Sendable {
         do {
             let result = try await copying.value
             if result.succeeded { return }
-            reason = result.standardError.split(separator: "\n").first.map(String.init) ?? "cp ended with \(result.exitCode)"
+            reason = result.standardError.split(separator: "\n").first.map(String.init) ?? "\(isArchive ? "tar" : "cp") ended with \(result.exitCode)"
             // Ctrl-C in a terminal ends cp as well, maybe before `stop` is set.
             try await Task.sleep(for: .milliseconds(200))
         } catch is CancellationError {}

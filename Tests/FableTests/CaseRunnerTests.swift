@@ -248,17 +248,62 @@ struct CaseRunnerTests {
     @Test
     func anUntestableBackendIsUnsupported() async throws {
         let fixture = try Fixture(installed: false)
-        let answer = try await fixture.command("engine", "test", "dxvk")
+        let answer = try await fixture.command("engine", "test", "crossover")
         #expect(answer.code == .notJudged)
         #expect(answer.problems == ["backend.unsupported"])
         let data = try #require(answer.json["data"] as? [String: Any])
         #expect(data["status"] as? String == "unsupported")
         #expect(ResultFolder.list(fixture.lab).results.map(\.status) == [.unsupported])
 
-        // DXMT has no Direct3D 12 to time.
-        let value = CheckCase(id: "a", title: "", backend: .dxmt, program: .init(kind: .benchmark))
-        #expect(try await fixture.run(value).status == .unsupported)
+        // They have no Direct3D 12 to time.
+        for backend in [GraphicsBackend.dxmt, .dxvk] {
+            let value = CheckCase(id: "a", title: "", backend: backend, program: .init(kind: .benchmark))
+            #expect(try await fixture.run(value).status == .unsupported)
+        }
         #expect(fixture.requests.isEmpty)
+    }
+
+    /// DXVK's libraries belong to what was tested as much as Wine does.
+    @Test
+    func aDXVKRunNamesItsLibrariesAndLeavesOutDirectX12() async throws {
+        let fixture = try Fixture()
+        try fixture.writeWine("wine/11/bin/wine")
+        let without = try await fixture.run(engineTest(.dxvk))
+        #expect(without.status == .skipped)
+        #expect(without.steps.first?.code == StepCode.engineNotInstalled.rawValue)
+        #expect(without.steps.first?.detail == "Not in this lab: dxvk")
+
+        try fixture.writeEngine("DXVK", "dxvk/3.0/x64/d3d11.dll")
+        fixture.answer.dxvk = .init(#"""
+            0024:trace:loaddll:build_module Loaded L"C:\\windows\\system32\\dxgi.dll" at 1: native
+            0024:trace:loaddll:build_module Loaded L"C:\\windows\\system32\\d3d11.dll" at 2: native
+            info:  DXVK: v3.0
+            """#)
+        let result = try await fixture.run(engineTest(.dxvk))
+        #expect(result.status == .passed)
+        #expect(result.counts["passed"] == 5 && result.counts["unsupported"] == 1)
+        let step = try #require(result.steps.first { $0.id == "direct3D12" })
+        #expect(step.status == .unsupported && !step.required)
+        #expect(result.environment.engines["dxvk"]?.version == "3.0")
+        #expect(result.environment.engines["dxvk"]?.filesID?.count == 64)
+        let request = try #require(fixture.requests.last)
+        #expect(request.arguments == [EngineCanary.resultName, "no-d3d12"])
+        #expect(request.pins == ["wine": "11", "dxvk": "3.0"])
+
+        // Another file is another DXVK.
+        let value = try fixture.savedCase(of: result)
+        #expect(try await fixture.run(value).matchesObserved == true)
+        try fixture.writeEngine("changed", "dxvk/3.0/x64/d3d11.dll")
+        #expect(try await fixture.run(value).steps.first?.code == StepCode.engineDiffers.rawValue)
+
+        // A hang after the last step isn't hidden by the one that isn't covered.
+        fixture.answer.exit = .timedOut
+        #expect(try await fixture.run(engineTest(.dxvk)).steps.last?.id == CaseRunner.programEnded)
+
+        // Wine's own Direct3D would have passed.
+        fixture.answer.exit = .exited(0)
+        fixture.answer.dxvk = .init("")
+        #expect(try await fixture.run(engineTest(.dxvk)).status == .inconclusive)
     }
 
     @Test
