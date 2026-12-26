@@ -47,7 +47,7 @@ In capitals: what you fill in. In brackets: what you can leave out. Every comman
 |---|---|
 | `lab create [--engines ID,ID] --lab DIR` | Makes the folder and copies the installed engines into it: `wine` (which makes bottles), `sikarugir`, `sikarugir-template`, `sikarugir11`, `dxmt`, `gptk` and `dxvk`, or the ones you name. DXVK is no engine of Fable's: the lab gets the newest and any older ones that winetricks has downloaded for a bottle, as they are, because winetricks has no checksum for them. A damaged download is left out, and is a problem only if `--engines` names `dxvk`. When an engine can't be opened or copied, `problems` names it, and the lab has the others. When that leaves none, no lab is made. On a Mac without engines the lab is made empty. An engine named with `--engines` has to be there, or nothing is made. The folder around it has to exist. A lab that is already there gets only the engines it lacks |
 | `lab show --lab DIR` | The lab's engines, [which of their files changed](#changed-engine-files) since they were copied, whether a run is active, the number of runs |
-| `lab clean --lab DIR` | Stops and removes what a killed run left behind, and bottles kept with `--keep`. Results stay, but a folder in `results` without a `result.json` goes too. So do bottles that `bottle create` never finished; anything still running in the lab's bottles is stopped. The answer names them: `removedRuns`, `removedResults` and `removedBottles` |
+| `lab clean --lab DIR` | Stops and removes what a killed run left behind, and bottles kept with `--keep`. Results stay, but a folder in `results` without a `result.json` goes too. So do bottles that `bottle create` never finished, and copies of engines that `lab create` never finished; anything still running in the lab's bottles is stopped. The answer names them: `removedRuns`, `removedResults`, `removedBottles` and `removedEngines` |
 | `lab delete --lab DIR` | Cleans the lab, then removes it with its results |
 
 **Bottles and games of a lab**
@@ -105,7 +105,7 @@ If macOS doesn't apply the limits, nothing runs. They stop mistakes, and are **n
 
 Fable won't make a lab of its real data folder, a folder inside or around it, the home folder, a folder inside another lab, or a folder that already holds something else.
 
-One run at a time uses a lab; a second one is told that it's busy. Ctrl-C stops a run, cleans up and still gives a result, marked as interrupted. What a run that was killed outright left running or in `work` is removed by the next run, or by `lab clean`. Its folder in `results` stays until `lab clean`. `bottle create`, `game add` and `game copy` leave nothing after Ctrl-C, and answer `run.interrupted`.
+One run at a time uses a lab; a second one is told that it's busy. Ctrl-C stops a run, cleans up and still gives a result, marked as interrupted. What a run that was killed outright left running or in `work` is removed by the next run, or by `lab clean`. Its folder in `results` stays until `lab clean`. A killed `lab create` can simply be started again. `bottle create`, `game add` and `game copy` leave nothing after Ctrl-C, and answer `run.interrupted`.
 
 A copy of a lab isn't a lab: make a new one.
 
@@ -226,3 +226,4 @@ The code is in `Sources/Fable/CommandMode`. `CommandRegistry` lists every comman
 - Only a command that copies something out of the real data folder sets `readsRealData`. The lab's limits then let it read there, never write.
 - A command that writes or starts Wine needs a lab, and has to look at `stop`, because Ctrl-C does nothing else to it.
 - `CommandModeTests` checks that every reading command leaves a data folder exactly as it was.
+- For a command that writes to a lab, add a step to `lab-journey` and, if being killed halfway could leave something, one to `lab-killed`. Both are in `scripts/check.py`.

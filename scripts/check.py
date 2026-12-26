@@ -19,7 +19,10 @@ to standard error. Exit codes: 0 passed, 1 failed, 2 bad usage, 3 the lab is
 busy, 4 not judged.
 """
 import argparse
+import contextlib
+import ctypes
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -559,8 +562,372 @@ def limited(rules, proof, **parameters):
     return command if output_of(*command, "/usr/bin/env", *values, "/bin/sh", "-c", proof) is not None else []
 
 
+# MARK: Labs of their own
+
+# A lab's bottles are made with `wine`, and its game runs on the other.
+LAB_BACKEND = "sikarugir"
+LAB_ENGINES = f"wine,{LAB_BACKEND}"
+# It shows a window and works the graphics chip for about ten seconds.
+LAB_GAME = ROOT / "Sources/Fable/Resources/canary/fable-bench64.exe"
+
+
+class NotShown(Exception):
+    """Why a step didn't pass. The ones after it need it, so they don't run."""
+
+    def __init__(self, detail, status="failed", code="test.failed"):
+        super().__init__(detail)
+        self.status, self.code = status, code
+
+
+def as_on_disk(path):
+    """The path as macOS itself spells it, and names a program's by."""
+    place = os.open(path, os.O_RDONLY)
+    try:
+        return pathlib.Path(os.fsdecode(fcntl.fcntl(place, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")))
+    finally:
+        os.close(place)
+
+
+class LabTrial:
+    """Uses a lab as somebody would, by commands only, and looks from outside
+    at what they leave: files, and programs that still run."""
+
+    def __init__(self, run):
+        self.run = run
+        self.folder = as_on_disk(ROOT / ".build") / f"check-{run.check['id']}"
+        self.lab = self.folder / "lab"
+        self.commands = 0
+
+    def __enter__(self):
+        if self.folder.exists():
+            self.remove()  # Of a check that was killed itself.
+        self.folder.mkdir(parents=True)
+        return self
+
+    def __exit__(self, kind, error, _):
+        if kind and issubclass(kind, NotShown):
+            self.keep_what_wine_said()
+        self.remove()
+        return bool(kind) and issubclass(kind, NotShown)
+
+    @contextlib.contextmanager
+    def step(self, name):
+        if stopped:
+            self.run.ending = "interrupted"
+            raise NotShown("stopped", "inconclusive", "run.interrupted")
+        progress(f"{name}…")
+        try:
+            yield
+        except NotShown as problem:
+            self.run.step(name, problem.status, problem.code, str(problem))
+            raise
+        except Exception as error:
+            self.run.step(name, "failed", "test.failed", f"not the answer or the files it should be: {error!r}")
+            raise NotShown(repr(error)) from error
+        self.run.step(name, "passed")
+
+    # Commands
+
+    def start(self, *command):
+        """Starts a command, with its answer and progress in the run's folder."""
+        self.commands += 1
+        self.name = f"{self.commands:02}-{'-'.join(command[:2])}"
+        with open(self.run.folder / f"{self.name}.json", "wb") as output, \
+                open(self.run.folder / f"{self.name}.txt", "wb") as errors:
+            return subprocess.Popen([str(FABLE), "--cli", *command, "--lab", str(self.lab)], cwd=ROOT,
+                                    stdin=subprocess.DEVNULL, stdout=output, stderr=errors, start_new_session=True)
+
+    def poll(self, process, done, seconds):
+        """Looks until `done()`, and says whether the program had ended first."""
+        give_up = time.monotonic() + self.run.check["timeoutSeconds"]
+        while True:
+            try:
+                if done():
+                    return False
+            except FileNotFoundError:
+                pass  # It went away while it was looked at.
+            if process.poll() is not None:
+                return True
+            if stopped or time.monotonic() > give_up:
+                end(process)
+                self.run.ending = "interrupted" if stopped else "timedOut"
+                raise NotShown(f"{self.name} was stopped", "inconclusive", f"run.{self.run.ending}")
+            time.sleep(seconds)
+
+    def ask(self, *command, codes=(FINE,)):
+        """Runs a command to its end. Returns its answer, which has to come
+        with one of these exit codes, and with nothing left running."""
+        process = self.start(*command)
+        self.poll(process, lambda: False, 0.05)
+        answer = json.loads((self.run.folder / f"{self.name}.json").read_text(encoding="utf-8"))
+        problem = next(iter(answer["problems"]), {})
+        if process.returncode not in codes:
+            data = answer.get("data")
+            steps = data.get("steps", []) if isinstance(data, dict) else []
+            step = next((step for step in steps if step["status"] != "passed"), {})
+            code, detail = problem.get("code") or step.get("code"), problem.get("message") or step.get("detail")
+            status = "skipped" if code in ("engine.notInstalled", "rosetta.missing") else \
+                "inconclusive" if code == "lab.sealUnavailable" or process.returncode in (3, NOT_JUDGED) else "failed"
+            raise NotShown(f"“{' '.join(command[:2])}” ended with {process.returncode}: {code}. {detail}", status,
+                           code if status == "skipped" else "test.failed" if status == "failed" else "run.couldNotStart")
+        self.expect_nothing_runs(f"“{' '.join(command[:2])}”")
+        return answer
+
+    def kill(self, *command, when):
+        """Starts a command and kills Fable outright once `when()`."""
+        process = self.start(*command)
+        if self.poll(process, when, 0.005):
+            raise NotShown(f"“{' '.join(command[:2])}” was over before it could be killed", "inconclusive", "run.endedEarly")
+        process.kill()
+        process.wait()
+
+    # What it leaves
+
+    def expect(self, condition, otherwise):
+        if not condition:
+            raise NotShown(otherwise)
+
+    def expect_left(self, condition):
+        """After a kill. With nothing to clear up, a pass would prove nothing."""
+        if not condition:
+            raise NotShown("the kill left nothing to clear up", "inconclusive", "run.endedEarly")
+
+    def programs(self):
+        """Names of the programs that run from the lab, and of Fable and the
+        tools it copies with when they work on it. Wine calls its own by
+        Windows paths, but macOS knows where they are."""
+        names, lab = {}, f"{self.lab}/"
+        library = ctypes.CDLL("/usr/lib/libproc.dylib")
+        listed = output_of("/bin/ps", "-axo", "pid=,args=")
+        if not listed:
+            raise NotShown("macOS didn't say what runs", "inconclusive", "run.couldNotStart")
+        for line in listed.splitlines():
+            pid, _, arguments = line.strip().partition(" ")
+            path = ctypes.create_string_buffer(4096)
+            library.proc_pidpath(int(pid), path, len(path))
+            place = path.value.decode(errors="replace")
+            if place.startswith(lab) or (place in (str(as_on_disk(FABLE)), "/bin/cp", "/usr/bin/tar") and str(self.lab) in arguments):
+                names[int(pid)] = re.split(r"[/\\]", arguments.split(".exe")[0])[-1] if ".exe" in arguments else os.path.basename(place)
+        return names
+
+    def find(self, pattern):
+        found = next(self.lab.glob(pattern), None)
+        self.expect(found, f"the lab has no {pattern}")
+        return found
+
+    def expect_nothing_runs(self, after):
+        # One that was ended is gone a moment later.
+        for _ in range(20):
+            left = self.programs()
+            if not left:
+                return
+            time.sleep(0.1)
+        raise NotShown(f"after {after} there still runs: {', '.join(sorted(set(left.values())))}")
+
+    def runs_for(self, name, seconds):
+        """Says whether this program has been there for so long. While Wine
+        starts one, it has other names for a moment."""
+        since = None
+
+        def runs():
+            nonlocal since
+            since = (since or time.monotonic()) if name in self.programs().values() else None
+            return since and time.monotonic() - since >= seconds
+        return runs
+
+    def files(self, folder):
+        """Every file below it, with its size and time of change."""
+        return {os.path.join(place, name): (info.st_size, info.st_mtime_ns)
+                for place, _, names in os.walk(folder) for name in names
+                for info in [os.lstat(os.path.join(place, name))]}
+
+    def unfinished(self):
+        """Copies that Fable hasn't given their name yet."""
+        return [str(found.relative_to(self.lab)) for place in ("data/Components/*", "data/Bottles/*/prefix/drive_c/Games")
+                for found in self.lab.glob(f"{place}/.partial-*")]
+
+    # Cleaning up
+
+    def keep_what_wine_said(self):
+        for file in self.lab.glob("results/*/stderr.txt"):
+            shutil.copyfile(file, self.run.folder / f"{file.parent.name}-stderr.txt")
+
+    def remove(self):
+        """Its own folder in .build, and what still runs from there. Whatever
+        should have been gone already is a failed step by now."""
+        # First the programs: once its file is gone, macOS doesn't say any more
+        # where one came from. Some start others until the last moment.
+        for _ in range(50):
+            try:
+                left = self.programs()
+            except NotShown as problem:
+                progress(f"{problem}, so {self.folder} stays")
+                return
+            if not left:
+                break
+            for pid in left:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+            time.sleep(0.1)
+        else:
+            # Without its file, nobody could find it again.
+            progress(f"still running, so {self.folder} stays: {', '.join(sorted(left.values()))}")
+            return
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def lab_trial(run, steps):
+    if not run.perform("build", swift_build(), "build.failed"):
+        return
+    with open(ROOT / ".build" / f"check-{run.check['id']}.lock", "w") as lock:
+        # A second one at the same time would take this lab for a leftover.
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            run.step("lab", "inconclusive", "run.couldNotStart", "The same check is already running.")
+            return
+        with LabTrial(run) as trial:
+            steps(trial)
+
+
+def lab_journey(run, _):
+    """One lab from beginning to end, with a small game in it."""
+    lab_trial(run, journey)
+
+
+def journey(trial):
+    with trial.step("makeLab"):
+        made = trial.ask("lab", "create", "--engines", LAB_ENGINES)["data"]
+        engines = {engine["component"]: engine["originalFilesID"] for engine in made["engines"]}
+        trial.expect(set(engines) == set(LAB_ENGINES.split(",")), f"the lab has {sorted(engines)}")
+
+    with trial.step("makeBottle"):
+        bottle = trial.ask("bottle", "create", "Journey", "--backend", LAB_BACKEND)["data"]["bottle"]
+        trial.expect(bottle["status"] == "ready" and bottle["backend"] == LAB_BACKEND, "the bottle isn't as asked for")
+
+    with trial.step("addGame"):
+        # A name with a space and a letter beyond ASCII, and files beside the program.
+        source = trial.folder / "Kleines Spiel für Fable"
+        (source / "bin").mkdir(parents=True)
+        shutil.copyfile(LAB_GAME, source / "bin/spiel.exe")
+        (source / "read me.txt").write_text("Copied along.\n")
+        game = trial.ask("game", "add", str(source), "--program", "bin/spiel.exe", "--bottle", "Journey", "--name", "Das Spiel")["data"]
+        there = trial.lab / "data/Bottles" / bottle["id"] / "prefix/drive_c" / game["folder"]
+        for file in ("bin/spiel.exe", "read me.txt"):
+            trial.expect(sha256(there / file) == sha256(source / file), f"{file} isn't the same in the bottle")
+        listed = trial.ask("games", "list")["data"]
+        trial.expect([each["id"] for each in listed] == [game["id"]], "“games list” doesn't have it")
+
+    with trial.step("runGame"):
+        before = trial.files(there.parents[2])
+        first = trial.ask("game", "run", "Das Spiel", "--seconds", "5")["data"]
+        trial.expect(first["status"] == "passed", f"the result is {first['status']}")
+        trial.expect(trial.files(there.parents[2]) == before, "the run changed the game's bottle, not only its copy")
+
+    with trial.step("repeatRun"):
+        again = trial.ask("case", "run", str(trial.lab / "results" / first["runID"] / "case.json"))["data"]
+        trial.expect(again["status"] == "passed" and again["matchesObserved"], "the repeat went another way")
+        trial.expect(again["caseSHA256"] == first["caseSHA256"], "the repeat wasn't the same case")
+
+    with trial.step("compareRuns"):
+        verdict = trial.ask("results", "compare", first["runID"], again["runID"])["data"]
+        trial.expect((verdict["verdict"], verdict["environment"]) == ("same", []), f"they are {verdict['verdict']}")
+        runs = trial.ask("results", "list")["data"]
+        trial.expect({each["runID"] for each in runs} == {first["runID"], again["runID"]}, "“results list” has other runs")
+
+    with trial.step("nothingChanged"):
+        shown = trial.ask("lab", "show")["data"]
+        trial.expect({engine["component"]: engine["filesID"] for engine in shown["engines"]} == engines, "an engine's files changed")
+        removed = trial.ask("lab", "clean")["data"]
+        trial.expect(not any(value for name, value in removed.items() if name != "folder"), "there was something to clean up")
+
+    with trial.step("deleteBottle"):
+        trial.ask("bottle", "delete", "Journey")
+        trial.expect(trial.ask("bottles", "list")["data"] == [], "“bottles list” still has it")
+        trial.expect(not os.listdir(trial.lab / "data/Bottles"), "files of it are left")
+
+    with trial.step("deleteLab"):
+        trial.ask("lab", "delete")
+        trial.expect(not trial.lab.exists(), "its folder is still there")
+        trial.expect(source.exists(), "the folder the game came from is gone")
+
+
+def lab_killed(run, _):
+    """Fable is killed while it copies engines, makes a bottle, adds a game,
+    runs one, tests an engine and deletes the lab. The next command has to
+    clear up after it."""
+    lab_trial(run, killed)
+
+
+def killed(trial):
+    lab, games = trial.lab, "data/Bottles/*/prefix/drive_c/Games"
+
+    with trial.step("whileCopyingAnEngine"):
+        trial.kill("lab", "create", "--engines", LAB_ENGINES, when=lambda: any(
+            next(copy.rglob("*.dll"), None) for copy in lab.glob("data/Components/*/.partial-*")))
+        trial.expect_left(trial.unfinished())
+        # At once, as somebody would.
+        trial.ask("lab", "create", "--engines", LAB_ENGINES)
+        trial.expect(not trial.unfinished(), f"left: {trial.unfinished()}")
+        engines = trial.ask("lab", "show")["data"]["engines"]
+        trial.expect(len(engines) == 2 and not any(engine["changed"] for engine in engines), "an engine isn't whole")
+
+    with trial.step("whileMakingABottle"):
+        trial.kill("bottle", "create", "Killed", "--backend", LAB_BACKEND, when=lambda: (
+            next(lab.glob("data/Bottles/*/prefix/system.reg"), None) or len(trial.programs()) > 3))
+        trial.expect_left(trial.programs())
+        removed = trial.ask("lab", "clean")["data"]
+        trial.expect(len(removed["removedBottles"]) == 1 and not os.listdir(lab / "data/Bottles"), "the bottle is still there")
+
+    with trial.step("whileAddingAGame"):
+        trial.ask("bottle", "create", "Kept", "--backend", LAB_BACKEND)
+        source = trial.folder / "Game"
+        source.mkdir()
+        shutil.copyfile(LAB_GAME, source / "game.exe")
+        for number in range(8000):
+            (source / f"{number}.dat").write_bytes(b"%d" % number)
+        add = ("game", "add", str(source), "--program", "game.exe", "--bottle", "Kept")
+        trial.kill(*add, when=lambda: next(lab.glob(f"{games}/.partial-*/*.dat"), None))
+        trial.expect_left(trial.unfinished())
+        trial.ask("lab", "clean")
+        trial.expect(not trial.unfinished() and trial.ask("games", "list")["data"] == [], "part of the game is still there")
+        trial.ask(*add)
+        trial.expect(len(os.listdir(trial.find(f"{games}/Game"))) == 8001, "the game isn't whole")
+
+    with trial.step("whileAGameRuns"):
+        bottle = trial.find("data/Bottles/*/prefix")
+        before = trial.files(bottle)
+        trial.kill("game", "run", "game", "--seconds", "60", when=trial.runs_for("game", 1))
+        trial.expect_left("game" in trial.programs().values())
+        trial.expect(trial.files(bottle) == before, "the run changed the game's bottle, not only its copy")
+        # The next run clears up as well as `lab clean`.
+        passed = trial.ask("game", "run", "game", "--seconds", "5")["data"]
+        trial.expect(passed["status"] == "passed", f"the next run {passed['status']}")
+        trial.expect(not os.listdir(lab / "work"), "its throwaway bottle is still there")
+        trial.expect(len(trial.ask("results", "list", codes=(PROBLEM_FOUND,))["problems"]) == 1, "“results list” doesn't name the killed run")
+        trial.expect(len(trial.ask("lab", "clean")["data"]["removedResults"]) == 1, "its results are still there")
+        trial.expect([each["runID"] for each in trial.ask("results", "list")["data"]] == [passed["runID"]], "the good result is gone")
+
+    with trial.step("whileAnEngineIsTested"):
+        trial.kill("engine", "test", LAB_BACKEND, when=lambda: len(trial.programs()) > 3)
+        trial.expect_left(trial.programs() and os.listdir(lab / "work"))
+        removed = trial.ask("lab", "clean")["data"]
+        trial.expect(len(removed["removedRuns"]) == 1 and not os.listdir(lab / "work"), "its throwaway bottle is still there")
+
+    with trial.step("whileDeletingTheLab"):
+        parts = len(os.listdir(lab / "data/Components"))
+        trial.kill("lab", "delete", when=lambda: not (lab / "data/Components").exists()
+                   or len(os.listdir(lab / "data/Components")) < parts)
+        trial.expect_left(lab.exists())
+        trial.ask("lab", "delete")
+        trial.expect(not lab.exists(), "its folder is still there")
+
+
 CHECKS = {"unit": unit, "localization": localization, "release-build": release_build,
-          "package": package, "cli-readonly": cli_readonly, "download-addresses": download_addresses}
+          "package": package, "cli-readonly": cli_readonly, "download-addresses": download_addresses,
+          "lab-journey": lab_journey, "lab-killed": lab_killed}
 
 
 def engine_check(check, lab):

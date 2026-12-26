@@ -350,6 +350,24 @@ struct CheckListTests {
         #expect(result.environment.notRecorded.contains("testEventStream"))
     }
 
+    /// The lab of `lab-journey` and `lab-killed` is their own to remove.
+    @Test(arguments: [
+        ("lab-journey", "engine.notInstalled", 1, CanaryStatus.skipped, 4), ("lab-journey", "lab.sealUnavailable", 4, .inconclusive, 4),
+        ("lab-journey", "internal.unexpected", 1, .failed, 1), ("lab-killed", "lab.busy", 3, .inconclusive, 4),
+    ] as [(String, String, Int, CanaryStatus, Int32)])
+    func aLabCheckWithoutALabIsNoPass(check: String, code: String, fableExits: Int, status: CanaryStatus, exitCode: Int32) async throws {
+        let repository = try Repository(build: #"""
+            mkdir -p .build/debug
+            printf '#!/bin/sh\necho "{\\"problems\\": [{\\"code\\": \\"\#(code)\\", \\"message\\": \\"No.\\"}]}"\nexit \#(fableExits)\n' > .build/debug/Fable
+            chmod +x .build/debug/Fable
+            """#)
+        defer { repository.remove() }
+        let result = try await repository.result("$check run \(check)", exitCode: exitCode)
+        #expect(result.status == status)
+        #expect(result.steps.count == 2 && result.steps.last?.status == status)
+        #expect(!FileManager.default.fileExists(atPath: repository.root.appending(path: ".build/check-\(check)").path))
+    }
+
     @Test
     func anEngineCheckIsFablesOwnAnswer() async throws {
         let repository = try Repository(build: """

@@ -24,6 +24,8 @@ struct Lab: Sendable {
 
     static let markerName = ".fable-lab"
     static let lockName = ".fable-lab.lock"
+    /// Of an engine's copy that isn't finished.
+    private static let partialPrefix = ".partial-"
 
     /// Without links in its path.
     let root: URL
@@ -339,7 +341,7 @@ struct Lab: Sendable {
     private func copy(_ engine: EngineFolder, protected: [URL], stop: StopSignal) async throws {
         let fm = FileManager.default
         let place = place(of: engine.component, engine.version)
-        let partial = place.deletingLastPathComponent().appending(path: ".partial-\(engine.version)", directoryHint: .isDirectory)
+        let partial = place.deletingLastPathComponent().appending(path: Self.partialPrefix + engine.version, directoryHint: .isDirectory)
         try fm.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
         if Self.kind(of: partial) != nil { try fm.removeItem(at: partial) }
         // If this fails, the next `make` does it.
@@ -365,17 +367,35 @@ struct Lab: Sendable {
         try fm.moveItem(at: partial, to: place)
     }
 
+    /// Copies of engines that a killed `make` left behind. Only while holding
+    /// the lab's lock. Returns their names.
+    func removeUnfinishedCopies() throws -> [String] {
+        let fm = FileManager.default, components = data.appending(path: "Components", directoryHint: .isDirectory)
+        func names(in folder: URL) throws -> [String] {
+            Self.kind(of: folder) == S_IFDIR ? try fm.contentsOfDirectory(atPath: folder.path).sorted() : []
+        }
+        return try names(in: components).flatMap { component in
+            let folder = components.appending(path: component, directoryHint: .isDirectory)
+            return try names(in: folder).filter { $0.hasPrefix(Self.partialPrefix) }.map { name in
+                try fm.removeItem(at: folder.appending(path: name))
+                return "\(component) \(name.dropFirst(Self.partialPrefix.count))"
+            }
+        }
+    }
+
     private static func clone(_ engine: EngineFolder, to copy: URL, stop: StopSignal) async throws {
         let isArchive = kind(of: engine.folder) == S_IFREG
-        let copying = Task {
-            if isArchive {
-                // Without the folder that everything in it is in.
-                return try await ProcessRunner.run(
-                    URL(filePath: "/usr/bin/tar"),
-                    arguments: ["-xzf", engine.folder.path, "-C", copy.path, "--strip-components", "1"], stopsWhenCancelled: true)
+        let copying = Task.detached { () async throws -> String? in
+            guard isArchive else {
+                try DirectoryCopier.copyFolder(engine.folder, to: copy)
+                return nil
             }
-            return try await ProcessRunner.run(
-                URL(filePath: "/bin/cp"), arguments: ["-c", "-R", engine.folder.path, copy.path], stopsWhenCancelled: true)
+            // Without the folder that everything in it is in.
+            let result = try await ProcessRunner.run(
+                URL(filePath: "/usr/bin/tar"),
+                arguments: ["-xzf", engine.folder.path, "-C", copy.path, "--strip-components", "1"], stopsWhenCancelled: true)
+            guard !result.succeeded else { return nil }
+            return result.standardError.split(separator: "\n").first.map(String.init) ?? "tar ended with \(result.exitCode)"
         }
         let watch = Task {
             let limit = TimeLimit(seconds: 600)
@@ -385,12 +405,13 @@ struct Lab: Sendable {
         defer { watch.cancel() }
         var reason = "it took more than ten minutes"
         do {
-            let result = try await copying.value
-            if result.succeeded { return }
-            reason = result.standardError.split(separator: "\n").first.map(String.init) ?? "\(isArchive ? "tar" : "cp") ended with \(result.exitCode)"
-            // Ctrl-C in a terminal ends cp as well, maybe before `stop` is set.
+            guard let failure = try await copying.value else { return }
+            reason = failure
+            // Ctrl-C in a terminal ends tar as well, maybe before `stop` is set.
             try await Task.sleep(for: .milliseconds(200))
-        } catch is CancellationError {}
+        } catch is CancellationError {} catch {
+            reason = error.localizedDescription
+        }
         if stop.isStopped { throw CancellationError() }
         throw CommandMode.Problem(code: "lab.copyFailed", subject: engine.name, message: "This engine couldn't be copied: \(reason)")
     }

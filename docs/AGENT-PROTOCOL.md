@@ -58,6 +58,8 @@ scripts/check.py run engine-sikarugir11 --lab .build/fable-lab
 
 `run unit` is the way to run the Swift tests. It takes about a minute with a build. While you work, `--filter NAME` picks some of them. Results are in `.build/fable-results/RUNID/result.json`. Those of engine checks are in the lab, unless Fable didn't build. Use `check.py` for the engine runs you hand in, because of the commit.
 
+If you changed the lab or its commands, `for` also names `lab-journey` and `lab-killed`. They make a lab of their own in `.build`, and want no `--lab`. The first uses one from beginning to end with a small game, whose window shows for a few seconds. The second kills Fable while it copies engines, makes a bottle, adds a game, runs one, tests an engine and deletes the lab, and checks each time that the next command clears up. Each takes one to two minutes and needs the engines `wine` and `sikarugir` installed.
+
 `for` also names opt-in tests, marked `askFirst`. `run` refuses those: once the owner agrees, start their `command` with the `variables` they list. `download-addresses` is `askFirst` too, because it uses the network, but `run` starts it.
 
 No engine run from before your change? Take the change out (`git stash`), build, run the checks, put it back, and build again.
