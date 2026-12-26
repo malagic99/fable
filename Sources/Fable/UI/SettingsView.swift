@@ -603,6 +603,12 @@ private struct AboutTab: View {
                      destination: URL(string: "https://github.com/3Shain/dxmt")!)
                 Link("innoextract",
                      destination: URL(string: "https://constexpr.org/innoextract/")!)
+                Link("cabextract",
+                     destination: URL(string: "https://www.cabextract.org.uk/")!)
+                // Not in a build that `swift run` started.
+                if let licences = Bundle.main.url(forResource: "Licences", withExtension: nil) {
+                    Button("Show Licences") { NSWorkspace.shared.open(licences) }
+                }
             } header: {
                 Text("Built On")
             } footer: {

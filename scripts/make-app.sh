@@ -17,6 +17,11 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Fable"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/Fable.icns "$APP/Contents/Resources/Fable.icns"
+# Fable's own licence and those of everything the app contains. check-app.sh
+# refuses an app with a program or library whose licence isn't here.
+cp -R Resources/Licences "$APP/Contents/Resources/Licences"
+cp LICENSE "$APP/Contents/Resources/Licences/Fable-GPL-3.0.txt"
+cp THIRD-PARTY-NOTICES.md "$APP/Contents/Resources/Licences/Third-party notices.txt"
 # The native Steam bridge is built on the user's Mac (Steamworks licence), so
 # the app carries the build script, not the bridge.
 cp -R scripts/steam-bridge "$APP/Contents/Resources/steam-bridge"
@@ -64,7 +69,16 @@ if [[ -x "$CABEXTRACT" ]] && ! otool -L "$CABEXTRACT" | awk 'NR>1 {print $1}' | 
     cp "$CABEXTRACT" "$APP/Contents/MacOS/cabextract"
     chmod 755 "$APP/Contents/MacOS/cabextract"
     codesign --force --sign - "$APP/Contents/MacOS/cabextract"
-    echo "Bundled cabextract"
+    # The GPL wants people told where the source of this very version is.
+    CABEXTRACT_VERSION=$("$APP/Contents/MacOS/cabextract" --version | awk '{print $NF; exit}')
+    [[ "$CABEXTRACT_VERSION" == <->.* ]] || { echo "error: cabextract doesn't say its version" >&2; exit 1; }
+    cat > "$APP/Contents/Resources/Licences/cabextract-source.txt" <<TEXT
+Fable.app contains cabextract $CABEXTRACT_VERSION, unchanged.
+You can get its complete source code, which includes libmspack, at no charge:
+
+https://www.cabextract.org.uk/cabextract-$CABEXTRACT_VERSION.tar.gz
+TEXT
+    echo "Bundled cabextract $CABEXTRACT_VERSION"
 else
     echo "cabextract not bundled (missing, or it links Homebrew libraries) — winetricks falls back to the user's PATH"
 fi

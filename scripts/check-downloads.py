@@ -12,7 +12,7 @@
 They are read from where Fable has them: versions.json (which can also give a
 "size" in bytes), every address of a file in the Swift code, and the scripts
 that build DXMT and the Steam bridge. A new one is checked without being added
-here.
+here. If Fable.app is built, the source of its cabextract is checked too.
 
 Exit codes: 0 every address is fine, 1 one is gone or has something else,
 2 bad usage, 4 one gave no answer to go by, for example with no network.
@@ -65,6 +65,11 @@ def addresses(root):
                 add(value, script, values.get(name[:-len("URL")] + "SHA256"))
             elif name.endswith("_REPO"):
                 add(value, script, is_file=False)
+    # Not a download of Fable's: the source of a program in the app, which has
+    # to stay available. Only there once the app was built.
+    source = root / "Fable.app/Contents/Resources/Licences/cabextract-source.txt"
+    if source.exists():
+        add(re.search(r"https://\S+", source.read_text(encoding="utf-8"))[0], source.name)
     return list(found.values())
 
 
