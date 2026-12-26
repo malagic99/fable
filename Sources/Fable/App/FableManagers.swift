@@ -70,6 +70,10 @@ final class FableManagers: ObservableObject {
         installerEngine = InstallerEngineManager(componentManager: componentManager, catalog: catalog)
         winetricksManager = WinetricksManager(componentManager: componentManager, catalog: catalog)
         updateManager = UpdateManager(componentManager: componentManager, catalog: catalog)
+        // Before the first window is drawn, so it doesn't change in sight.
+        settingsManager.startOnGamesIfNew(
+            hasBottles: !bottleManager.bottles.isEmpty || !bottleManager.unreadableBottles.isEmpty,
+            setupFinished: onboardingState.hasCompleted)
     }
 
     /// One Fable per data folder: a second copy would overwrite the first

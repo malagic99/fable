@@ -314,7 +314,7 @@
 "Overlay newer D3DMetal libraries from a downloaded Game Porting Toolkit disk image" = "Sobrepõe bibliotecas D3DMetal mais novas a partir de uma imagem de disco do Game Porting Toolkit";
 "Override bottle's DualSense triggers" = "Substituir os gatilhos DualSense da garrafa";
 "Passed to the game's .exe. Quote values containing spaces." = "Passados ao .exe do jogo. Use aspas em valores com espaços.";
-"Pick a default — you can switch any time in Settings → Interface." = "Escolha um padrão — dá para trocar quando quiser em Ajustes → Interface.";
+"Pick a default — you can switch any time in Settings → Appearance." = "Escolha um padrão — dá para trocar quando quiser em Ajustes → Aparência.";
 "Prefix size" = "Tamanho do prefixo";
 "Preparing…" = "Preparando…";
 "Presets" = "Predefinições";

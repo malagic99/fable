@@ -260,7 +260,11 @@ struct Saved: Codable, Equatable {
         if let f = found.first(where: { $0.severity == .knownBlocker }) { return (.no, f.detail) }
         if let f = found.first(where: { $0.severity == .caveat }) { return (.might, f.detail) }
         let n = Self.plain(name)
-        if GameRecipeCatalog.all.contains(where: { Self.plain($0.name) == n }) { return (.likely, "Fable has a setup for it that was tested on a Mac.") }
+        if let setup = GameRecipeCatalog.all.first(where: { Self.plain($0.name) == n }) {
+            // One without recorded play behind it is a suggestion, not a test.
+            return setup.isConfirmed ? (.likely, "Fable has a setup for it that was tested on a Mac.")
+                : (.unknown, "Fable has a setup to suggest, but no test of it yet. Installing it is the way to find out.")
+        }
         return (.unknown, "Fable has no test of this one yet. Installing it is the way to find out.")
     }
 

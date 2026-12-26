@@ -177,6 +177,12 @@ import Testing
         let m = AppModel(kit: f.kit, defaults: f.defaults)
         #expect(m.answer(forGameNamed: "Shooter").0 == .no)
         #expect(m.answer(forGameNamed: "A Game Nobody Tested").0 == .unknown)
+        // Only a setup with play behind it may be called tested.
+        #expect(GameRecipeCatalog.all.contains { !$0.isConfirmed })
+        for setup in GameRecipeCatalog.all {
+            let said = m.answer(forGameNamed: setup.name)
+            #expect((said.0 == .likely) == setup.isConfirmed && said.1.contains("was tested") == setup.isConfirmed, "\(setup.name)")
+        }
         #expect(m.answer(forGameNamed: try #require(GameRecipeCatalog.all.first).name).0 != .unknown)
     }
 

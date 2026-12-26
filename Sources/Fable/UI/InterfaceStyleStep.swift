@@ -3,7 +3,7 @@ import SwiftUI
 /// Onboarding step: pick the app's face. Two live-sketched previews — the
 /// Classic utility (bottles and tools first) and the Gamer cover wall (games
 /// first). The choice writes straight to settings and is switchable any time
-/// in Settings → Interface.
+/// in Settings → Appearance.
 struct InterfaceStyleStep: View {
     @EnvironmentObject private var onboardingState: OnboardingState
     @EnvironmentObject private var settingsManager: SettingsManager
@@ -18,7 +18,7 @@ struct InterfaceStyleStep: View {
             VStack(spacing: 8) {
                 Text("How should Fable feel?")
                     .font(.largeTitle.weight(.semibold))
-                Text("Pick a default — you can switch any time in Settings → Interface.")
+                Text("Pick a default — you can switch any time in Settings → Appearance.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -76,6 +76,8 @@ private struct StyleChoiceCard<Preview: View>: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.leading)
+                            // The whole sentence, on as many lines as it needs.
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
