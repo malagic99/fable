@@ -14,7 +14,10 @@ enum FableMain {
             return
         }
         guard let arguments = CommandMode.command(from: CommandLine.arguments) else {
-            FableApp.main()
+            switch Interface.current {
+            case .classic: FableApp.main()
+            case .new: NewFableApp.main()
+            }
             return
         }
         let mode = CommandMode()

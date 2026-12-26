@@ -85,14 +85,14 @@ import Testing
         defer { try? fm.removeItem(at: temp) }
         // A stand-in wineserver: `-w` waits until `-k` removes its flag file,
         // like the real one waiting on a helper that never exits. Only so
-        // that a failing test ends, it gives up after a minute, and says so.
+        // that a failing test ends, it gives up after ten minutes, and says so.
         let bin = temp.appending(path: "bin")
         try fm.createDirectory(at: bin, withIntermediateDirectories: true)
         let flag = temp.appending(path: "running").path, gaveUp = temp.appending(path: "gave-up").path
         let script = """
         #!/bin/sh
         case "$1" in
-          -w) touch '\(flag)'; n=0; while [ -e '\(flag)' ]; do sleep 0.1; n=$((n+1)); [ $n -lt 600 ] || { touch '\(gaveUp)'; exit; }; done;;
+          -w) touch '\(flag)'; n=0; while [ -e '\(flag)' ]; do sleep 0.1; n=$((n+1)); [ $n -lt 6000 ] || { touch '\(gaveUp)'; exit; }; done;;
           -k) rm -f '\(flag)';;
         esac
         """

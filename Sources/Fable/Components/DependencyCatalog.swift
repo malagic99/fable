@@ -175,6 +175,9 @@ final class DependencyInstaller: ObservableObject {
             installerFile = exe
         }
 
+        // Checking and unpacking don't notice a cancel, and once started, a
+        // Windows installer doesn't either.
+        try Task.checkCancellation()
         try await RedistInstaller().install(
             [installerFile],
             bottle: bottle,

@@ -978,6 +978,25 @@ final class BottleManager: ObservableObject {
         graphicsRequests[id] = graphicsQueue[id]?.last
     }
 
+    /// For a game uninstalled from Fable: Steam has dropped it, so it goes,
+    /// even if it left some files behind. Nothing to do when following Steam's
+    /// library already took it off.
+    /// Returns whether it was still there to take off.
+    @discardableResult
+    func removeUninstalledSteamGame(_ gameID: Game.ID, appID: Int, from id: Bottle.ID) async throws -> Bool {
+        guard let bottle = bottles.first(where: { $0.id == id }) else { throw BottleError.notFound }
+        guard let game = bottle.games.first(where: { $0.id == gameID }) else { return false }
+        var isMain = game.storeAppID == appID
+        if !isMain, let root = steamRoot(for: bottle) {
+            isMain = await Task.detached(priority: .utility) {
+                SteamAppInfoCache.entries(for: [appID], steamRoot: root)?[appID].map { SteamLibrarySync.isMain(game, appInfo: $0) } ?? false
+            }.value
+        }
+        guard let now = bottles.first(where: { $0.id == id })?.games.first(where: { $0.id == gameID }) else { return false }
+        guard shelve([ShelvedGame(appID: appID, game: now, isMain: isMain)], in: id) else { throw CocoaError(.fileWriteUnknown) }
+        return true
+    }
+
     func setGraphics(backend: GraphicsBackend, config: DXMTConfig? = nil, for id: Bottle.ID) throws {
         let index = try place(toChange: id)
         graphicsQueue[id] = nil
@@ -1128,6 +1147,10 @@ final class BottleManager: ObservableObject {
 
     // MARK: Restore points
 
+    /// Goes up when a bottle's restore point is saved, used or deleted. They
+    /// are only files, so a window showing one can't tell otherwise.
+    @Published private(set) var restorePointChanges = 0
+
     func restorePoint(for id: Bottle.ID) -> RestorePoint? {
         guard let bottle = bottle(with: id) else { return nil }
         return RestorePoints.load(bottleDirectory: directory(for: bottle))
@@ -1159,6 +1182,7 @@ final class BottleManager: ObservableObject {
         try RestorePoints.save(
             RestorePoint(date: date, reason: reason, bottle: bottle),
             prefix: prefixDirectory(for: bottle), bottleDirectory: directory(for: bottle))
+        restorePointChanges += 1
         return true
     }
 
@@ -1217,6 +1241,7 @@ final class BottleManager: ObservableObject {
         defer {
             undoingBottles.remove(id)
             noteUnfinishedUndo(of: bottle)
+            restorePointChanges += 1
         }
         let folder = directory(for: bottle), prefix = prefixDirectory(for: bottle)
         try await Task.detached(priority: .userInitiated) { try RestorePoints.check(bottleDirectory: folder) }.value
@@ -1272,6 +1297,7 @@ final class BottleManager: ObservableObject {
         try refuseWhileUndoing(bottle)
         try putInPlace(bottle)
         try RestorePoints.delete(bottleDirectory: directory(for: bottle))
+        restorePointChanges += 1
     }
 
     func setStatus(_ status: BottleStatus, for id: Bottle.ID) throws {

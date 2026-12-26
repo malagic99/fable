@@ -3,6 +3,9 @@ import SwiftUI
 /// Detail page for a single bottle: info, game list, rename/delete actions.
 struct BottleDetailView: View {
     let bottleID: Bottle.ID
+    /// Shows the advanced sections whatever the setting says: the new
+    /// interface opens this page for them.
+    var showsEverything = false
 
     @EnvironmentObject private var bottleManager: BottleManager
     @EnvironmentObject private var wineManager: WineManager
@@ -22,7 +25,7 @@ struct BottleDetailView: View {
 
     /// When off, the bottle page is a clean click-and-play view; when on,
     /// the full backend/performance/storage panels show.
-    private var advanced: Bool { settingsManager.settings.advancedMode }
+    private var advanced: Bool { showsEverything || settingsManager.settings.advancedMode }
 
     @State private var isShowingRename = false
     @State private var renameText = ""

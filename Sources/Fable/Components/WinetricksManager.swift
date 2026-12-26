@@ -167,8 +167,13 @@ final class WinetricksManager: ObservableObject {
         // hang (dead mirror surviving wget's own retries) gets killed and
         // surfaced as retriable rather than appearing frozen indefinitely.
         let exit = await Self.waitForExit(process, timeout: Self.installTimeout)
+        // A cancelled wait ends at once, with the script still at work.
+        if Task.isCancelled {
+            await process.terminateTree()
+            throw CancellationError()
+        }
         guard let code = exit else {
-            process.terminate()
+            await process.terminateTree()
             throw WinetricksError.timedOut(
                 slug: verb.id, minutes: Int(Self.installTimeout / 60)
             )

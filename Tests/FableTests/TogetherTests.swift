@@ -26,7 +26,7 @@ struct TogetherTests {
     @Test(arguments: [false, nil])
     func aRunThatWasntAllowedToStartLeavesNoRecord(answer: Bool?) async throws {
         let f = try Fixture(answer: answer), recorder = recorder(for: f)
-        try? await f.launcher.launchSmart(f.game, in: f.bottle)
+        _ = try? await f.launcher.launchSmart(f.game, in: f.bottle)
         #expect(throws: GameLaunchError.self) { try f.launcher.launch(f.game, in: f.bottle) }
         await recorder.waitForWrites()
         #expect(f.ran.isEmpty && recorder.last.isEmpty)

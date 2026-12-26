@@ -9,16 +9,21 @@ enum BottleProvisioning {
     /// wrong, `discard` is called before the error is passed on.
     /// - `prepareWine`: gets the default Wine, which makes every prefix.
     /// - `setUp`: the graphics choice and what else the caller adds.
+    /// - `whilePrefixIsMade`: runs around that step, such as with a time limit.
     /// - `inherited`: see ``WineManager/createPrefix(at:windowsVersion:inherited:)``.
     static func finish(
         _ bottle: Bottle, bottleManager: BottleManager, wineManager: WineManager, inherited: [String: String]? = nil,
-        prepareWine: @MainActor () async throws -> Void, setUp: @MainActor () async throws -> Void,
+        prepareWine: @MainActor () async throws -> Void,
+        whilePrefixIsMade: @MainActor (@MainActor () async throws -> Void) async throws -> Void = { try await $0() },
+        setUp: @MainActor () async throws -> Void,
         discard: @MainActor () async -> Void
     ) async throws {
         do {
             try await prepareWine()
-            try await wineManager.createPrefix(
-                at: bottleManager.prefixDirectory(for: bottle), windowsVersion: bottle.windowsVersion, inherited: inherited)
+            try await whilePrefixIsMade {
+                try await wineManager.createPrefix(
+                    at: bottleManager.prefixDirectory(for: bottle), windowsVersion: bottle.windowsVersion, inherited: inherited)
+            }
             try await setUp()
             try bottleManager.setStatus(.ready, for: bottle.id)
         } catch {

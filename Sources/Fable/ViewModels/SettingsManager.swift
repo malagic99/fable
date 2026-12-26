@@ -2,7 +2,7 @@ import Foundation
 
 /// Which face Fable wears. Classic is the utility (bottles + settings first);
 /// Gamer is the cover wall (games first, tools one level down). Chosen on
-/// first launch, switchable in Settings → Interface.
+/// first launch, switchable in Settings → Appearance.
 enum InterfaceStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case classic
     case gamer
@@ -40,7 +40,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     var onlineCompatibilityLookups: Bool = false
 
     /// The app's face — classic utility or games-first cover wall. Picked in
-    /// onboarding; existing configs decode to .classic (no surprise change).
+    /// onboarding; existing configs decode to .classic (no surprise change),
+    /// and a new Fable starts on the games (`startOnGamesIfNew`).
     var interfaceStyle: InterfaceStyle = .classic
 
     /// How large the library/bottle tiles render — so covers fit anything from
@@ -180,6 +181,15 @@ final class SettingsManager: ObservableObject {
         // unreadable one is kept aside first (private, like the config).
         settings = file.read(AppSettings.self) { ($0, true) } ?? AppSettings()
         self.file = file
+    }
+
+    /// Puts the games first on a Mac that is new to Fable. Someone who has
+    /// used it before keeps what they had: saved settings or a bottle say so,
+    /// and so does a finished first setup. Saved at once, so the next start
+    /// doesn't take them for someone else.
+    func startOnGamesIfNew(hasBottles: Bool, setupFinished: Bool) {
+        guard !hasBottles, !setupFinished, FileAccess.of(configURL) == .missing else { return }
+        settings.interfaceStyle = .gamer
     }
 
     private func save() {

@@ -314,7 +314,7 @@
 "Overlay newer D3DMetal libraries from a downloaded Game Porting Toolkit disk image" = "Sobrepõe bibliotecas D3DMetal mais novas a partir de uma imagem de disco do Game Porting Toolkit";
 "Override bottle's DualSense triggers" = "Substituir os gatilhos DualSense da garrafa";
 "Passed to the game's .exe. Quote values containing spaces." = "Passados ao .exe do jogo. Use aspas em valores com espaços.";
-"Pick a default — you can switch any time in Settings → Interface." = "Escolha um padrão — dá para trocar quando quiser em Ajustes → Interface.";
+"Pick a default — you can switch any time in Settings → Appearance." = "Escolha um padrão — dá para trocar quando quiser em Ajustes → Aparência.";
 "Prefix size" = "Tamanho do prefixo";
 "Preparing…" = "Preparando…";
 "Presets" = "Predefinições";
@@ -867,6 +867,7 @@
 "toast.winetricks.installed" = "Winetricks: %@ instalado";
 "components.d3dmetal.stranded_overlay_included" = "Este renderizador é mais novo do que o Wine do GPTK consegue usar, então jogos modernos não ganham nada aqui. O Sikarugir já inclui o D3DMetal do GPTK 4: use o Sikarugir para eles.";
 "settings.gptk4.already_included" = "O Sikarugir já inclui o D3DMetal do GPTK 4, por isso não há nada para trocar.";
+"bottle.prefix_took_too_long" = "A configuração do Windows demorou demasiado e o Fable interrompeu-a. Tentar novamente costuma resolver.";
 "toast.bottle.optional_setup_failed" = "A garrafa está pronta, mas parte da configuração opcional não terminou (provavelmente um servidor de transferência falhou): %@. Tente de novo com o botão Winetricks da garrafa.";
 "toast.dependency.installed" = "%@ instalado";
 "toast.dependency.failed" = "%1$@: %2$@";
@@ -1015,3 +1016,5 @@
 "Include the end of the log" = "Incluir o fim do log";
 "Fable sends nothing. It takes out names, passwords and account numbers, but can miss one, so read the text before you share it." = "O Fable não envia nada. Ele tira nomes, senhas e números de conta, mas pode deixar passar algum: leia o texto antes de compartilhar.";
 "Save…" = "Salvar…";
+"instance.already_open.title" = "O Fable já está aberto";
+"instance.already_open.detail" = "O Fable e o Fable Beta usam os mesmos jogos e ajustes, por isso só um deles pode estar aberto de cada vez. Feche o outro e abra este novamente.";

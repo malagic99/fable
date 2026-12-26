@@ -31,6 +31,8 @@ final class LaunchedProcess: @unchecked Sendable {
     }
 
     var isRunning: Bool { process.isRunning }
+    /// Nil while it runs: Foundation raises an exception when asked then.
+    var exitCode: Int32? { process.isRunning ? nil : process.terminationStatus }
 
     /// PID of the launched root process. Children (wineserver, the game
     /// itself) live under this PID — discoverable via ProcessMetrics.
@@ -38,6 +40,29 @@ final class LaunchedProcess: @unchecked Sendable {
 
     func terminate() {
         process.terminate()
+    }
+
+    /// Ends the process and everything it started. Ending only a shell script
+    /// leaves the download or program it was waiting for, and that one's
+    /// parent goes on to the next line. Paused first, so nothing in the tree
+    /// can start more while it is being read. Finishes even when the caller
+    /// has been cancelled.
+    func terminateTree() async {
+        let root = processIdentifier
+        guard isRunning else { return }
+        await Task.detached {
+            var tree: Set<Int32> = [root]
+            kill(root, SIGSTOP)
+            for _ in 0..<20 {
+                guard let all = try? await ProcessMetricsSampler.psSnapshot() else { break }
+                let new = ProcessMetricsSampler.descendants(of: root, in: all).subtracting(tree)
+                if new.isEmpty { break }
+                for pid in new { kill(pid, SIGSTOP) }
+                tree.formUnion(new)
+            }
+            for pid in tree { kill(pid, SIGTERM) }
+            for pid in tree { kill(pid, SIGCONT) }
+        }.value
     }
 
     /// Waits for the process to exit. Single consumer; the exit code is

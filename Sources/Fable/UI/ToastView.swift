@@ -16,6 +16,8 @@ final class ToastCenter: ObservableObject {
     }
 
     @Published private(set) var current: Toast?
+    /// True while what's shown is a step still being worked on.
+    var isShowingProgress: Bool { current != nil && current?.id == progress?.id }
     private var dismissTask: Task<Void, Never>?
     /// Stays up until its work is done; other toasts only cover it briefly.
     private var progress: Toast?

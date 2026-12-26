@@ -309,13 +309,14 @@ private func startWaiting(_ program: URL, environment: [String: String]? = nil) 
         func set(_ new: [String]) { lock.withLock { names = new } }
     }
 
-    /// A stand-in wineserver whose `-w` waits until `-k` is run.
+    /// A stand-in wineserver whose `-w` waits until `-k` is run, or 10 minutes:
+    /// on busy slow cores a test can be away for longer than its own work takes.
     private func makeRuntime(in folder: URL) throws -> (CompatibilityRuntime, killed: URL) {
         let killed = folder.appending(path: "killed")
         let script = """
         #!/bin/sh
         case "$1" in
-          -w) n=0; while [ ! -e '\(killed.path)' ] && [ $n -lt 300 ]; do sleep 0.05; n=$((n+1)); done;;
+          -w) n=0; while [ ! -e '\(killed.path)' ] && [ $n -lt 12000 ]; do sleep 0.05; n=$((n+1)); done;;
           -k) touch '\(killed.path)';;
         esac
         """
@@ -333,13 +334,15 @@ private func startWaiting(_ program: URL, environment: [String: String]? = nil) 
         defer { try? fm.removeItem(at: folder) }
         let (runtime, killed) = try makeRuntime(in: folder)
         let programs = Programs(["wizard.exe"])
-        var reported: [String?] = []
+        var reported: [String?] = [], ended = false
         let release = Task {
+            defer { ended = true }
             await GameInstaller.releasePrefix(
                 from: runtime, prefix: folder, timeout: .milliseconds(20), recheck: .milliseconds(20),
                 programsAtWork: { _ in programs.now }, waitingFor: { reported.append($0) })
         }
-        while reported.count < 10 { try await Task.sleep(for: .milliseconds(10)) }
+        while reported.count < 10 && !ended { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!ended)
         #expect(!fm.fileExists(atPath: killed.path))
         #expect(reported.first == "wizard.exe")
 

@@ -73,12 +73,14 @@ enum AppInstanceLock {
     }
 
     /// Brings the Fable that holds the lock to the front, when it's the same
-    /// app (same bundle id). A copy with another id still keeps this one out.
-    static func activateOtherInstance() {
-        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+    /// app (same bundle id). A copy with another id still keeps this one out,
+    /// and then this is false.
+    static func activateOtherInstance() -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return false }
         let me = ProcessInfo.processInfo.processIdentifier
-        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-            .first { $0.processIdentifier != me }?
-            .activate()
+        guard let other = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .first(where: { $0.processIdentifier != me }) else { return false }
+        other.activate()
+        return true
     }
 }

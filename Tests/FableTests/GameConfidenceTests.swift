@@ -178,6 +178,30 @@ import Testing
         let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
         #expect(decoded.interfaceStyle == .gamer)
     }
+
+    /// The README promises games first, and only a new Fable may change to it.
+    @Test @MainActor
+    func onlyANewFableStartsOnTheGames() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "NewFable-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let config = folder.appending(path: "config.json")
+        for (bottles, finished) in [(true, false), (false, true)] {
+            let used = SettingsManager(configURL: config)
+            used.startOnGamesIfNew(hasBottles: bottles, setupFinished: finished)
+            #expect(used.settings.interfaceStyle == .classic)
+            #expect(!FileManager.default.fileExists(atPath: config.path))
+        }
+        SettingsManager(configURL: config).startOnGamesIfNew(hasBottles: false, setupFinished: false)
+        // The next start, with a bottle and the first setup behind it.
+        let next = SettingsManager(configURL: config)
+        next.startOnGamesIfNew(hasBottles: true, setupFinished: true)
+        #expect(next.settings.interfaceStyle == .gamer)
+        // Their own choice stays, also when the first setup is run again.
+        next.settings.interfaceStyle = .classic
+        let again = SettingsManager(configURL: config)
+        again.startOnGamesIfNew(hasBottles: false, setupFinished: false)
+        #expect(again.settings.interfaceStyle == .classic)
+    }
 }
 
 /// Tile sizing clamp — a stored scale never escapes the usable range.

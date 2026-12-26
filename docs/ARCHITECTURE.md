@@ -58,6 +58,16 @@ ships today; `WineLayout`): Rosetta hides AVX by default and games CPU-gate
 on it. Sync primitive is **msync** (`WINEMSYNC=1`) on
 both Sikarugir engines — see the WoW64 section for why esync is poison.
 
+## Two interfaces, one app
+
+The classic interface (`App/`, `UI/`) is what releases open. A new one, English
+only for now, lives in `NewUI/`. `Interface.current` picks one from the build's
+Info.plist (`FableInterface`, set by `scripts/make-beta.sh`), so nobody meets
+the new one by accident. Both start through `FableManagers`: one set of
+managers, one data folder, one engine. A fix in a manager reaches both. Views
+in `NewUI/` read bottles and settings through `AppModel`, because the managers
+are `ObservableObject`s, which its `@Observable` model doesn't follow.
+
 ## The seven backends
 
 | Backend | What it is | When |
