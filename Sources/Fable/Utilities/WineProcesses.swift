@@ -74,6 +74,112 @@ enum WineProcesses {
         return one.st_dev == other.st_dev && one.st_ino == other.st_ino
     }
 
+    // MARK: Ending them
+
+    /// A process of Wine's own: its server, or a Windows program.
+    struct Running: Equatable, Sendable {
+        let pid: pid_t
+        let name: String
+        var isServer: Bool { name == "wineserver" }
+    }
+
+    /// Wine's own processes in `prefix`.
+    static func running(inPrefix prefix: URL) -> [Running] { processes(inPrefix: prefix, ofWine: true) }
+
+    /// Names of what was only given the prefix, such as a terminal or a script.
+    /// It isn't Fable's to end.
+    static func others(inPrefix prefix: URL) -> [String] {
+        Set(processes(inPrefix: prefix, ofWine: false).map(\.name)).sorted()
+    }
+
+    private static func processes(inPrefix prefix: URL, ofWine: Bool) -> [Running] {
+        let key = "WINEPREFIX="
+        return processIDs().compactMap { pid in
+            guard let strings = arguments(of: pid), let binary = strings.first.map({ ($0 as NSString).lastPathComponent }),
+                  binary.hasPrefix("wine") == ofWine,
+                  let given = strings.first(where: { $0.hasPrefix(key) }), isPrefix(String(given.dropFirst(key.count)), at: prefix)
+            else { return nil }
+            return Running(pid: pid, name: ofWine ? program(fromArguments: strings)?.name ?? binary : binary)
+        }
+    }
+
+    /// Ends Wine in `prefix`: what runs there now, and what its server still
+    /// starts. Not what comes after that server, such as a game started again.
+    /// Returns the names of what didn't end.
+    ///
+    /// The server is asked, as `wineserver -k` does: it ends its programs and
+    /// saves the registry. One that is gone can't, and its programs stay for
+    /// days, while `-k` and `-w` find nothing to do (measured on Sikarugir 10,
+    /// 2026-12-25). So those are ended one by one.
+    ///
+    /// - `endsServer`: a server that doesn't end by `limit` is ended as well,
+    ///   and may not have saved the registry. `wineserver -k` always does that,
+    ///   after ten seconds.
+    static func end(inPrefix prefix: URL, waitingUpTo limit: Duration = .seconds(5), endsServer: Bool) async -> [String] {
+        await Task.detached(priority: .userInitiated) {
+            await Ending(inPrefix: prefix).wait(upTo: limit, endsServer: endsServer)
+        }.value
+    }
+
+    /// What ``end(inPrefix:waitingUpTo:endsServer:)`` found and asked to end.
+    struct Ending: Sendable {
+        let prefix: URL, first: Set<pid_t>, servers: Set<pid_t>
+
+        init(inPrefix prefix: URL) {
+            let here = running(inPrefix: prefix)
+            self.prefix = prefix
+            first = Set(here.map(\.pid))
+            servers = Set(here.filter(\.isServer).map(\.pid))
+            for server in servers {
+                kill(server, SIGINT)
+                kill(server, SIGCONT)
+            }
+        }
+
+        /// Not in a cancelled task: there, no pause is one.
+        func wait(upTo limit: Duration, endsServer: Bool) async -> [String] {
+            var known = first, withoutServer: [pid_t: ContinuousClock.Instant] = [:]
+            for isLast in endsServer ? [false, true] : [false] {
+                let end = ContinuousClock.now + (isLast ? .seconds(2) : limit)
+                repeat {
+                    let all = running(inPrefix: prefix), now = ContinuousClock.now
+                    let hasServer = all.contains(where: \.isServer)
+                    if all.contains(where: { servers.contains($0.pid) }) {
+                        known.formUnion(all.map(\.pid))
+                    } else if hasServer {
+                        // One that came while the old server was closing has
+                        // started its own by now.
+                        known.formIntersection(first)
+                    }
+                    let left = all.filter { known.contains($0.pid) }
+                    guard !left.isEmpty else { return [] }
+                    for each in left {
+                        // Not at once: one that has just started has no server yet.
+                        let since = withoutServer[each.pid] ?? now
+                        withoutServer[each.pid] = hasServer ? nil : since
+                        if isLast || !hasServer && now - since >= .seconds(1) { kill(each.pid, SIGKILL) }
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                } while ContinuousClock.now < end
+            }
+            return Set(running(inPrefix: prefix).filter { known.contains($0.pid) }.map(\.name)).sorted()
+        }
+    }
+
+    /// ``end(inPrefix:waitingUpTo:endsServer:)`` for Force Kill. Returns what
+    /// to tell the user when something runs there all the same.
+    static func forceEnd(inPrefix prefix: URL, ofBottle name: String) async -> String? {
+        await Task.detached(priority: .userInitiated) { await outcome(of: Ending(inPrefix: prefix), inBottle: name) }.value
+    }
+
+    static func outcome(of ending: Ending, inBottle name: String) async -> String? {
+        let left = await ending.wait(upTo: .seconds(5), endsServer: true)
+        if !left.isEmpty { return L10n.string("stop.still_running", name, left.joined(separator: ", ")) }
+        // Such as a game that had only begun to start.
+        let since = Set(running(inPrefix: ending.prefix).map(\.name)).sorted()
+        return since.isEmpty ? nil : L10n.string("stop.started_since", name, since.joined(separator: ", "))
+    }
+
     static func all() -> [Program] {
         processIDs().compactMap { arguments(of: $0).flatMap(program(fromArguments:)) }
     }

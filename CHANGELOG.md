@@ -29,6 +29,12 @@ a full quality check of Fable.
 - **A bottle whose setup was cut off isn't stuck.** Force Kill works there too,
   so a leftover setup program no longer blocks Repair and Delete. The button is
   on every bottle's page now, also without Advanced Mode.
+- **Force Kill works when Wine itself has crashed.** Without its server, Wine's
+  programs could stay for days. Force Kill did nothing then, but said that it
+  had worked, and Fable couldn't save or restore a restore point until you
+  restarted the Mac. Now it ends them itself, checks that they are gone, and
+  names any that aren't. Closing a bottle for a restore point no longer ends a
+  Wine that is still saving its settings.
 - **A change that can't be saved isn't used either.** Before, a bottle could run
   with settings that were gone after the next start.
 - **Cancel in a game's settings cancels.** Fable could still save them if it was

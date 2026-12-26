@@ -76,16 +76,6 @@ final class WineManager: ObservableObject {
         try wineBinary(forPrefix: prefix).deletingLastPathComponent().appending(path: "wineserver")
     }
 
-    /// `wineserver -k` against a prefix: hard-kills every process in
-    /// the prefix's session. The escape hatch for hung games.
-    func forceKillPrefix(_ prefix: URL) async throws {
-        _ = try await ProcessRunner.run(
-            try wineserverBinary(forPrefix: prefix),
-            arguments: ["-k"],
-            environment: environment(forPrefix: prefix)
-        )
-    }
-
     /// The installed Wine's architecture shape, read once off its Mach-O
     /// header. Not installed / unreadable → `.rosetta`, which is every build
     /// shipping today. See docs/FEX-MIGRATION.md.

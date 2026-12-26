@@ -1757,18 +1757,21 @@ final class GameLauncher: ObservableObject {
     /// on disk. Throws `PrefixRuntimeGate.BottleBusyError` while a game or
     /// Steam runs there: a restore point is never taken or applied under a
     /// running game. The server is only told to end, so this waits until the
-    /// last program has left, and throws when one doesn't within `limit`.
+    /// last program has left, and throws when one doesn't within `limit`. It
+    /// ends programs itself only when their server is gone, never the server.
     func stopWine(in bottle: Bottle, waitingUpTo limit: Duration = .seconds(10)) async throws {
         guard let deps else { throw GameLaunchError.notConfigured }
-        try await prepareExclusivePrefix(for: bottle, runtime: .off)
+        try refuseWhileInstalling(bottle)
+        guard isBottleIdle(bottle) else { throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name) }
         let prefix = deps.bottleManager.prefixDirectory(for: bottle)
-        try? await deps.wineManager.forceKillPrefix(prefix)
         let end = ContinuousClock.now + limit
+        _ = await WineProcesses.end(inPrefix: prefix, waitingUpTo: limit, endsServer: false)
         while await Task.detached(priority: .userInitiated, operation: {
             WineProcesses.isAnythingRunning(inPrefix: prefix)
         }).value {
             guard ContinuousClock.now < end else {
-                throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name, didNotEnd: true)
+                let others = await Task.detached { WineProcesses.running(inPrefix: prefix).isEmpty ? WineProcesses.others(inPrefix: prefix) : [] }.value
+                throw PrefixRuntimeGate.BottleBusyError(bottleName: bottle.name, didNotEnd: true, others: others)
             }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -1888,7 +1891,10 @@ final class GameLauncher: ObservableObject {
                         others: here.contains { !$0.belongs(toAnyOf: places) && !stores.contains($0) })
             }.value
             guard !found.mine.isEmpty else {
-                if !others, !found.store, !found.others || (startedByEnded && !found.known) { try? await deps.wineManager.forceKillPrefix(prefix) }
+                if !others, !found.store, !found.others || (startedByEnded && !found.known) {
+                    let left = await WineProcesses.end(inPrefix: prefix, endsServer: true)
+                    if !left.isEmpty { deps.toastCenter.error(L10n.string("stop.still_running", bottle.name, left.joined(separator: ", "))) }
+                }
                 else if startedByEnded, found.others { deps.toastCenter.error(L10n.string("stop.others_running", game.name, bottle.name)) }
                 return
             }

@@ -331,7 +331,7 @@
 "Run Installer" = "Ejecutar instalador";
 "Run Installer in Wine" = "Ejecutar instalador en Wine";
 "Run a Windows setup.exe inside this bottle" = "Ejecuta un setup.exe de Windows dentro de esta botella";
-"Runs wineserver -k against this bottle's prefix — the escape hatch when a hung game ignores Stop." = "Ejecuta wineserver -k contra el prefijo de esta botella — la salida de emergencia cuando un juego colgado ignora Detener.";
+"Ends every Windows program in this bottle at once, for a hung game that ignores Stop. Anything unsaved is lost." = "Cierra de golpe todos los programas de Windows de esta botella, para un juego colgado que ignora Detener. Se pierde lo que no se haya guardado.";
 "Runtime Components" = "Componentes de runtime";
 "Runtimes many games expect. Install what a game's requirements mention — its log will name anything missing." = "Runtimes que muchos juegos esperan. Instala lo que mencionen los requisitos del juego — su log nombrará lo que falte.";
 "Saved Shaders" = "Shaders guardados";
@@ -485,7 +485,8 @@
 
 "launch.program_in_the_way"  = "“%1$@” sigue en ejecución en “%2$@” con otra versión de Wine. Ciérralo primero, o detén todo en la botella, y vuelve a intentarlo.";
 "gate.bottle_busy"            = "“%@” tiene programas en ejecución. Detenlos primero y vuelve a intentarlo: dos versiones de Wine no pueden compartir una botella a la vez. Si alguno no se detiene, usa Forzar cierre de procesos Wine en la página de la botella.";
-"gate.did_not_end" = "Algo siguió en ejecución en «%@» después de que Fable pidiera a Wine que terminara, así que no se ha cambiado nada. Espera un momento e inténtalo de nuevo. Si no funciona, reinicia el Mac.";
+"gate.did_not_end" = "Algo siguió en ejecución en «%@» después de que Fable pidiera a Wine que terminara, así que no se ha cambiado nada. Espera un momento e inténtalo de nuevo. Si no funciona, usa Forzar cierre de procesos Wine en la página de la botella.";
+"gate.others_running" = "“%1$@” sigue en uso por %2$@, así que no se ha cambiado nada. Fable no lo ha iniciado. Ciérralo e inténtalo de nuevo.";
 "Install Anyway"              = "Instalar de todos modos";
 "Microsoft's .NET Framework installer doesn't work under Wine on Apple Silicon, and this verb deletes Wine Mono first — so a failed run leaves the bottle with no .NET at all. Wine Mono already provides .NET Framework 4.x. Only proceed if you know this specific app needs the real Microsoft runtime." = "El instalador de .NET Framework de Microsoft no funciona con Wine en Apple Silicon, y este verbo borra Wine Mono primero — así que un intento fallido deja la botella sin .NET. Wine Mono ya proporciona .NET Framework 4.x. Continúa solo si sabes que esta app concreta necesita el runtime real de Microsoft.";
 
@@ -832,6 +833,8 @@
 "wall.bottle_choice.chosen" = "Jugar usa esta botella";
 "wall.bottle_choice.other" = "Jugar desde esta botella";
 "stop.others_running" = "Fable no sabe qué programa es “%1$@”: hay algo más en ejecución en “%2$@”. Cierra el juego en su propia ventana.";
+"stop.still_running" = "Algo sigue en ejecución en “%1$@”: %2$@. Reinicia el Mac para cerrarlo.";
+"stop.started_since" = "Todo lo que se ejecutaba en “%1$@” ha terminado, pero desde entonces se ha iniciado algo más: %2$@.";
 "bottle.error.installing" = "Todavía se está instalando algo en “%@”. Espera a que termine.";
 "bottle.error.exporting" = "Esta botella se está exportando. Espera a que termine la exportación.";
 "bottle.error.undoing" = "“%@” está volviendo a como estaba. Espera a que termine.";

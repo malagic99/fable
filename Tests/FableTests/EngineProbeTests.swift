@@ -547,7 +547,7 @@ struct EngineProbeTests {
         #expect(try bench.stoppedWine(of: request))
 
         // Killed before anything ran, a link to a folder elsewhere, and a run
-        // on an engine that is gone.
+        // on an engine that is gone: nothing of it runs any more.
         try fm.createDirectory(at: bench.work.appending(path: "early"), withIntermediateDirectories: true)
         try fm.createSymbolicLink(at: bench.work.appending(path: "link"), withDestinationURL: request.workFolder)
         let orphan = bench.work.appending(path: "orphan")
@@ -560,7 +560,7 @@ struct EngineProbeTests {
         await EngineProbe.stopLeftovers(in: bench.work, on: bench.runtime)
         #expect(try bench.stoppedWine(of: request))
         #expect(try String(contentsOf: bench.serverLog, encoding: .utf8).split(separator: "\n").count == 2)
-        #expect(Set(bench.leftInWork) == ["link", "orphan"])
+        #expect(bench.leftInWork == ["link"])
     }
 
     /// Its programs would go on without the files, and nothing could find them.
@@ -685,11 +685,13 @@ struct EngineProbeTests {
 
     /// The stand-in wineserver ends nothing, and says that it did. Ending the
     /// program that Fable started reaches this one as well, so it ignores that.
-    @Test
-    func aGameThatStillRunsIsNeverCalledStopped() async throws {
+    /// Wine's own are ended all the same. Another's, such as a script that was
+    /// given the bottle, may stay, and then the run doesn't count as stopped.
+    @Test(arguments: ["wine-game", "tool"])
+    func whatStillRunsIsNeverCalledStopped(name: String) async throws {
         let bench = try Bench()
         defer { try? fm.removeItem(at: bench.root) }
-        let program = try bench.addProgram("wine-game"), note = bench.root.appending(path: "pid")
+        let program = try bench.addProgram(name), note = bench.root.appending(path: "pid")
         try bench.addSikarugir(wine: bench.game("(trap '' TERM; exec '\(program.path)' 600) & echo $! > '\(note.path)'"))
         func pid() throws -> pid_t {
             try #require(pid_t(String(contentsOf: note, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -698,6 +700,12 @@ struct EngineProbeTests {
         let request = try bench.gameRequest()
         let run = await EngineProbe.run(request, on: bench.runtime, stop: nil)
         let left = try pid()
+        guard name == "tool" else {
+            #expect(kill(left, 0) != 0)
+            #expect(run.problems.isEmpty && bench.leftInWork.isEmpty)
+            try await theFolderGoesWhileItRuns(bench, after: left, pid)
+            return
+        }
         #expect(kill(left, 0) == 0)
         #expect(run.problems.count == 1)
         #expect(bench.leftInWork == [request.workFolder.lastPathComponent])
@@ -705,8 +713,10 @@ struct EngineProbeTests {
         try fm.removeItem(at: request.workFolder)
         #expect(await EngineProbe.stopWine(in: .init(root: request.workFolder), on: bench.runtime))
         #expect(kill(left, 0) != 0)
+    }
 
-        // The same when the folder goes while the game runs.
+    /// Nothing can find the game by its folder then, so it is ended by its name.
+    private func theFolderGoesWhileItRuns(_ bench: Bench, after left: pid_t, _ pid: () throws -> pid_t) async throws {
         try fm.removeItem(at: bench.playing)
         var other = try bench.gameRequest()
         let look = other.look, folder = other.workFolder

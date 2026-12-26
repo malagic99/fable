@@ -46,10 +46,11 @@ struct ControllerSwitchTests {
         }
 
         /// A program of the bottle's Wine that waits. Built here: macOS hides
-        /// the environment of its own binaries.
+        /// the environment of its own binaries. It hangs: when asked to end,
+        /// as Wine's server is, it stays.
         func start(_ name: String, _ arguments: [String]) async throws -> LaunchedProcess {
             let program = folder.appending(path: name), source = folder.appending(path: "\(name).c")
-            try "#include <unistd.h>\nint main(void) { sleep(60); return 0; }".write(to: source, atomically: true, encoding: .utf8)
+            try "#include <signal.h>\n#include <unistd.h>\nint main(void) { signal(SIGINT, SIG_IGN); sleep(60); return 0; }".write(to: source, atomically: true, encoding: .utf8)
             let built = try await ProcessRunner.run(URL(filePath: "/usr/bin/clang"), arguments: ["-o", program.path, source.path])
             try #require(built.succeeded, "\(built.standardError)")
             let process = try ProcessRunner.start(program, arguments: arguments, environment: ["WINEPREFIX": prefix.path])

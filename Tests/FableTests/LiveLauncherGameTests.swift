@@ -71,7 +71,7 @@ struct LiveLauncherGameTests {
         // What the launch itself waits for, so the folder can go.
         for _ in 0..<160 where !launcher.running.isEmpty { try await Task.sleep(for: .milliseconds(250)) }
         print("LIVE \(engine) done, on the books: \(launcher.running.count)")
-        try? await wine.forceKillPrefix(bottles.prefixDirectory(for: bottle))
+        _ = await WineProcesses.end(inPrefix: bottles.prefixDirectory(for: bottle), endsServer: true)
     }
 
     /// Its game is in a folder of its own. Alone, Stop ends it. Beside a store,
@@ -134,7 +134,7 @@ struct LiveLauncherGameTests {
         print("LIVE \(engine) beside a store: \(await here()), says: \(toasts.current?.message ?? "nothing")")
         #expect(await here() == both)
         #expect(toasts.current?.style == .error)
-        try? await wine.forceKillPrefix(bottles.prefixDirectory(for: bottle))
+        _ = await WineProcesses.end(inPrefix: bottles.prefixDirectory(for: bottle), endsServer: true)
         #expect(try await wait(15) { $0.isEmpty }.isEmpty)
         for _ in 0..<160 where !launcher.running.isEmpty { try await Task.sleep(for: .milliseconds(250)) }
 
@@ -150,7 +150,7 @@ struct LiveLauncherGameTests {
         print("LIVE \(engine) beside a forgotten game: \(await here())")
         #expect(await here() == ["game-shipping.exe", "game.exe"])
         #expect(toasts.current?.style == .error)
-        try? await wine.forceKillPrefix(bottles.prefixDirectory(for: bottle))
+        _ = await WineProcesses.end(inPrefix: bottles.prefixDirectory(for: bottle), endsServer: true)
         #expect(try await wait(15) { $0.isEmpty }.isEmpty)
     }
 }

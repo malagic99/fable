@@ -178,17 +178,22 @@ struct LabGameTests {
             let folder = room.fixture.lab.work.appending(path: name, directoryHint: .isDirectory)
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
             try fm.createSymbolicLink(at: folder.appending(path: "prefix"), withDestinationURL: prefix)
-            // Its engine isn't here, so nothing can stop it.
+            // Its engine isn't here, so Fable ends what is Wine's itself.
             try JSONEncoder().encode({ var bottle = room.bottle; bottle.graphicsBackend = .sikarugir; return bottle }())
                 .write(to: folder.appending(path: "bottle.json"))
             return folder
         }
         let left = try leave("left", prefix: room.folder.appending(path: "prefix"))
+        // Not Wine's, so it isn't Fable's to end.
+        let tool = try await StandIn.start(
+            at: room.folder.appending(path: "tool"), environment: ["WINEPREFIX": left.appending(path: "prefix").path])
+        defer { tool.terminate() }
         let refused = try await room.run(room.value())
         #expect(refused.steps.first?.code == StepCode.runCouldNotStart.rawValue)
         #expect(refused.steps.first?.detail?.contains("work/left") == true)
         #expect(refused.environment.bottle?.stateID == nil)
         #expect(room.requests.isEmpty)
+        #expect(tool.isRunning)
         try fm.removeItem(at: left)
         _ = try leave("other", prefix: room.fixture.lab.data)
         #expect(try await room.run(room.value()).status == .passed)

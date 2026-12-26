@@ -156,7 +156,7 @@ enum EngineProbe {
     /// Stops Wine in every run folder inside `workFolder` (a lab's `work`)
     /// and removes them: what a run that was killed outright left behind. A
     /// folder is still there afterwards if it couldn't be removed, or if Wine
-    /// may still run in it: its engine is gone, or couldn't stop it.
+    /// may still run in it.
     static func stopLeftovers(in workFolder: URL, on runtime: EngineRuntime) async {
         let items = (try? FileManager.default.contentsOfDirectory(
             at: workFolder, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
@@ -382,14 +382,16 @@ enum EngineProbe {
     }
 
     /// Stops what runs in `folder`'s prefix, and nothing else. False when Wine
-    /// may still run there: its engine is gone, and with it the way to stop
-    /// it, or it didn't stop.
+    /// may still run there.
     static func stopWine(in folder: WorkFolder, on runtime: EngineRuntime) async -> Bool {
         // Written before anything starts, but someone can have removed it.
         guard let record = try? Data(contentsOf: folder.record),
               let bottle = try? JSONDecoder().decode(Bottle.self, from: record) else { return await isOver(folder) }
         let wine = EnginePins.$current.withValue(bottle.enginePins) { try? runtime.wineBinary(for: bottle.graphicsBackend) }
-        guard let wine else { return false }
+        guard let wine else {
+            _ = await WineProcesses.end(inPrefix: folder.prefix, endsServer: true)
+            return await isOver(folder)
+        }
         return await EngineCanary.stopWine(
             wineserver: wineserver(beside: wine), environment: runtime.wine.environment(forPrefix: folder.prefix))
     }

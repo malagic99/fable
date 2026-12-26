@@ -16,8 +16,11 @@ enum PrefixRuntimeGate {
         let bottleName: String
         /// Wine was told to end already, and something didn't.
         var didNotEnd = false
+        /// Programs that aren't Wine's, when only those are left.
+        var others: [String] = []
         var errorDescription: String? {
-            L10n.string(didNotEnd ? "gate.did_not_end" : "gate.bottle_busy", bottleName)
+            others.isEmpty ? L10n.string(didNotEnd ? "gate.did_not_end" : "gate.bottle_busy", bottleName)
+                : L10n.string("gate.others_running", bottleName, others.joined(separator: ", "))
         }
     }
 
