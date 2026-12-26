@@ -7,7 +7,7 @@ import Testing
     func startTerminateAndWait() async throws {
         let process = try ProcessRunner.start(
             URL(filePath: "/bin/sleep"),
-            arguments: ["30"]
+            arguments: ["600"]
         )
         #expect(process.isRunning)
         process.terminate()

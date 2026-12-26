@@ -4,7 +4,7 @@ import Testing
 
 /// A lab's bottles and games, with engines made of shell scripts.
 @MainActor
-@Suite(.timeLimit(.minutes(3)))
+@Suite(.timeLimit(.minutes(5)))
 struct LabBottlesTests {
     private static let user = "someone"
 

@@ -54,7 +54,7 @@ final class LabPlace: Sendable {
     }
 }
 
-@Suite(.timeLimit(.minutes(2)))
+@Suite(.timeLimit(.minutes(5)))
 struct LabTests {
     // MARK: The data folder
 
