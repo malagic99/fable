@@ -391,9 +391,10 @@ enum EngineCanary {
     /// Stops everything in the prefix that `environment` names, and waits for
     /// it to be gone. False when it can't be told that it is.
     ///
-    /// Only how `-w` ends counts. Measured on Sikarugir 10 and 11: it gives 0
-    /// once no server runs, also when none ever did or the prefix isn't there,
-    /// and doesn't end while one does. `-k` gives 1 when there is none to stop.
+    /// Of the two only how `-w` ends counts. Measured on Sikarugir 10 and 11:
+    /// it gives 0 once no server runs, also when none ever did or the prefix
+    /// isn't there, and doesn't end while one does. `-k` gives 1 when there is
+    /// none to stop. Neither says a word about programs whose server crashed.
     @discardableResult
     static func stopWine(wineserver: URL, environment: [String: String]) async -> Bool {
         var exit = Exit.timedOut
@@ -402,7 +403,9 @@ enum EngineCanary {
                 wineserver, arguments: [flag], environment: environment, output: .nullDevice, errors: .nullDevice,
                 timeout: 15)
         }
-        return exit == .exited(0)
+        guard exit == .exited(0) else { return false }
+        guard let prefix = environment["WINEPREFIX"] else { return true }
+        return await WineProcesses.end(inPrefix: URL(filePath: prefix), endsServer: true).isEmpty
     }
 
     /// Runs one program until it ends, `timeout` is over or `stop` is given.

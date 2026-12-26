@@ -313,6 +313,121 @@ private func lock(_ file: URL, _ on: Bool = true) { try? fm.setAttributes([.immu
         #expect(f.bottles.restorePoint(for: f.id) != nil)
     }
 
+    /// Once Wine's server is gone, `wineserver -k` ends nothing, and what it
+    /// left stays for days. Force Kill said that it had worked, and no restore
+    /// point could be saved until the Mac was restarted.
+    @Test func programsWithoutTheirServerAreEnded() async throws {
+        let f = try MissingEngineTests.Fixture(installed: ["2.0"], pinned: nil, answer: true)
+        try put("#!/bin/sh\nexit 1\n", at: f.folder.appending(path: "Components/wine/2.0/bin/wineserver"))
+        let prefix = f.bottles.prefixDirectory(for: f.bottle)
+        try put("registry", at: prefix.appending(path: "system.reg"))
+        func start(_ program: String, in prefix: URL) async throws -> LaunchedProcess {
+            try await StandIn.start(at: f.folder.appending(path: program), environment: ["WINEPREFIX": prefix.path])
+        }
+        let services = try await start("one/wine", in: prefix), steam = try await start("two/wine64-preloader", in: prefix)
+        let elsewhere = try await start("three/wine", in: f.folder.appending(path: "other/prefix"))
+        // Such as a terminal that somebody uses for this bottle.
+        let tool = try await start("terminal", in: prefix)
+        defer { for each in [services, steam, elsewhere, tool] { each.terminate() } }
+
+        #expect(await WineProcesses.end(inPrefix: prefix, endsServer: true).isEmpty)
+        #expect(!services.isRunning && !steam.isRunning)
+        #expect(elsewhere.isRunning && tool.isRunning)
+
+        await #expect { try await f.launcher.stopWine(in: f.bottle, waitingUpTo: .milliseconds(300)) } throws: {
+            ($0 as? PrefixRuntimeGate.BottleBusyError)?.others == ["terminal"]
+        }
+        tool.terminate()
+        _ = await tool.waitForExit()
+        let again = try await start("one/wine", in: prefix)
+        defer { again.terminate() }
+        try await f.launcher.saveRestorePointIfNeeded(in: f.bottle, from: .sikarugir, to: .sikarugir11, installsDXVK: false)
+        #expect(f.bottles.restorePoint(for: f.id) != nil && !again.isRunning)
+    }
+
+    /// A server that still runs saves the registry when it ends. Only Force
+    /// Kill, the last resort, ends one that hangs.
+    @Test func onlyForceKillEndsAServerThatHangs() async throws {
+        let folder = try faultFolder(), prefix = folder.appending(path: "prefix")
+        defer { try? fm.removeItem(at: folder) }
+        let server = try await StandIn.start(at: folder.appending(path: "wineserver"), environment: ["WINEPREFIX": prefix.path])
+        let program = try await StandIn.start(at: folder.appending(path: "wine"), environment: ["WINEPREFIX": prefix.path])
+        defer { for each in [server, program] { each.terminate() } }
+
+        #expect(await WineProcesses.end(inPrefix: prefix, waitingUpTo: .milliseconds(1500), endsServer: false) == ["wine", "wineserver"])
+        #expect(server.isRunning && program.isRunning)
+        #expect(await WineProcesses.end(inPrefix: prefix, waitingUpTo: .milliseconds(100), endsServer: true).isEmpty)
+        #expect(!server.isRunning && !program.isRunning)
+    }
+
+    /// `wineserver -k` of any Wine ends another's, by force after ten seconds.
+    /// Its last changes would be missing from what is saved next.
+    @Test func noOtherWineEndsTheServerForARestorePoint() async throws {
+        let f = try MissingEngineTests.Fixture(installed: ["1.0", "2.0"], pinned: nil, answer: true)
+        let calls = f.folder.appending(path: "calls"), prefix = f.bottles.prefixDirectory(for: f.bottle)
+        for version in ["1.0", "2.0"] {
+            try put("#!/bin/sh\necho \"\(version) $*\" >> '\(calls.path)'\n", at: f.folder.appending(path: "Components/wine/\(version)/bin/wineserver"))
+        }
+        let server = try await StandIn.start(at: f.folder.appending(path: "engine/wineserver"), environment: ["WINEPREFIX": prefix.path])
+        defer { server.terminate() }
+        await #expect(throws: PrefixRuntimeGate.BottleBusyError.self) {
+            try await f.launcher.stopWine(in: f.bottle, waitingUpTo: .milliseconds(300))
+        }
+        #expect(server.isRunning)
+        #expect(!fm.fileExists(atPath: calls.path))
+    }
+
+    /// Until macOS shows it as the program, and not as Fable's copy starting it.
+    private func untilWineRuns(_ process: LaunchedProcess, in prefix: URL) async throws {
+        let limit = TimeLimit(seconds: 20)
+        while !WineProcesses.running(inPrefix: prefix).contains(where: { $0.pid == process.processIdentifier }) {
+            try #require(!limit.isOver, "the stand-in program never started")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// Somebody presses Force Kill and then Play: the game that starts has a
+    /// server of its own, and isn't what they wanted ended.
+    /// - `closing`: the old server is still ending when the game starts.
+    @Test(arguments: [false, true]) func whatStartsAfterForceKillStays(closing: Bool) async throws {
+        let folder = try faultFolder(), prefix = folder.appending(path: "prefix"), environment = ["WINEPREFIX": prefix.path]
+        defer { try? fm.removeItem(at: folder) }
+        for name in ["wine", "wineserver"] { try await StandIn.build(at: folder.appending(path: name)) }
+        func start(_ name: String) async throws -> LaunchedProcess {
+            let process = try ProcessRunner.start(folder.appending(path: name), arguments: [], environment: environment)
+            try await untilWineRuns(process, in: prefix)
+            return process
+        }
+        let old = try await start("wine"), oldServer = closing ? try await start("wineserver") : nil
+        let ending = WineProcesses.Ending(inPrefix: prefix)
+        let game = try await start("wine"), server = try await start("wineserver")
+        defer { for each in [old, game, server] { each.terminate() } }
+        let left = Task { await ending.wait(upTo: .seconds(2), endsServer: true) }
+        if let oldServer {
+            try await Task.sleep(for: .milliseconds(300))
+            oldServer.terminate()
+            _ = await oldServer.waitForExit()
+        }
+        #expect(await left.value.isEmpty)
+        #expect(!old.isRunning && game.isRunning && server.isRunning)
+    }
+
+    /// The game had only begun to start: its server and what that starts come
+    /// after Fable looked. Then it doesn't say that everything has ended.
+    @Test func forceKillSaysWhenSomethingHasStartedSince() async throws {
+        let folder = try faultFolder(), prefix = folder.appending(path: "prefix"), environment = ["WINEPREFIX": prefix.path]
+        defer { try? fm.removeItem(at: folder) }
+        try await StandIn.build(at: folder.appending(path: "wineserver"))
+        let loader = try await StandIn.start(at: folder.appending(path: "wine"), environment: environment)
+        let ending = WineProcesses.Ending(inPrefix: prefix)
+        let server = try ProcessRunner.start(folder.appending(path: "wineserver"), arguments: [], environment: environment)
+        try await untilWineRuns(server, in: prefix)
+        defer { for each in [loader, server] { each.terminate() } }
+        #expect(await WineProcesses.outcome(of: ending, inBottle: "B") == L10n.string("stop.started_since", "B", "wineserver"))
+        #expect(!loader.isRunning)
+        #expect(await WineProcesses.forceEnd(inPrefix: prefix, ofBottle: "B") == nil)
+    }
+
     /// Fable was closed during a bottle's setup, and a program of it runs on:
     /// Repair and Delete refuse, so Force Kill has to work.
     @Test func aBottleWhoseSetupWasCutOffIsNotStuck() async throws {

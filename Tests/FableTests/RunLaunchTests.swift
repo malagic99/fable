@@ -15,7 +15,7 @@ struct RunLaunchTests {
         extern char **environ;
         int main(int argc, char **argv) {
             const char *what = argc > 2 ? argv[2] : "";
-            if (!strcmp(what, "wait")) sleep(60);
+            if (!strcmp(what, "wait")) sleep(600);
             if (!strcmp(what, "crash")) {
                 fprintf(stderr, "wine: Unhandled page fault on read access to 0 at address 1 (thread 0024), starting debugger...\\n");
                 return 5;

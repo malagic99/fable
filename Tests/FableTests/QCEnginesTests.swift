@@ -28,7 +28,7 @@ private func makeWaitingProgram(at file: URL) async throws {
     try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     let source = file.appendingPathExtension("c")
     defer { try? fm.removeItem(at: source) }
-    try "#include <unistd.h>\nint main(void) { sleep(30); return 0; }".write(to: source, atomically: true, encoding: .utf8)
+    try "#include <unistd.h>\nint main(void) { sleep(600); return 0; }".write(to: source, atomically: true, encoding: .utf8)
     let built = try await ProcessRunner.run(
         URL(filePath: "/usr/bin/clang"), arguments: ["-o", file.path, source.path])
     try #require(built.succeeded, "\(built.standardError)")

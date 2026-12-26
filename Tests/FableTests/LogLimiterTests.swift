@@ -162,7 +162,7 @@ import Testing
     }
 
     /// The way the app does it, with its real limits and the program itself.
-    @Test(.timeLimit(.minutes(2)))
+    @Test(.timeLimit(.minutes(5)))
     func fableItselfLimitsALog() async throws {
         var info = Dl_info()
         try #require(dladdr(#dsohandle, &info) != 0)

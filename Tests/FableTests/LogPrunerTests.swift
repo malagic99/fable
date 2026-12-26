@@ -78,7 +78,7 @@ import Testing
         defer { try? fm.removeItem(at: dir) }
         let log = dir.appending(path: "quiet.log")
         let game = try ProcessRunner.start(
-            URL(filePath: "/bin/sleep"), arguments: ["60"], redirectingOutputTo: log,
+            URL(filePath: "/bin/sleep"), arguments: ["600"], redirectingOutputTo: log,
             logHeader: String(repeating: "a", count: 100_000))
         try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-600)], ofItemAtPath: log.path)
 
@@ -99,7 +99,7 @@ import Testing
         defer { try? fm.removeItem(at: dir) }
         let held = dir.appending(path: "held.log")
         let program = try ProcessRunner.start(
-            URL(filePath: "/bin/sleep"), arguments: ["60"], redirectingOutputTo: held,
+            URL(filePath: "/bin/sleep"), arguments: ["600"], redirectingOutputTo: held,
             logHeader: String(repeating: "a", count: 100_000))
         try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-600)], ofItemAtPath: held.path)
         let others = try (1...3).map { try writeLog("\($0).log", bytes: 1000, ageSeconds: Double(600 * $0), in: dir) }

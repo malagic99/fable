@@ -134,7 +134,7 @@ import Testing
     func waitForExitTimesOutAndReturnsNil() async throws {
         // A process that outlives the timeout yields nil (caller terminates).
         let sleeper = try ProcessRunner.start(
-            URL(filePath: "/bin/sh"), arguments: ["-c", "sleep 30"]
+            URL(filePath: "/bin/sh"), arguments: ["-c", "sleep 600"]
         )
         let result = await WinetricksManager.waitForExit(sleeper, timeout: 0.5)
         #expect(result == nil)

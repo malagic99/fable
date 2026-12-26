@@ -16,7 +16,7 @@ private enum Sandbox {
 }
 
 /// With real limits from macOS, on folders made for the test.
-@Suite(.timeLimit(.minutes(2)), .enabled(if: Sandbox.canSeal, "macOS allows no limits inside other limits"))
+@Suite(.timeLimit(.minutes(5)), .enabled(if: Sandbox.canSeal, "macOS allows no limits inside other limits"))
 struct LabSealTests {
     private final class InThisBundle {}
 

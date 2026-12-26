@@ -1058,13 +1058,16 @@ struct MovedBottle {
 /// A program that waits, in place of Wine or another Fable. Built here, since
 /// macOS hides the environment of its own programs and ends copies of them.
 enum StandIn {
-    /// With one argument that is a file's path, it holds that file's lock.
+    /// With one argument that is a file's path, it holds that file's lock. It
+    /// hangs: asked to end as Wine's server is, it stays.
     private static let source = """
         #include <fcntl.h>
+        #include <signal.h>
         #include <string.h>
         #include <sys/file.h>
         #include <unistd.h>
         int main(int count, char **given) {
+            signal(SIGINT, SIG_IGN);
             if (count > 1 && given[1][0] == '/') {
                 int file = open(given[1], O_CREAT | O_RDWR, 0600);
                 if (file < 0 || flock(file, LOCK_EX | LOCK_NB) != 0) return 1;

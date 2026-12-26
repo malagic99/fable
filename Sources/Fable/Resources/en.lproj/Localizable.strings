@@ -176,7 +176,8 @@
 
 "launch.program_in_the_way"  = "“%1$@” is still running in “%2$@” on another Wine version. Quit it first, or stop everything in the bottle, then try again.";
 "gate.bottle_busy"            = "“%@” has programs running. Stop them first, then try again: two Wine versions can't share a bottle at once. If one doesn't stop, use Force Kill Wine Processes on the bottle's page.";
-"gate.did_not_end" = "Something in “%@” kept running after Fable told Wine to end, so nothing was changed. Wait a moment and try again. If that doesn’t help, restart your Mac.";
+"gate.did_not_end" = "Something in “%@” kept running after Fable told Wine to end, so nothing was changed. Wait a moment and try again. If that doesn’t help, use Force Kill Wine Processes on the bottle’s page.";
+"gate.others_running" = "“%1$@” is still in use by %2$@, so nothing was changed. Fable didn’t start that. Close it, then try again.";
 
 // MARK: Memory Diet
 "memdiet.footer"              = "Caps the game's texture-streaming pool at %@ MB so it can't grow into a crash — unified memory is shared with the GPU. Tuned for your %@ GB. Reversible; edits the game's Engine.ini.";
@@ -400,6 +401,8 @@
 "wall.bottle_choice.chosen" = "Play uses this bottle";
 "wall.bottle_choice.other" = "Play from this bottle instead";
 "stop.others_running" = "Fable can’t tell which program is “%1$@”: something else runs in “%2$@” too. Close the game in its own window.";
+"stop.still_running" = "Something in “%1$@” is still running: %2$@. Restart your Mac to end it.";
+"stop.started_since" = "Everything that ran in “%1$@” has ended, but something has started there since: %2$@.";
 "bottle.error.installing" = "Something is still being installed in “%@”. Wait until it’s done.";
 "bottle.error.exporting" = "This bottle is being exported. Wait until the export finishes.";
 "bottle.error.undoing" = "“%@” is being put back to how it was. Wait until that’s done.";

@@ -195,8 +195,10 @@ struct LabBottles {
             guard await EngineCanary.stopWine(wineserver: server, environment: environment) else { continue }
             if await Self.isIdle(prefix) { return true }
         }
-        // Without an engine there is no way to ask Wine, only to look.
-        return servers.isEmpty ? await Self.isIdle(prefix) : false
+        guard servers.isEmpty else { return false }
+        // Without an engine, Fable has to do it itself.
+        _ = await WineProcesses.end(inPrefix: prefix, endsServer: true)
+        return await Self.isIdle(prefix)
     }
 
     /// Whether no program is left in `prefix`, for which it waits a moment.

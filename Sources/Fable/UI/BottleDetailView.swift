@@ -38,6 +38,7 @@ struct BottleDetailView: View {
     @State private var isShowingExportChoice = false
     @State private var isShowingTriggers = false
     @State private var isRepairing = false
+    @State private var isStoppingWine = false
 
     var body: some View {
         if let bottle = bottleManager.bottle(with: bottleID) {
@@ -380,11 +381,11 @@ struct BottleDetailView: View {
                 Button("Force Kill Wine Processes…", role: .destructive) {
                     forceKill(bottle)
                 }
-                .disabled(!bottle.status.allowsForceKill)
+                .disabled(!bottle.status.allowsForceKill || isStoppingWine)
             } header: {
                 Text("Troubleshooting")
             } footer: {
-                Text("Runs wineserver -k against this bottle's prefix — the escape hatch when a hung game ignores Stop.")
+                Text("Ends every Windows program in this bottle at once, for a hung game that ignores Stop. Anything unsaved is lost.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -559,16 +560,11 @@ struct BottleDetailView: View {
 
     private func forceKill(_ bottle: Bottle) {
         gameLauncher.runs?.stopRequested(in: bottle.id)
+        isStoppingWine = true
         Task {
-            do {
-                try await wineManager.forceKillPrefix(
-                    bottleManager.prefixDirectory(for: bottle)
-                )
-                toastCenter.success(L10n.string("toast.bottle.killed", bottle.name))
-                errorMessage = nil
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+            defer { isStoppingWine = false }
+            errorMessage = await WineProcesses.forceEnd(inPrefix: bottleManager.prefixDirectory(for: bottle), ofBottle: bottle.name)
+            if errorMessage == nil { toastCenter.success(L10n.string("toast.bottle.killed", bottle.name)) }
         }
     }
 
