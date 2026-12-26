@@ -64,6 +64,18 @@ enum ProcessMetricsSampler {
         )
     }
 
+    /// Every process started by `root`, directly or not, without `root`.
+    nonisolated static func descendants(of root: Int32, in snapshots: [Snapshot]) -> Set<Int32> {
+        let byParent = Dictionary(grouping: snapshots, by: \.ppid)
+        var found: Set<Int32> = [], pending = [root]
+        while let next = pending.popLast() {
+            for child in byParent[next] ?? [] where child.pid != root && found.insert(child.pid).inserted {
+                pending.append(child.pid)
+            }
+        }
+        return found
+    }
+
     /// Parses `ps -ao pid,ppid,rss,pcpu` output. Skips the header line
     /// and any malformed rows (newer macOS adds " STAT" columns in some
     /// edge cases).
@@ -84,7 +96,7 @@ enum ProcessMetricsSampler {
 
     // MARK: ps shell-out
 
-    private static func psSnapshot() async throws -> [Snapshot] {
+    static func psSnapshot() async throws -> [Snapshot] {
         let result = try await ProcessRunner.run(
             URL(filePath: "/bin/ps"),
             arguments: ["-axo", "pid=,ppid=,rss=,pcpu="]

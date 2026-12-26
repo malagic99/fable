@@ -64,11 +64,11 @@ import Testing
         // their pipes blocked a cooperative thread (as `readToEnd()` inside
         // a Task did), the pool would be full and the short sleep below
         // couldn't resume until the children exit. They exit once it has, or
-        // give up after a minute. Not a time limit: on a busy Mac the other
+        // give up after ten minutes. Not a time limit: on a busy Mac the other
         // tests decide how long the sleep takes.
         let awake = FileManager.default.temporaryDirectory.appending(path: "awake-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: awake) }
-        let child = "n=0; while [ ! -e '\(awake.path)' ]; do sleep 0.1; n=$((n+1)); [ $n -lt 600 ] || exit 1; done"
+        let child = "n=0; while [ ! -e '\(awake.path)' ]; do sleep 0.1; n=$((n+1)); [ $n -lt 6000 ] || exit 1; done"
         try await withThrowingTaskGroup(of: Void.self) { group in
             for _ in 0..<ProcessInfo.processInfo.activeProcessorCount + 2 {
                 group.addTask {

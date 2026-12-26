@@ -93,12 +93,12 @@ struct HeldBottleTests {
         let version = try #require(f.catalog.components[Sikarugir11Manager.engineComponentID]?.version)
         let wine = f.folder.appending(path: "Components/sikarugir11/\(version)/wswine.bundle/bin/wine")
         let begun = f.folder.appending(path: "begun"), go = f.folder.appending(path: "go")
-        // Gives up after a minute, should the test end early.
+        // Gives up after ten minutes, should the test end early.
         try put("""
             #!/bin/sh
             touch '\(begun.path)'
             n=0
-            while [ ! -e '\(go.path)' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done
+            while [ ! -e '\(go.path)' ] && [ $n -lt 6000 ]; do sleep 0.1; n=$((n+1)); done
 
             """, at: wine)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wine.path)

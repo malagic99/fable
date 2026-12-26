@@ -510,11 +510,20 @@ private struct AdvancedSettingsTab: View {
 
 // MARK: - About
 
+extension AppUpdateChecker {
+    /// Whether the releases it looks for update this app. A beta has numbers
+    /// of its own, so the regular Fable would look like a newer one.
+    nonisolated static func covers(_ bundleIdentifier: String?) -> Bool {
+        bundleIdentifier?.hasSuffix(".beta") != true
+    }
+}
+
 private struct AboutTab: View {
     @EnvironmentObject private var appUpdateChecker: AppUpdateChecker
     @EnvironmentObject private var settingsManager: SettingsManager
     @EnvironmentObject private var appState: AppState
     @State private var showingFeedback = false
+    private let updates = AppUpdateChecker.covers(Bundle.main.bundleIdentifier)
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
@@ -527,7 +536,9 @@ private struct AboutTab: View {
                     LabeledContent("Fable", value: BuildInfo.versionLabel(appVersion))
                         .help(L10n.string("about.build_source.help"))
                     Spacer()
-                    if appUpdateChecker.isChecking {
+                    if !updates {
+                        EmptyView()
+                    } else if appUpdateChecker.isChecking {
                         ProgressView().controlSize(.small)
                     } else {
                         Button("Check for Updates") {
@@ -536,9 +547,13 @@ private struct AboutTab: View {
                         .controlSize(.small)
                     }
                 }
-                Toggle("Check for Updates Automatically", isOn: $settingsManager.settings.checkForUpdatesAutomatically)
-                    .help("When on, Fable asks GitHub for a newer release when it starts, at most once an hour.")
-                if let release = appUpdateChecker.available {
+                if updates {
+                    Toggle("Check for Updates Automatically", isOn: $settingsManager.settings.checkForUpdatesAutomatically)
+                        .help("When on, Fable asks GitHub for a newer release when it starts, at most once an hour.")
+                }
+                if !updates {
+                    EmptyView()
+                } else if let release = appUpdateChecker.available {
                     HStack {
                         Label("Fable \(release.version) is available", systemImage: "arrow.up.circle")
                             .foregroundStyle(.tint)

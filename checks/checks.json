@@ -514,6 +514,44 @@
       }
     },
     {
+      "id": "live-new-setup",
+      "title": "The new interface's first setup, from its downloads to Steam",
+      "command": ["swift", "test", "--filter", "aNewMacGetsSetUpForReal"],
+      "needs": ["network", "rosetta", "graphicalSession"],
+      "usualSeconds": null,
+      "touches": "the empty home in CFFIXED_USER_HOME",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/NewUI/SetUp.swift",
+        "Sources/Fable/ViewModels/BottleProvisioner.swift",
+        "Tests/FableTests/NewUITests.swift"
+      ],
+      "variables": {
+        "FABLE_REAL_SETUP": "1. CFFIXED_USER_HOME has to be an empty folder"
+      }
+    },
+    {
+      "id": "live-new-screens",
+      "title": "Every screen of the new interface, drawn to look at",
+      "command": ["swift", "test", "--filter", "drawEveryScreen"],
+      "needs": ["graphicalSession", "network"],
+      "usualSeconds": null,
+      "touches": "the given folder",
+      "permission": "askFirst",
+      "covers": [
+        "Sources/Fable/NewUI/GamePage.swift",
+        "Sources/Fable/NewUI/OtherPages.swift",
+        "Sources/Fable/NewUI/RootView.swift",
+        "Sources/Fable/NewUI/Sheets.swift",
+        "Tests/FableTests/NewUITests.swift"
+      ],
+      "variables": {
+        "FABLE_DRAW": "The folder for the pictures",
+        "FABLE_DRAW_DATA": "Optional. A copy of a data folder: the test writes to it",
+        "FABLE_DRAW_GAME": "Optional. How the name of the game to show begins"
+      }
+    },
+    {
       "id": "live-donor-export",
       "title": "A real bottle exported to share, and read back",
       "command": ["swift", "test", "--filter", "LiveDonorExport"],

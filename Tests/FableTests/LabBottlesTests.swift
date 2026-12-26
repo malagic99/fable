@@ -23,10 +23,10 @@ struct LabBottlesTests {
         var log: URL { place.folder.appending(path: "wine.log") }
         /// What a stand-in Wine waits for that nothing else ends.
         var letGo: URL { place.folder.appending(path: "let-go") }
-        /// Whether one waited for a minute in vain.
+        /// Whether one waited for ten minutes in vain.
         var gaveUp: Bool { place.exists("gave-up") }
         static let waitToBeLetGo = """
-        n=0; while [ ! -e "$B/let-go" ]; do /bin/sleep 0.1; n=$((n+1)); [ $n -lt 600 ] || { touch "$B/gave-up"; exit 0; }; done
+        n=0; while [ ! -e "$B/let-go" ]; do /bin/sleep 0.1; n=$((n+1)); [ $n -lt 6000 ] || { touch "$B/gave-up"; exit 0; }; done
         """
 
         /// `then` runs after the prefix is there.

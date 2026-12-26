@@ -104,7 +104,7 @@ struct MissingEngineTests {
     func cancelStartsAndChangesNothing() async throws {
         let f = try Fixture(answer: false)
         let before = try Data(contentsOf: f.file)
-        try await f.launcher.launchSmart(f.game, in: f.bottle)
+        #expect(try await !f.launcher.launchSmart(f.game, in: f.bottle))
         #expect(f.asked == [MissingEngine(bottle: "Mine", pinned: "Wine 1.0", instead: "Wine 2.0")])
         #expect(!f.launcher.isRunning(f.game.id) && !f.launcher.isLaunching(in: f.id) && f.ran.isEmpty)
         #expect(try Data(contentsOf: f.file) == before)

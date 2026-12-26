@@ -36,9 +36,6 @@ struct CreateBottleView: View {
     @State private var template: BottleTemplate = BottleTemplateCatalog.default
     @State private var errorMessage: String?
     @State private var phase: Phase = .form
-    /// Non-essential winetricks verbs that failed during setup (e.g. a font
-    /// pack when its mirror was down) — surfaced as a warning, not a hard fail.
-    @State private var verbFailures: [String] = []
     @State private var provisionTask: Task<Void, Never>?
 
     private var trimmedName: String {
@@ -237,127 +234,28 @@ struct CreateBottleView: View {
 
         phase = .installingWine
         let chosenTemplate = template
+        let provisioner = BottleProvisioner(
+            bottleManager: bottleManager, wineManager: wineManager, dxmtManager: dxmtManager,
+            gptkManager: gptkManager, winetricksManager: winetricksManager, settings: settingsManager.settings,
+            problem: { toastCenter.error($0.localizedDescription) })
         provisionTask = Task {
             do {
-                try await BottleProvisioning.finish(
-                    bottle, bottleManager: bottleManager, wineManager: wineManager,
-                    prepareWine: {
-                        try await wineManager.ensureWineInstalled()
-                        phase = .creatingPrefix
-                    },
-                    setUp: { try await applyTemplate(chosenTemplate, to: bottle) },
-                    discard: { _ = try? bottleManager.deleteBottle(bottle.id) })
+                let verbFailures = try await provisioner.provision(bottle, from: chosenTemplate) { step in
+                    switch step {
+                    case .installingWine: phase = .installingWine
+                    case .creatingPrefix: phase = .creatingPrefix
+                    case .installing(let label): phase = .installingDependencies(label)
+                    }
+                }
                 if !verbFailures.isEmpty {
                     toastCenter.error(L10n.string("toast.bottle.optional_setup_failed", verbFailures.joined(separator: ", ")))
                 }
                 dismiss()
             } catch is CancellationError {
-                // The sheet is closed already.
+                await provisioner.discard(bottle.id)
             } catch {
+                await provisioner.discard(bottle.id)
                 phase = .failed(error.localizedDescription)
-            }
-        }
-    }
-
-    /// Backend + dependencies + winetricks verbs, run sequentially with
-    /// progress updates. The template's backend wins over the global
-    /// DXMT default since the user picked it deliberately.
-    private func applyTemplate(_ template: BottleTemplate, to bottle: Bottle) async throws {
-        // Fast path: a Steam template clones an existing known-good Steam
-        // bottle instead of re-running the slow chain (vcredist + corefonts +
-        // the ~hundreds-of-MB Steam download + first-run self-update, which is
-        // slow under Rosetta and prone to hang on a dead corefonts mirror).
-        // The clone is near-instant (APFS clonefile) and inherits the donor's
-        // working graphics backend, so the new Steam bottle just works.
-        if template.installsSteam,
-           let donor = bottleManager.steamDonorBottle(excluding: bottle.id) {
-            phase = .installingDependencies("Cloning Steam from “\(donor.name)”")
-            try await bottleManager.seedPrefix(into: bottle.id, fromBottle: donor.id)
-            bottleManager.applyRecommendedPerformanceIfDefault(for: bottle.id)
-            registerTemplateGames(template, in: bottle)
-            return
-        }
-
-        switch template.graphicsBackend {
-        case .dxmt:
-            try await dxmtManager.ensureInstalled()
-            try setGraphics(.dxmt, config: settingsManager.settings.defaultDXMTConfig, for: bottle)
-        case .gptk:
-            try await gptkManager.ensureInstalled()
-            try setGraphics(.gptk, for: bottle)
-        case .dxvk, .crossover, .sikarugir, .sikarugir11:
-            // Templates can request these but the per-game setup
-            // (DXVK install; CrossOver/Sikarugir discovery) happens on
-            // first launch. Just persist the choice here.
-            try setGraphics(template.graphicsBackend, for: bottle)
-        case .off:
-            // Vanilla / classic preset honors the global default if user
-            // had defaultDXMTEnabled on. Otherwise keep .off.
-            let defaults = settingsManager.settings
-            if template.isVanilla && defaults.defaultDXMTEnabled {
-                try await dxmtManager.ensureInstalled()
-                try setGraphics(.dxmt, config: defaults.defaultDXMTConfig, for: bottle)
-            }
-        }
-
-        let installer = DependencyInstaller()
-        for depID in template.dependencyIDs {
-            guard let dep = DependencyCatalog.all.first(where: { $0.id == depID }) else { continue }
-            phase = .installingDependencies(dep.name)
-            try await installer.install(
-                dep, bottle: bottle, bottleManager: bottleManager, wineManager: wineManager
-            )
-        }
-
-        if !template.winetricksVerbs.isEmpty {
-            try await winetricksManager.ensureInstalled()
-            let updated = bottleManager.bottle(with: bottle.id) ?? bottle
-            for slug in template.winetricksVerbs {
-                guard let verb = winetricksManager.verbs.first(where: { $0.id == slug }) else { continue }
-                phase = .installingDependencies("Winetricks \(verb.id)")
-                do {
-                    try await winetricksManager.install(
-                        verb: verb, in: updated,
-                        bottleManager: bottleManager, wineManager: wineManager
-                    )
-                } catch is CancellationError {
-                    throw CancellationError()   // user cancelled → abort + clean up
-                } catch {
-                    // A single verb failing (e.g. corefonts when a SourceForge
-                    // mirror is down) must NOT destroy the whole bottle. Record
-                    // it, keep going, and surface it so the user can retry from
-                    // the bottle's Winetricks button.
-                    verbFailures.append(verb.id)
-                }
-            }
-        }
-
-        bottleManager.applyRecommendedPerformanceIfDefault(for: bottle.id)
-        registerTemplateGames(template, in: bottle)
-    }
-
-    private func setGraphics(_ backend: GraphicsBackend, config: DXMTConfig? = nil, for bottle: Bottle) throws {
-        try BottleProvisioning.setGraphics(
-            backend, config: config, for: bottle,
-            bottleManager: bottleManager, wineManager: wineManager, dxmtManager: dxmtManager)
-    }
-
-    /// Walks `gamesToRegister` and adds each one whose executable
-    /// actually landed in drive_c. A missing exe is not an error — some
-    /// installers (Steam) silently skip themselves on existing installs.
-    private func registerTemplateGames(_ template: BottleTemplate, in bottle: Bottle) {
-        guard !template.gamesToRegister.isEmpty else { return }
-        let driveC = bottleManager.driveCDirectory(for: bottle)
-        for registration in template.gamesToRegister {
-            let exe = driveC.appending(path: registration.executablePath)
-            guard FileManager.default.fileExists(atPath: exe.path) else { continue }
-            let game = Game(
-                name: registration.name,
-                executablePath: registration.executablePath,
-                arguments: registration.arguments
-            )
-            do { try bottleManager.addGame(game, to: bottle.id) } catch {
-                toastCenter.error(error.localizedDescription)
             }
         }
     }

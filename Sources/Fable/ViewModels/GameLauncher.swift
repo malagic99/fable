@@ -638,9 +638,13 @@ final class GameLauncher: ObservableObject {
     /// on in `bottle`, for the backend pickers. Nil when that engine isn't
     /// installed or was never tested.
     func engineTest(for backend: GraphicsBackend, in bottle: Bottle) -> BackendChoices.EngineTest? {
+        engineTest(for: backend, pins: bottle.enginePins, driveC: deps?.bottleManager.driveCDirectory(for: bottle))
+    }
+
+    /// The same about an engine no bottle uses yet.
+    func engineTest(for backend: GraphicsBackend, pins: [String: String], driveC: URL? = nil) -> BackendChoices.EngineTest? {
         guard let key = EngineCanary.testedKey(
-            engineKey: engineKey(for: backend, pins: bottle.enginePins), backend: backend,
-            driveC: deps?.bottleManager.driveCDirectory(for: bottle)) else { return nil }
+            engineKey: engineKey(for: backend, pins: pins), backend: backend, driveC: driveC) else { return nil }
         return BackendChoices.EngineTest(CanaryStore.latestCached(backend: backend, engineKey: key))
     }
 
@@ -822,9 +826,10 @@ final class GameLauncher: ObservableObject {
     /// centralized so behavior can't drift between call sites.
     ///
     /// When the engine the bottle is pinned to isn't there and can't be
-    /// downloaded, it asks before it changes anything, and returns quietly on
-    /// a no. `onOtherEngine`: that was answered already.
-    func launchSmart(_ game: Game, in bottle: Bottle, onOtherEngine: Bool = false) async throws {
+    /// downloaded, it asks before it changes anything, and returns false on a
+    /// no: then nothing was started. `onOtherEngine`: that was answered already.
+    @discardableResult
+    func launchSmart(_ game: Game, in bottle: Bottle, onOtherEngine: Bool = false) async throws -> Bool {
         guard let deps else {
             assertionFailure("GameLauncher used before configure(_:)")
             throw GameLaunchError.notConfigured
@@ -833,7 +838,7 @@ final class GameLauncher: ObservableObject {
         try refuseWhileInstalling(bottle)
         try refuseWhileHeld(bottle)
         // Pressing Play again while this launch is still working on it.
-        guard beginLaunch(game, in: bottle) else { return }
+        guard beginLaunch(game, in: bottle) else { return true }
         defer { endLaunch(game) }
 
         try refuseUnknownBackend(of: game, in: bottle)
@@ -866,7 +871,7 @@ final class GameLauncher: ObservableObject {
         )
         var onPicked = game
         if let picked { onPicked.graphicsBackend = picked }
-        guard try await mayGoOn(onPicked, bottle) else { return }
+        guard try await mayGoOn(onPicked, bottle) else { return false }
         // An export can have begun while the question was open.
         try refuseWhileHeld(bottle)
 
@@ -922,10 +927,14 @@ final class GameLauncher: ObservableObject {
         try await prepareEngine(for: prepared, in: fresh, onOtherEngine: onOtherEngine || agreed != nil)
         // Asks again only when the answer above was about something else, since
         // the game's or the bottle's settings were changed meanwhile.
-        guard try await mayGoOn(prepared, fresh) else { return }
+        guard try await mayGoOn(prepared, fresh) else { return false }
 
         let onOtherEngine = onOtherEngine || agreed != nil
+        // Cancelled while an engine was fetched or Steam signed in: without
+        // these the game would open all the same.
+        try Task.checkCancellation()
         try await startSteamFirst(for: prepared, in: fresh, onOtherEngine: onOtherEngine)
+        try Task.checkCancellation()
 
         // Read before launching: launch() records the session, after which
         // every game counts as played and the notice could never show.
@@ -943,6 +952,7 @@ final class GameLauncher: ObservableObject {
             deps.toastCenter.advise(notice, style: .success)
         }
         refreshTriggers()
+        return true
     }
 
     /// Starts the bottle's Steam if it isn't running and waits until it has
@@ -987,6 +997,8 @@ final class GameLauncher: ObservableObject {
             // only its Windows path.
             return await Self.isSteamInProcessTable(bottle: bottle.id, restarted: client)
         }
+        // Steam goes on signing in, so the next launch still has to wait for it.
+        try Task.checkCancellation()
         switch state {
         case .signedIn, .waitingForNetwork, .notYet:
             // Offline or very slow: start the game and let Steam sort it out.
