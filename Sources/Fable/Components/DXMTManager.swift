@@ -197,6 +197,13 @@ final class DXMTManager: ObservableObject {
         return bundle
     }
 
+    /// Whether the package in this version folder has an engine copy to run on.
+    nonisolated static func isAssembled(_ version: URL) -> Bool {
+        guard let copies = packageRoot(installedIn: [version])?.appending(path: "engine", directoryHint: .isDirectory) else { return false }
+        return ((try? FileManager.default.contentsOfDirectory(at: copies, includingPropertiesForKeys: nil)) ?? [])
+            .contains { FileManager.default.fileExists(atPath: $0.appending(path: engineMarker).path) }
+    }
+
     /// Copies the Sikarugir engine (an APFS clone) with the package's Metal
     /// bridge, `wineLibrary`'s Direct3D 12 and none of D3DMetal's NVIDIA
     /// libraries. Built aside and moved into place, so a half-made copy is

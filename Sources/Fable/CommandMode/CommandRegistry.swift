@@ -87,11 +87,42 @@ enum CommandRegistry {
         guard !arguments.isEmpty else {
             throw CommandMode.UsageError(code: "usage.noCommand", message: "no command given")
         }
-        guard let command = all.first(where: { arguments.starts(with: $0.spec.path) }) else {
+        guard let command = command(in: arguments) else {
+            let near = near(arguments).map { "“\($0)”" }.joined(separator: ", ")
+            let hint = arguments[0].hasPrefix("--") ? ". The command comes first, then its options"
+                : near.isEmpty ? "" : ". Did you mean \(near)?"
             throw CommandMode.UsageError(
-                code: "usage.unknownCommand", message: "unknown command “\(arguments.joined(separator: " "))”")
+                code: "usage.unknownCommand", message: "unknown command “\(arguments.joined(separator: " "))”\(hint)")
         }
         return (command, try parse(arguments.dropFirst(command.spec.path.count), for: command.spec))
+    }
+
+    static func command(in arguments: [String]) -> Command? {
+        all.first { arguments.starts(with: $0.spec.path) }
+    }
+
+    /// The commands that could have been meant: misspelled, the words swapped,
+    /// or only one of the two given.
+    private static func near(_ arguments: [String]) -> [String] {
+        let words = arguments.prefix(2).map { $0.lowercased() }, paths = all.map(\.spec.path)
+        let typed = [words, words.reversed()].map { $0.joined(separator: " ") }
+        let close = paths.filter { path in typed.contains { changes(from: $0, to: path.joined(separator: " ")) <= 2 } }
+        let found = close.isEmpty ? paths.filter { $0.count > 1 && $0[0] == words[0] } : close
+        return found.map { $0.joined(separator: " ") }
+    }
+
+    /// How many letters have to be added, removed or replaced.
+    private static func changes(from a: String, to b: String) -> Int {
+        let b = Array(b)
+        var row = Array(0...b.count)
+        for (i, letter) in a.enumerated() {
+            var next = [i + 1]
+            for (j, other) in b.enumerated() {
+                next.append(min(row[j] + (letter == other ? 0 : 1), row[j + 1] + 1, next[j] + 1))
+            }
+            row = next
+        }
+        return row[b.count]
     }
 
     private static func parse(_ rest: ArraySlice<String>, for spec: CommandSpec) throws -> ParsedArguments {
@@ -178,18 +209,18 @@ enum CommandRegistry {
         },
         Command(spec: CommandSpec(
             path: ["game", "show"], summary: "One game, and why it has its label",
-            arguments: [.init(name: "ID", kind: .value, required: true, help: "As “games list” shows it")],
+            arguments: [.init(name: "GAME", kind: .value, required: true, help: "Its id, or its name if only one has it")],
             example: ["game", "show", "7C0E3B52-2F0B-4B0C-9C57-0C8B2C1E9A11"])) { mode, given in
-            mode.fromDataFolder(mode.gameShow(try gameID(given.values[0])))
+            mode.fromDataFolder(mode.forGame(given.values[0]) { mode.gameShow($0) })
         },
         Command(spec: CommandSpec(
             path: ["runs", "list"], summary: "The last runs of games started from Fable, and how they ended",
-            arguments: [.init(name: "--game", kind: .option, value: "ID", help: "Only this game, as “games list” shows it")],
+            arguments: [.init(name: "--game", kind: .option, value: "ID|NAME", help: "Only this game. By name if only one has it")],
             example: ["runs", "list"])) { mode, given in
-            mode.fromDataFolder(mode.runsList(ofGame: try given.options["--game"].map { try gameID($0) }))
+            mode.fromDataFolder(given.options["--game"].map { mode.forGame($0) { mode.runsList(ofGame: $0) } } ?? mode.runsList(ofGame: nil))
         },
         Command(spec: CommandSpec(
-            path: ["engines", "list"], summary: "Installed engines", example: ["engines", "list"])) { mode, _ in
+            path: ["engines", "list"], summary: "Installed engines. DXVK is in the bottles that use it", example: ["engines", "list"])) { mode, _ in
             mode.fromDataFolder(mode.enginesList())
         },
         Command(spec: CommandSpec(
@@ -211,22 +242,15 @@ enum CommandRegistry {
             path: ["doctor"], summary: "Known problems in a Wine log, or in a game's newest one",
             arguments: [
                 .init(name: "--log", kind: .option, value: "FILE", help: "The log. Either this or --game"),
-                .init(name: "--game", kind: .option, value: "ID", help: "The game, as “games list” shows it"),
+                .init(name: "--game", kind: .option, value: "ID|NAME", help: "The game. By name if only one has it"),
             ],
             example: ["doctor", "--log", "game.log"])) { mode, given in
             switch (given.options["--log"], given.options["--game"]) {
             case (let path?, nil): return mode.doctor(log: URL(filePath: path))
-            case (nil, let id?): return mode.fromDataFolder(mode.doctor(game: try gameID(id)))
+            case (nil, let game?): return mode.fromDataFolder(mode.forGame(game) { mode.doctor(game: $0) })
             default:
-                throw CommandMode.UsageError(code: "usage.missingArgument", message: "doctor needs --log FILE or --game ID")
+                throw CommandMode.UsageError(code: "usage.missingArgument", message: "doctor needs --log FILE or --game ID|NAME")
             }
         },
     ]
-
-    private static func gameID(_ text: String) throws -> UUID {
-        guard let id = UUID(uuidString: text) else {
-            throw CommandMode.UsageError(message: "this needs one game id, as “games list” shows it")
-        }
-        return id
-    }
 }

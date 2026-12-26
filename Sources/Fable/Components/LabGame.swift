@@ -28,7 +28,7 @@ struct LabGame: Sendable {
                 message: "\(named.count) games have this name. Give the id of one: \(named.map(\.game.id.uuidString).joined(separator: ", "))")
         }
         guard let found = named.first else {
-            throw CommandMode.Problem(code: "game.notFound", subject: text, message: "No game in this lab has this id or name.")
+            throw CommandMode.Problem(code: "game.notFound", subject: text, message: "No game in this lab has this id or name. “games list --lab DIR” shows them.")
         }
         return found
     }

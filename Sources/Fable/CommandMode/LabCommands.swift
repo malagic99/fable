@@ -110,16 +110,22 @@ enum LabCommands {
             let lab = try await Lab.make(
                 at: place, copying: ids, optional: arguments.options["--engines"] == nil ? [DXVKManager.componentID] : [],
                 from: source, stop: mode.stop, progress: mode.progress)
-            let info = LabInfo(lab, try lab.record())
-            return CommandMode.Finding(data: info, problems: info.engines.filter { $0.matchedRecord == false }.map {
-                CommandMode.Problem(
-                    code: "engine.changed", subject: "\($0.component) \($0.version)",
-                    message: "The lab was made, but this engine's files aren't the ones in its record. “engines verify” names them.")
-            })
+            return try made(lab)
+        } catch let incomplete as Lab.Incomplete {
+            return try made(incomplete.lab, without: incomplete.problems)
         } catch is CancellationError {
             return CommandMode.Finding(problems: [CommandMode.Problem(
                 code: StepCode.runInterrupted.rawValue, message: "Stopped before every engine was copied.")], exitCode: .notJudged)
         }
+    }
+
+    private static func made(_ lab: Lab, without failed: [CommandMode.Problem] = []) throws -> CommandMode.Finding {
+        let info = LabInfo(lab, try lab.record())
+        return CommandMode.Finding(data: info, problems: failed + info.engines.filter { $0.matchedRecord == false }.map {
+            CommandMode.Problem(
+                code: "engine.changed", subject: "\($0.component) \($0.version)",
+                message: "The lab was made, but this engine's files aren't the ones in its record. “engines verify” names them.")
+        })
     }
 
     private static func chosenEngines(_ list: String?, in source: URL) throws -> [String] {

@@ -717,7 +717,9 @@ struct CaseFileTests {
         #expect(answer.problems == ["case.invalid"])
         #expect(answer.json["data"] == nil)
         #expect(try await fixture.command("case", "check", file.path).code == .problemFound)
-        #expect(try await fixture.command("case", "check", "\(file.path).none").problems == ["case.unreadable"])
+        let missing = try await fixture.command("case", "check", "\(file.path).none")
+        #expect(missing.problems == ["case.unreadable"])
+        #expect((missing.json["problems"] as? [[String: Any]])?.first?["subject"] as? String == "\(file.path).none")
         #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.lab.results.path).isEmpty)
         #expect(try await fixture.command("engine", "test", "gptk", "--timeout", "nan").code == .badUsage)
     }

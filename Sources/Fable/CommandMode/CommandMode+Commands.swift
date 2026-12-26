@@ -243,7 +243,11 @@ extension CommandMode {
         var engine: String?
         let pinnedEngines: [EngineUse]
         let controllerMode: String
+        /// On any engine.
         let secondsPlayed: Double
+        /// What of it counts for the label: on the engine it runs on now. All
+        /// of it when Fable didn't record which engine that was.
+        let secondsOnThisEngine: Double
         var lastPlayedAt: Date?
         /// Backend to what the crash looked like there.
         let crashes: [String: String]
@@ -323,7 +327,7 @@ extension CommandMode {
             }
             guard !library.bottles.isEmpty else {
                 return Finding(problems: library.problems + [Problem(
-                    code: "bottle.notFound", subject: wanted, message: "No bottle has this id or name.")])
+                    code: "bottle.notFound", subject: wanted, message: "No bottle has this id or name. “bottles list\(inLab)” shows them.")])
             }
         }
         let games = library.bottles.flatMap { bottle in bottle.games.map { describe($0, in: bottle, library) } }
@@ -373,15 +377,39 @@ extension CommandMode {
                 message: "The files of “\(game.name)” can't be opened, so whether they are all there isn't known.")
     }
 
-    private static func gameNotFound(_ id: UUID) -> Problem {
-        Problem(code: "game.notFound", subject: id.uuidString, message: "No game has this id.")
+    /// For hints: a lab's games are listed only with this.
+    private var inLab: String { lab == nil ? "" : " --lab DIR" }
+
+    private func gameNotFound(_ id: UUID) -> Problem {
+        Problem(code: "game.notFound", subject: id.uuidString, message: "No game has this id. “games list\(inLab)” shows them.")
+    }
+
+    /// `body` for the game with this id, or with this name when only one has it.
+    func forGame(_ wanted: String, _ body: (UUID) -> Finding) -> Finding {
+        if let id = UUID(uuidString: wanted) { return body(id) }
+        let (bottles, problems) = readBottles()
+        let named = bottles.flatMap { bottle in
+            bottle.games.filter { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }.map { (id: $0.id, bottle: bottle.name) }
+        }
+        guard let id = named.first?.id else {
+            // Nothing could be looked at.
+            if problems.contains(where: { $0.code == "bottles.unreadableFolder" }) { return Finding(problems: problems) }
+            return Finding(problems: problems + [Problem(
+                code: "game.notFound", subject: wanted, message: "No game has this id or name. “games list\(inLab)” shows them.")])
+        }
+        guard named.allSatisfy({ $0.id == id }) else {
+            let ids = named.map { "\($0.id.uuidString) in “\($0.bottle)”" }.joined(separator: ", ")
+            return Finding(problems: problems + [Problem(
+                code: "game.ambiguous", subject: wanted, message: "\(named.count) games have this name. Give the id of one: \(ids)")])
+        }
+        return body(id)
     }
 
     func gameShow(_ id: UUID) -> Finding {
         let library = readLibrary()
         let matches = library.bottles.flatMap { bottle in bottle.games.filter { $0.id == id }.map { (bottle, $0) } }
         guard let (bottle, game) = matches.first else {
-            return Finding(problems: library.problems + [Self.gameNotFound(id)])
+            return Finding(problems: library.problems + [gameNotFound(id)])
         }
         var problems = library.problems + fileProblems(of: game, in: bottle) + engineProblems(of: bottle, game: game)
         if matches.count > 1 {
@@ -397,7 +425,9 @@ extension CommandMode {
                                imported: library.recipes.recipe(forExecutablePath: game.executablePath) != nil),
             engine: bottle.runtime?.engineKey(for: backend), pinnedEngines: pins(of: bottle),
             controllerMode: game.controllerMode.rawValue,
-            secondsPlayed: stats?.totalSeconds ?? 0, lastPlayedAt: stats?.lastPlayedAt,
+            secondsPlayed: stats?.totalSeconds ?? 0,
+            secondsOnThisEngine: stats?.evidenceSeconds(onEngine: bottle.runtime?.engineKey(for: backend), backend: backend) ?? 0,
+            lastPlayedAt: stats?.lastPlayedAt,
             crashes: stats?.crashSignatures ?? [:],
             environmentNames: game.environment.keys.sorted(),
             hasLaunchArguments: !game.arguments.trimmingCharacters(in: .whitespaces).isEmpty), problems: problems)
@@ -448,20 +478,23 @@ extension CommandMode {
     func enginesList() -> Finding {
         var (bottles, problems) = readBottles()
         problems += bottles.flatMap(pinProblems)
-        let engines = RuntimeIntegrity.engineComponentIDs.flatMap { component -> [EngineInfo] in
+        // The last two are set up without a record of their files.
+        let components = RuntimeIntegrity.engineComponentIDs + [Sikarugir11Manager.templateComponentID, DXMTManager.componentID]
+        let engines = components.flatMap { component -> [EngineInfo] in
             guard let folder = engineFolder(component) else {
                 problems.append(Self.unreadableEngines(component))
                 return []
             }
             problems += folder.blocked.map { Self.unreadableEngines("\(component) \($0)") }
             return folder.versions.compactMap { version in
-                guard let root = components.installedDirectory(for: component, version: version) else { return nil }
+                guard let root = self.components.installedDirectory(for: component, version: version) else { return nil }
                 let manifest = try? RuntimeIntegrity.load(root: root)
                 if manifest == nil, RuntimeIntegrity.hasManifest(root: root) {
                     problems.append(Problem(code: "engine.unreadableRecord", subject: "\(component) \(version)",
                                             message: "The record of this engine's files can't be read."))
                 }
-                let complete = RuntimeIntegrity.isFullyAssembled(componentID: component, root: root)
+                let complete = component == DXMTManager.componentID
+                    ? DXMTManager.isAssembled(root) : RuntimeIntegrity.isFullyAssembled(componentID: component, root: root)
                 if !complete {
                     problems.append(Problem(code: "engine.incomplete", subject: "\(component) \(version)",
                                             message: "This engine wasn't set up completely."))
@@ -615,7 +648,7 @@ extension CommandMode {
         let (bottles, unreadable) = readBottles()
         var problems = unreadable, runs: [RunRecord] = []
         let store = RunStore(bottles: folder.appending(path: "Bottles", directoryHint: .isDirectory))
-        if let id, !bottles.contains(where: { $0.games.contains { $0.id == id } }) { problems.append(Self.gameNotFound(id)) }
+        if let id, !bottles.contains(where: { $0.games.contains { $0.id == id } }) { problems.append(gameNotFound(id)) }
         for bottle in bottles {
             guard let games = store.games(in: bottle.id) else {
                 problems.append(Problem(code: "runs.unreadableFolder", subject: bottle.id.uuidString,
@@ -660,7 +693,7 @@ extension CommandMode {
         let (bottles, unreadable) = readBottles()
         var problems = unreadable
         let match = bottles.lazy.compactMap { bottle in bottle.games.first { $0.id == id }.map { (bottle, $0) } }.first
-        guard let (bottle, game) = match else { return Finding(problems: problems + [Self.gameNotFound(id)]) }
+        guard let (bottle, game) = match else { return Finding(problems: problems + [gameNotFound(id)]) }
         problems += fileProblems(of: game, in: bottle) + engineProblems(of: bottle, game: game)
         let stats = decode([UUID: GameStatsStore.Stats].self, "game-stats.json", &problems)?[id]
         let extra = stats?.crossBackendCrash.map {
@@ -714,7 +747,7 @@ extension CommandMode {
         // The Doctor finds nothing in a file it can't read, which would pass
         // for a clean log.
         guard values?.isRegularFile == true, FileAccess.of(file) == .readable else {
-            return Finding(problems: [Problem(code: "log.unreadable", subject: log.lastPathComponent,
+            return Finding(problems: [Problem(code: "log.unreadable", subject: log.path,
                                               message: "There is no file here that can be read.")])
         }
         let findings = extra + GameDoctor.diagnose(logFile: file)

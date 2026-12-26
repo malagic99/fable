@@ -128,7 +128,9 @@ struct Lab: Sendable {
     /// it lacks, and keeps the others as they are now.
     ///
     /// When it fails or is stopped (`CancellationError`), a new lab is removed
-    /// again. An engine in `optional` that can't be copied is only left out.
+    /// again. Engines that can't be opened or copied don't stop the others:
+    /// then it throws `Incomplete`, and the lab stays, unless it has none at
+    /// all. One in `optional` is left out without an error.
     static func make(
         at place: URL, copying ids: [String], optional: Set<String> = [], from source: URL, stop: StopSignal,
         progress: @Sendable (String) -> Void
@@ -146,7 +148,16 @@ struct Lab: Sendable {
         }
         // One named twice is still copied once.
         var chosen: Set<String> = []
-        let engines = try ids.filter { chosen.insert($0).inserted }.flatMap { try copyableVersions(of: $0, in: source) }
+        var engines: [EngineFolder] = [], failed: [CommandMode.Problem] = []
+        func leaveOut(_ name: String, of component: String, _ problem: CommandMode.Problem) {
+            progress("Left out \(name): \(problem.message)")
+            if !optional.contains(component) { failed.append(problem) }
+        }
+        for id in ids where chosen.insert(id).inserted {
+            do { engines += try copyableVersions(of: id, in: source) } catch let problem as CommandMode.Problem {
+                leaveOut(id, of: id, problem)
+            }
+        }
 
         let fm = FileManager.default
         let isNewFolder = information(on: root) == nil
@@ -182,11 +193,18 @@ struct Lab: Sendable {
                 progress("Copying \(engine.component) \(engine.version)")
                 do {
                     try await lab.copy(engine, protected: [source, AppPaths.realApplicationSupport], stop: stop)
-                } catch let problem as CommandMode.Problem where optional.contains(engine.component) {
-                    progress("Left out \(engine.name): \(problem.message)")
+                } catch let problem as CommandMode.Problem {
+                    leaveOut(engine.name, of: engine.component, problem)
                 }
             }
             if stop.isStopped { throw CancellationError() }
+            if let first = failed.first {
+                // One engine's trouble isn't the others'.
+                guard try !lab.record().engines.isEmpty else { throw first }
+                throw Incomplete(lab: lab, problems: failed)
+            }
+        } catch let incomplete as Incomplete {
+            throw incomplete
         } catch {
             guard isNew else { throw error }
             do { try lab.remove(["data", "work", "results", "records"], withFolder: isNewFolder) } catch let leftover {
@@ -197,6 +215,12 @@ struct Lab: Sendable {
             throw error
         }
         return lab
+    }
+
+    /// The lab is there, without the engines that couldn't be copied.
+    struct Incomplete: Error {
+        let lab: Lab
+        let problems: [CommandMode.Problem]
     }
 
     private static func describe(_ error: any Error) -> String {
@@ -354,8 +378,8 @@ struct Lab: Sendable {
                 URL(filePath: "/bin/cp"), arguments: ["-c", "-R", engine.folder.path, copy.path], stopsWhenCancelled: true)
         }
         let watch = Task {
-            let end = ContinuousClock.now + .seconds(600)
-            while !stop.isStopped, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(100)) }
+            let limit = TimeLimit(seconds: 600)
+            while !stop.isStopped, !limit.isOver { try await Task.sleep(for: .milliseconds(100)) }
             copying.cancel()
         }
         defer { watch.cancel() }

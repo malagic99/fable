@@ -268,4 +268,12 @@ import Testing
         // Missing file → empty, never throws.
         #expect(GameDoctor.diagnose(logFile: dir.appending(path: "nope.log")).isEmpty)
     }
+
+    /// The GPTK engine test was called a .NET problem (2026-12-25).
+    @Test
+    func whatWineAlwaysSaysAboutDotNetIsNoFinding() {
+        let line = "00dc:err:mscoree:LoadLibraryShim error reading registry key for installroot\n"
+        #expect(GameDoctor.diagnose(log: line + line).isEmpty)
+        #expect(ids(GameDoctor.diagnose(log: line + "err:module:import_dll Library mscoree.dll not found")).contains("doctor-dotnet"))
+    }
 }

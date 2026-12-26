@@ -10,7 +10,7 @@ enum CaseFile {
         do {
             return try read(Data(contentsOf: url))
         } catch let error as CocoaError {
-            throw CommandMode.Problem(code: "case.unreadable", subject: url.lastPathComponent, message: error.localizedDescription)
+            throw CommandMode.Problem(code: "case.unreadable", subject: url.path, message: error.localizedDescription)
         }
     }
 
@@ -335,7 +335,7 @@ struct CaseRunner {
         do {
             return try await Task.detached { try ChecksumVerifier.sha256(of: program) }.value
         } catch {
-            throw CommandMode.Problem(code: "program.unreadable", subject: program.lastPathComponent,
+            throw CommandMode.Problem(code: "program.unreadable", subject: program.path,
                                       message: error.localizedDescription)
         }
     }

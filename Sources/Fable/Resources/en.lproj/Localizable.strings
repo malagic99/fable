@@ -395,6 +395,8 @@
 /* One tile per game, bottle choice */
 "wall.bottle_count" = "%@ bottles";
 "wall.bottle_playtime" = "%@ played here";
+"wall.bottle_playtime_other_engine" = "%@ played here, on another engine";
+"wall.bottle_playtime_partly" = "%1$@ played here, %2$@ of it on this engine";
 "wall.bottle_choice.chosen" = "Play uses this bottle";
 "wall.bottle_choice.other" = "Play from this bottle instead";
 "stop.others_running" = "Fable can’t tell which program is “%1$@”: something else runs in “%2$@” too. Close the game in its own window.";
