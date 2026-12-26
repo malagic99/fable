@@ -205,13 +205,13 @@ What to do about the codes of the lab, its bottles, games, cases and results. A 
 
 ## What an answer does and doesn't say
 
-- `label` is what Fable shows on the game. `played` means it ran here for at least 15 minutes on the engine it uses now, not that it plays well. Play on another engine doesn't count, so a game can have hours in `secondsPlayed` and still be `engineChecked`: see `secondsOnThisEngine`. `engineChecked` is about the engine, not the game. `verified` needs a setup Fable tested, on the backend the game uses. One from a file someone shared never earns it: with no play, crash, anti-cheat finding or engine test, the evidence is `unconfirmedRecipe`. `limited` means that the anti-cheat gets in the way online; single-player may work. It doesn't look at play here: see `secondsPlayed`.
+- `label` is what Fable shows on the game. `played` means it ran here for at least 15 minutes on the engine it uses now, not that it plays well. Play on another engine doesn't count, so a game can have hours in `secondsPlayed` and still be `engineChecked`: see `secondsOnThisEngine`. The evidence is `playedBeforeUpdate` when the game was updated since it last ran well on that engine, and `crashedSinceUpdate` when it crashed after such an update; both are only known for Steam games. `engineChecked` is about the engine, not the game. `verified` needs a setup Fable tested, on the backend the game uses. One from a file someone shared never earns it: with no play, crash, anti-cheat finding or engine test, the evidence is `unconfirmedRecipe`. `limited` means that the anti-cheat gets in the way online; single-player may work. It doesn't look at play here: see `secondsPlayed`.
 - `newest` is the highest version on disk. A bottle with no pin usually runs it, but Sikarugir 11 and DXMT run the version this Fable was made for.
 - A Doctor answer with no findings means that no known problem matched, not that the game is healthy.
 - `engines verify` says `notChecked`, with a problem, when an engine has no record. An `adopted` record was made from an engine that was already there, so it only shows changes since then.
 - A passed engine test shows that the engine draws a frame on this Mac. It says nothing about any game.
 - A passed `game run` shows that the game started, stayed, had a window and used the graphics chip. Nobody has judged its picture, sound or controls.
-- A run in `runs list` says how the program Fable started ended, not whether the game worked. `exitCode` isn't a verdict: some games end well with another one than 0. Games started inside Steam leave no record, nor did Fable 1.4.5 and older.
+- A run in `runs list` says how the program Fable started ended, not whether the game worked. `exitCode` isn't a verdict: some games end well with another one than 0. Games started inside Steam leave one only when Fable started that Steam; it has `startedBy`. Fable 1.4.5 and older left none.
 
 ## Privacy
 

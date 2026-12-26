@@ -102,7 +102,7 @@ struct ProblemReport: Equatable, Sendable {
             """]
 
         parts.append(Self.section("Last run", [
-            ("Started", Self.time(run.startedAt)),
+            ("Started", Self.time(run.startedAt) + (run.startedBy == RunRecord.steam ? ", inside Steam. This is from Steam's own log" : "")),
             ("Ended", Self.ending(of: run)),
             ("Exit code", run.exitCode.map { "\($0)" + (GameLauncher.endedAbnormally($0) ? " (Fable treats it as abnormal)" : "") }),
             ("Ran for", run.durationSeconds.map(Self.length)),

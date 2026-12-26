@@ -1,7 +1,7 @@
 import Foundation
 
-/// One time a game was started from Fable: what ran, on what, and how it
-/// ended. Facts only; nothing here says whether the game works.
+/// One time a game was started, from Fable or from Steam: what ran, on what,
+/// and how it ended. Facts only; nothing here says whether the game works.
 ///
 /// It uses the words of ``CheckResult`` where they mean the same. Described in
 /// docs/RESULTS.md. Fields added later have to be optional, or older files
@@ -33,9 +33,14 @@ struct RunRecord: Codable, Equatable, Sendable {
     var format = Self.formatName
     var schemaVersion = Self.currentSchemaVersion
     var runID: UUID
+    /// ``steam`` when it was started inside Steam, and is known from Steam's
+    /// own log. `environment` and `log` are then those of that Steam, which
+    /// the game shared. nil: Fable started it.
+    var startedBy: String?
     var game: Game
     var startedAt: Date
-    /// How long the program Fable started ran. Never a guess.
+    /// How long the program Fable started ran, without the time the Mac was
+    /// asleep. Never a guess.
     var durationSeconds: Double?
     /// nil while it runs.
     var ending: Ending?
@@ -61,7 +66,20 @@ struct RunRecord: Codable, Equatable, Sendable {
     /// `variables` stays empty: `variableNames` has the names.
     var environment: CheckResult.Environment
 
-    static let unknown = "unknown"
+    static let unknown = "unknown", steam = "steam"
+
+    /// From here on a run says that the game's version works on the engine.
+    static let longEnough: Double = 5 * 60
+
+    /// The engine and the game's version, if it ran well there: long enough,
+    /// and it ended without a crash. That it looked right, nobody checked.
+    var ranWellOn: (engineKey: String, version: String)? {
+        guard ending == .exited || ending == .interrupted, (durationSeconds ?? 0) >= Self.longEnough, crash == nil,
+              exitCode.map({ !GameLauncher.endedAbnormally($0) }) ?? (ending == .interrupted), let version = game.version,
+              let backend = environment.backend,
+              let key = BottleRuntime(pins: environment.engines.mapValues(\.version)).engineKey(for: backend) else { return nil }
+        return (key, version)
+    }
 
     /// Longest name kept, and most names of variables.
     static let longestName = 200, mostNames = 50

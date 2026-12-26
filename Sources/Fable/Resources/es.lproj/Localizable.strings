@@ -645,6 +645,8 @@
 "evidence.played_other_engine" = "Jugado %@ con otro motor. Fable ha registrado menos de 15 minutos con el que usa ahora esta botella.";
 "evidence.little_play" = "Fable solo ha registrado %@ de juego aquí por ahora: muy poco para valorarlo.";
 "evidence.crashed" = "Falló la última vez que se ejecutó con este backend gráfico.";
+"evidence.played_before_update" = "Jugado %1$@ en este Mac con %2$@, antes de la última actualización del juego. No se han comprobado problemas visuales.";
+"evidence.crashed_since_update" = "Falló la última vez que se ejecutó. Se ha actualizado desde la última vez que funcionó bien aquí.";
 "evidence.none" = "No hay configuración probada ni tiempo de juego registrado en este Mac todavía.";
 "evidence.unconfirmed_recipe" = "Hay una configuración para este juego (%@), pero Fable no ha confirmado que funcione.";
 "recipe.suggested" = "Sugerido:";

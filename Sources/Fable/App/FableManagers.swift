@@ -137,7 +137,12 @@ final class FableManagers: ObservableObject {
             activityMonitor: activityMonitor,
             toastCenter: toastCenter
         ))
+        // From now on it notices when the Mac sleeps.
+        _ = SleepLedger.shared
         gameLauncher.runs = runRecorder
+        runRecorder.onSettled = { [weak gameStatsStore] run in
+            if let well = run.ranWellOn { gameStatsStore?.noteRanWell(run.game.id, engineKey: well.engineKey, version: well.version) }
+        }
         runRecorder.closeOpenRuns(in: bottleManager.bottles.map(\.id))
         gameLauncher.askAboutMissingEngine = { try await MissingEngineAlert.ask($0) }
         // Bottles from before engine pinning keep the engine they
@@ -243,6 +248,8 @@ final class FableManagers: ObservableObject {
         // Games Steam installs in a bottle appear on the wall by
         // themselves. Checked every half minute: an unchanged
         // library costs a few file stats.
+        // What was played there from inside Steam is read right after.
+        let steamPlay = SteamPlayReader(stats: gameStatsStore, runs: runRecorder)
         Task { [weak bottleManager, weak settingsManager, weak toastCenter] in
             while !Task.isCancelled {
                 if let bottleManager, let settingsManager {
@@ -256,6 +263,10 @@ final class FableManagers: ObservableObject {
                         if !changes.added.isEmpty {
                             toastCenter?.success(L10n.string(
                                 "steam.auto_added", changes.added.joined(separator: ", "), bottle.name))
+                        }
+                        // As it is now: the lines above can have added games.
+                        if let bottle = bottleManager.bottle(with: bottle.id) {
+                            await steamPlay.read(bottle, steamRoot: bottleManager.steamRoot(for: bottle))
                         }
                     }
                 }

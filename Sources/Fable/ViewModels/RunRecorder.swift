@@ -23,11 +23,12 @@ final class RunRecorder: ObservableObject {
         var shortRun: Double = 60
     }
 
-    private let store: RunStore
+    let store: RunStore
     private let details: PrivateDetails
     private let patience: Patience
     private let programs: @Sendable () -> [WineProgram]
     private let now: @Sendable () -> Date
+    private let secondsAwake: @MainActor (Date, Date) -> Double
 
     private final class Run {
         var record: RunRecord
@@ -56,6 +57,10 @@ final class RunRecorder: ObservableObject {
         }
     }
 
+    /// Told about each run once it is known how it ended, and at the start of
+    /// Fable about each game's last one.
+    var onSettled: ((RunRecord) -> Void)?
+
     /// Runs whose end isn't settled yet.
     private var open: [UUID: Run] = [:]
     /// The newest run of each game that began here.
@@ -66,13 +71,15 @@ final class RunRecorder: ObservableObject {
     init(
         store: RunStore = RunStore(), details: PrivateDetails = .current, patience: Patience = Patience(),
         programs: @escaping @Sendable () -> [WineProgram] = { WineProgram.running() },
-        now: @escaping @Sendable () -> Date = { .now }
+        now: @escaping @Sendable () -> Date = { .now },
+        secondsAwake: @escaping @MainActor (Date, Date) -> Double = { SleepLedger.shared.secondsAwake(from: $0, to: $1) }
     ) {
         self.store = store
         self.details = details
         self.patience = patience
         self.programs = programs
         self.now = now
+        self.secondsAwake = secondsAwake
     }
 
     // MARK: What the launcher tells it
@@ -124,7 +131,7 @@ final class RunRecorder: ObservableObject {
     /// The program Fable started for the game has ended.
     func ended(_ id: UUID?, code: Int32) {
         guard let id, let run = open[id], run.record.exitCode == nil else { return }
-        let seconds = max(0, now().timeIntervalSince(run.startedAt))
+        let seconds = secondsAwake(run.startedAt, now())
         run.record.exitCode = code
         run.record.durationSeconds = (seconds * 10).rounded() / 10
         // Right for nearly every long run. The look below can correct it; if
@@ -133,6 +140,15 @@ final class RunRecorder: ObservableObject {
         save(run)
         Task { [weak self] in await self?.finish(run) }
     }
+
+    /// A run that Fable didn't start and knows about from Steam.
+    func add(_ record: RunRecord, in bottle: Bottle.ID) {
+        if last[record.game.id].map({ $0.startedAt <= record.startedAt }) ?? true { last[record.game.id] = record }
+        write(record, in: bottle, replacing: false)
+        onSettled?(record)
+    }
+
+    func cleanedName(_ name: String) -> String { Self.clean(name, details) }
 
     // MARK: How it ended
 
@@ -149,6 +165,7 @@ final class RunRecorder: ObservableObject {
         run.record.crash = read.crash
         run.record.environment.notRecorded += read.notRecorded
         save(run)
+        onSettled?(run.record)
         open[run.record.runID] = nil
     }
 
@@ -211,10 +228,14 @@ final class RunRecorder: ObservableObject {
 
     // MARK: The record
 
+    private static func clean(_ name: String, _ details: PrivateDetails) -> String {
+        String(details.cleaned(name).prefix(RunRecord.longestName))
+    }
+
     static func record(
         of game: Game, in bottle: Bottle, plan: GameLauncher.LaunchPlan, startedAt: Date, details: PrivateDetails
     ) -> RunRecord {
-        func name(_ text: String) -> String { String(details.cleaned(text).prefix(RunRecord.longestName)) }
+        func name(_ text: String) -> String { clean(text, details) }
         let source = CaseRunner.source()
         let dropped = plan.refusedEnvironmentKeys.sorted()
         let names = game.environment.keys.sorted()
@@ -248,17 +269,21 @@ final class RunRecorder: ObservableObject {
             .filter { $0.installDir?.caseInsensitiveCompare(folder) == .orderedSame }
         guard let app = here.count == 1 ? here.first : here.first(where: { $0.appID == game.steamAppID }),
               let text = SteamAppManifest.readText(at: steamRoot.appending(path: "steamapps/appmanifest_\(app.appID).acf")),
-              let build = SteamAppManifest.value(of: "buildid", in: text), !build.isEmpty, build.count <= 20, build.allSatisfy(\.isNumber)
+              let version = SteamAppManifest.version(in: text)
         else { return nil }
-        return "Steam build \(build)"
+        return version
     }
 
     // MARK: Files
 
     private func save(_ run: Run, replacing: Bool = true) {
-        let record = run.record, bottle = run.bottle.id, store = store
         // An older one can settle after a newer one has begun.
-        if newest[record.game.id] == record.runID { last[record.game.id] = record }
+        if newest[run.record.game.id] == run.record.runID { last[run.record.game.id] = run.record }
+        write(run.record, in: run.bottle.id, replacing: replacing)
+    }
+
+    private func write(_ record: RunRecord, in bottle: Bottle.ID, replacing: Bool) {
+        let store = store
         RunStore.queue.async {
             do {
                 try store.save(record, in: bottle, replacing: replacing)
@@ -274,7 +299,10 @@ final class RunRecorder: ObservableObject {
         let ours = ours, store = store
         RunStore.queue.async { [weak self] in
             let found = store.closeOpenRuns(in: bottles, except: ours)
-            Task { @MainActor in self?.last.merge(found) { newer, _ in newer } }
+            Task { @MainActor in
+                self?.last.merge(found) { newer, _ in newer }
+                for record in found.values { self?.onSettled?(record) }
+            }
         }
     }
 

@@ -448,6 +448,10 @@ extension CommandMode {
                                 suggestedBackend: backend.rawValue)
         case .played(let seconds, let engine):
             return EvidenceInfo(code: "played", engine: engine, seconds: seconds)
+        case .playedBeforeUpdate(let seconds, let engine):
+            return EvidenceInfo(code: "playedBeforeUpdate", engine: engine, seconds: seconds)
+        case .crashedSinceUpdate:
+            return EvidenceInfo(code: "crashedSinceUpdate", crashed: true)
         case .engineChecked(let engine, let date):
             return EvidenceInfo(code: "engineChecked", engine: engine, date: date)
         case .engineTestFailed(let step):

@@ -6,8 +6,9 @@ import Foundation
 /// native games alike), persisted as one JSON file.
 ///
 /// Honesty note: playtime accumulates for sessions Fable itself launched and
-/// tracked (launch → exit). A game started from inside Steam still gets its
-/// "last played" touched when detected, but its duration isn't guessed.
+/// tracked (launch → exit), and for those started inside Steam, whose own log
+/// says when they began and ended (``SteamPlayReader``). Time the Mac was
+/// asleep doesn't count. Nothing is guessed.
 @MainActor
 final class GameStatsStore: ObservableObject {
     struct Stats: Codable, Equatable {
@@ -24,6 +25,20 @@ final class GameStatsStore: ObservableObject {
         /// to a newer engine hasn't been played there yet. Optional so older
         /// stats files decode unchanged; nil means "not attributed yet".
         var secondsByEngine: [String: Double]?
+        /// The version of the game that last ran well, per engine. An update
+        /// can break a game, so play says less about it afterwards.
+        var versionByEngine: [String: String]?
+        /// The version on the disk when Fable last looked. Kept only beside
+        /// the one above.
+        var installedVersion: String?
+        /// The start of the newest session taken from Steam's log.
+        var steamReadUpTo: Date?
+
+        /// Whether the game was updated since it last ran well on this engine.
+        func wasUpdated(sinceOn engineKey: String?) -> Bool {
+            guard let engineKey, let ran = versionByEngine?[engineKey], let installedVersion else { return false }
+            return ran != installedVersion
+        }
 
         /// Seconds of play that count as evidence for `engineKey`: the time on
         /// that engine when play is attributed, else everything (CrossOver and
@@ -62,8 +77,13 @@ final class GameStatsStore: ObservableObject {
     @Published private(set) var stats: [UUID: Stats] = [:]
     private var activeSessions: [UUID: (start: Date, engineKey: String?)] = [:]
     private var file: SavedFile
+    private let secondsAwake: @MainActor (Date, Date) -> Double
 
-    init(fileURL: URL = AppPaths.applicationSupport.appending(path: "game-stats.json")) {
+    init(
+        fileURL: URL = AppPaths.applicationSupport.appending(path: "game-stats.json"),
+        secondsAwake: @escaping @MainActor (Date, Date) -> Double = { SleepLedger.shared.secondsAwake(from: $0, to: $1) }
+    ) {
+        self.secondsAwake = secondsAwake
         file = SavedFile(fileURL)
         stats = file.read([UUID: Readable<Stats>].self) { entries in
             let readable = entries.compactMapValues(\.value)
@@ -102,13 +122,46 @@ final class GameStatsStore: ObservableObject {
     /// `engineKey`: for a session that began without one.
     func sessionEnded(_ id: UUID, engineKey: String? = nil, at date: Date = .now) {
         guard let session = activeSessions.removeValue(forKey: id) else { return }
-        let seconds = max(0, date.timeIntervalSince(session.start))
+        let seconds = secondsAwake(session.start, date)
         stats[id, default: Stats()].totalSeconds += seconds
         if let engineKey = session.engineKey ?? engineKey {
             stats[id]?.secondsByEngine = (stats[id]?.secondsByEngine ?? [:])
                 .merging([engineKey: seconds], uniquingKeysWith: +)
         }
         stats[id]?.lastPlayedAt = date
+        save()
+    }
+
+    func isOpen(_ id: UUID) -> Bool { activeSessions[id] != nil }
+
+    /// Play that Steam's log tells about. `engineKey`: nil when it isn't known
+    /// which engine it ran on; then it counts as play, and as evidence for none.
+    func addSteamPlay(_ id: UUID, seconds: Double, engineKey: String?, startedAt: Date, endedAt: Date?) {
+        var game = stats[id] ?? Stats()
+        if seconds > 0 {
+            game.totalSeconds += seconds
+            game.secondsByEngine = (game.secondsByEngine ?? [:]).merging([engineKey ?? Self.unknownEngine: seconds], uniquingKeysWith: +)
+        }
+        game.lastPlayedAt = max(game.lastPlayedAt ?? .distantPast, endedAt ?? startedAt)
+        // In the same file as the time, so that neither is saved alone.
+        game.steamReadUpTo = max(game.steamReadUpTo ?? .distantPast, startedAt)
+        stats[id] = game
+        save()
+    }
+
+    /// Looks like no engine's key, so it matches none.
+    static let unknownEngine = "unknown="
+
+    func noteRanWell(_ id: UUID, engineKey: String, version: String) {
+        guard stats[id] != nil, stats[id]?.versionByEngine?[engineKey] != version else { return }
+        stats[id]?.versionByEngine = (stats[id]?.versionByEngine ?? [:]).merging([engineKey: version]) { _, new in new }
+        save()
+    }
+
+    /// Only for a game that has a version to compare it with.
+    func noteInstalled(_ id: UUID, version: String) {
+        guard let game = stats[id], game.versionByEngine != nil, game.installedVersion != version else { return }
+        stats[id]?.installedVersion = version
         save()
     }
 
@@ -231,5 +284,8 @@ extension GameStatsStore.Stats {
         notes = (try? container.decodeIfPresent(String.self, forKey: .notes)) ?? ""
         crashSignatures = try? container.decodeIfPresent([String: String].self, forKey: .crashSignatures)
         secondsByEngine = try? container.decodeIfPresent([String: Double].self, forKey: .secondsByEngine)
+        versionByEngine = try? container.decodeIfPresent([String: String].self, forKey: .versionByEngine)
+        installedVersion = try? container.decodeIfPresent(String.self, forKey: .installedVersion)
+        steamReadUpTo = try? container.decodeIfPresent(Date.self, forKey: .steamReadUpTo)
     }
 }

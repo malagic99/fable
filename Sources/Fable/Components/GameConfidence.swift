@@ -41,6 +41,12 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         case recipeForOtherBackend(tested: GraphicsBackend, current: GraphicsBackend)
         /// Tracked play on this Mac (on `engine`, when known).
         case played(seconds: Double, engine: String?)
+        /// As `played`, but the game was updated since it last ran well. An
+        /// update rarely breaks a game, so the label stays, and this says it.
+        case playedBeforeUpdate(seconds: Double, engine: String)
+        /// The last run crashed, and the version on the disk isn't the one
+        /// that ran well here.
+        case crashedSinceUpdate
         /// The bottle's engine (`engine`) passed every rung of the engine test,
         /// the window rung included, on `date`.
         case engineChecked(engine: String, date: Date)
@@ -67,6 +73,11 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
                     return L10n.string("evidence.played_on", time, BottleRuntime.displayName(forEngineKey: engine))
                 }
                 return L10n.string("evidence.played", time)
+            case .playedBeforeUpdate(let seconds, let engine):
+                return L10n.string(
+                    "evidence.played_before_update", Self.duration(seconds), BottleRuntime.displayName(forEngineKey: engine))
+            case .crashedSinceUpdate:
+                return L10n.string("evidence.crashed_since_update")
             case .engineChecked(let engine, let date):
                 return L10n.string(
                     "evidence.engine_checked", BottleRuntime.displayName(forEngineKey: engine),
@@ -168,7 +179,11 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
         }
         let crashed = stats?.crashed(on: backend) ?? false
         let here = stats?.evidenceSeconds(onEngine: engineKey, backend: backend) ?? 0
+        let wasUpdated = stats?.wasUpdated(sinceOn: engineKey) ?? false
         if here >= playedEvidenceSeconds, !crashed {
+            if wasUpdated, let engineKey {
+                return Assessment(confidence: .played, evidence: .playedBeforeUpdate(seconds: here, engine: engineKey))
+            }
             return Assessment(confidence: .played, evidence: .played(seconds: here, engine: engineKey))
         }
         if !crashed, let engineKey, let engineTest, engineTest.engineKey == testedKey ?? engineKey {
@@ -181,6 +196,7 @@ enum GameConfidence: Equatable, Hashable, CaseIterable {
                 return Assessment(confidence: .unknown, evidence: .engineTestFailed(step: step))
             }
         }
+        if crashed, wasUpdated { return Assessment(confidence: .unknown, evidence: .crashedSinceUpdate) }
         let elsewhere = max(0, (stats?.totalSeconds ?? 0) - here)
         if let recipe, !crashed, here + elsewhere == 0 {
             return Assessment(
