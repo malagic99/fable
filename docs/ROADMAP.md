@@ -1,7 +1,7 @@
 # Fable — Roadmap
 
-> **Status: living document, last updated 2026-12-23 (v1.4.5,
-> the stable v1.4).** The plan for January–June 2027
+> **Status: living document, last updated 2026-12-26
+> (v1.5.0).** The plan for January–June 2027
 > is [ROADMAP-2027.md](ROADMAP-2027.md); rules for coding agents are in
 > [`CLAUDE.md`](../CLAUDE.md).
 > A themed plan, not a burndown. Real-game debugging *will* interrupt it —
@@ -31,7 +31,7 @@ than that. The road there is the Runtime Integrity & Compatibility Lab
 (FRICL), the evidence layer underneath Fable. The month-by-month plan is in
 [ROADMAP-2027.md](ROADMAP-2027.md).
 
-## Where we are (v1.4.5, 1,200+ tests)
+## Where we are (v1.5.0, 1,500+ tests)
 
 - **Seven backends.** Flagship Sikarugir (Wine 10 + matched D3DMetal): Steam's
   client renders, AAA D3D12 plays. Sikarugir 11 (Wine 11) for newer Denuvo
@@ -46,7 +46,7 @@ than that. The road there is the Runtime Integrity & Compatibility Lab
   December 2026, which broke every new install until v1.4.5.
   `LiveEngineDownloadsTests` checks them all from an empty home.
   `scripts/check-downloads.py` asks every address without downloading, once a
-  day on GitHub and before each release (its first real run is still to come).
+  day on GitHub and before each release.
 - **Runtime identity.** Each bottle records and keeps its engine version
   (`BottleRuntime`), with a backed-up, explicit move to a newer one.
 - **Runtime proof (v1.3).** Every engine has a file record checked on demand
