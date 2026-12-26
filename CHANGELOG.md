@@ -1,15 +1,35 @@
 # Changelog
 
-## Unreleased
+## v1.5.0 — 2026-12-26
 
-**Stop and Undo do only what they say, and your files are safer.** Fixes from
-a full quality check of Fable.
+**Stop and Undo do only what they say, and your files are safer.** This is the
+largest set of fixes so far, from a full quality check of Fable. The ones you
+are most likely to notice:
+
+- Stop closes only the game, and Force Kill works even when Wine has crashed.
+- Undo either works or changes nothing.
+- Controllers work with more games, from any store.
+- Labels such as "Verified" and "Won't run" promise only what is known.
+- When a game fails, Fable can save a report for someone who helps you.
+
+### Stopping games
 
 - **Fable sees games that a launcher started.** Before, Play could end such a
   game, or start a second engine in the same bottle.
 - **Stop closes only that game.** Steam, stores and other games stay open. If
   Fable can't tell which program is the game, it says so and usually closes
   nothing.
+- **Force Kill works when Wine itself has crashed.** Without its server, Wine's
+  programs could stay for days. Force Kill did nothing then, but said that it
+  had worked, and Fable couldn't save or restore a restore point until you
+  restarted the Mac. Now it ends them itself, checks that they are gone, and
+  names any that aren't. Closing a bottle for a restore point no longer ends a
+  Wine that is still saving its settings.
+- **Installers that hand over to a second window are waited for.** Finish Now
+  is there for one that never ends.
+
+### Undo, copies and settings
+
 - **Undo either works or changes nothing.** It checks its restore point first,
   and refuses if a program from a desktop shortcut started meanwhile. If it
   fails halfway, the bottle goes back to how it was. Fable asks before it
@@ -29,12 +49,6 @@ a full quality check of Fable.
 - **A bottle whose setup was cut off isn't stuck.** Force Kill works there too,
   so a leftover setup program no longer blocks Repair and Delete. The button is
   on every bottle's page now, also without Advanced Mode.
-- **Force Kill works when Wine itself has crashed.** Without its server, Wine's
-  programs could stay for days. Force Kill did nothing then, but said that it
-  had worked, and Fable couldn't save or restore a restore point until you
-  restarted the Mac. Now it ends them itself, checks that they are gone, and
-  names any that aren't. Closing a bottle for a restore point no longer ends a
-  Wine that is still saving its settings.
 - **A change that can't be saved isn't used either.** Before, a bottle could run
   with settings that were gone after the next start.
 - **Cancel in a game's settings cancels.** Fable could still save them if it was
@@ -45,20 +59,6 @@ a full quality check of Fable.
   leaves its Windows files alone, but it can't stop a desktop shortcut from
   changing them. Settings you save during an export aren't in that file. If you
   quit during a copy or an export, Fable asks first.
-- **Fable asks before it uses another engine.** If the engine version a bottle
-  stays on isn't on your Mac, Fable used to start the newest one and tell you
-  afterwards. Now it asks first, for games, installers and Windows tools.
-  Cancel starts and changes nothing. If the download failed and there is no
-  other version, it says that instead of asking. A desktop shortcut whose engine
-  is gone says so.
-- **Play time counts for the engine the game really ran on,** also when that
-  wasn't the bottle's own. Time from before stays where it is.
-- **A newer Sikarugir 11 on your Mac is no longer mistaken for the one in use.**
-  If a beta left one, DXMT bottles could be noted as running on it and then move
-  to its newer Wine without a question.
-- **Removing unused engines is careful.** An engine that a program still runs
-  from stays, and none is offered while Fable can't read which ones your
-  bottles need.
 - **A bottle Fable can't read no longer vanishes.** It is in the list with the
   reason and a button that shows its folder. Fable doesn't touch it.
 - **Fable versions no longer erase each other's settings.** From this version
@@ -66,20 +66,26 @@ a full quality check of Fable.
   doesn't understand it. Older versions still drop it.
 - **One unreadable entry no longer empties your play time and notes,** or the
   list of Mac games. The old file is kept beside the new one.
-- **Adding games copies everything.** Empty folders and linked files come
-  along, and games copied from a disc can save their settings.
-- **Installers that hand over to a second window are waited for.** Finish Now
-  is there for one that never ends.
-- **Steam games that share a folder are told apart,** such as Half-Life and
-  Counter-Strike. Games in another Steam library say so.
-- **Games you delete in Steam leave Fable's list too.** Fable keeps their
-  settings and play time, and puts them back if you install the game again. A
-  game whose files are only missing, for example during an update, stays.
-- **Adaptive triggers apply right away** to a game started inside Steam.
-- **Controllers work with more games, from any store.** Fable looks at the
-  game's own files to choose PlayStation or Xbox mode, and uses Xbox mode over
-  Bluetooth where the engine needs it. The game's settings say which mode it
-  gets, why, and what to do if something is wrong.
+- **Exports for friends leave out more sign-ins:** Epic, GOG, EA, Ubisoft,
+  Battle.net and Rockstar, besides Steam. Other launchers may still be in
+  there.
+
+### Engines
+
+- **Fable asks before it uses another engine.** If the engine version a bottle
+  stays on isn't on your Mac, Fable used to start the newest one and tell you
+  afterwards. Now it asks first, for games, installers and Windows tools.
+  Cancel starts and changes nothing. If the download failed and there is no
+  other version, it says that instead of asking. A desktop shortcut whose engine
+  is gone says so.
+- **A newer Sikarugir 11 on your Mac is no longer mistaken for the one in use.**
+  If a beta left one, DXMT bottles could be noted as running on it and then move
+  to its newer Wine without a question.
+- **Removing unused engines is careful.** An engine that a program still runs
+  from stays, and none is offered while Fable can't read which ones your
+  bottles need.
+- **Checking an engine ignores Finder's own files.** Opening its folder in
+  Finder made Fable say that the engine had changed.
 - **Test Engine works for DXVK.** It checks the DXVK in your bottle and says
   whether that, and not Wine's own graphics, was used. It covers DirectX 11,
   not DirectX 9 or 10. DXVK 3.0 needs a graphics feature that can be missing,
@@ -92,28 +98,28 @@ a full quality check of Fable.
   recipe you import can still ask for DXVK.
 - **An engine test shows the bottle's own engine or none.** If that engine isn't
   on your Mac, Fable says so instead of testing another one.
-- **Fable remembers how your games ended.** Each game started from Fable leaves
-  a small record, the last 20 for each game. "Diagnose Last Run…" now also works
-  after you restart Fable.
-- **A bottle's play time says which engine it was on.** When you choose a bottle
-  for a game, "21 min played here" could stand beside "engine checked", with
-  nothing to say that the play was on another engine. Now it says so.
-- **The Doctor no longer sees a .NET problem in a line Wine always prints.**
-- **"Save Problem Report…" is new in a game's menu.** It shows what ran, on
-  what, how it ended and what the Doctor found, and saves it as a file for
-  someone who helps you. Fable takes out the names, passwords and account
-  numbers it recognizes. It can miss some, so read the report before you share
-  it. Fable sends nothing.
-- **DOS and 16-bit Windows games are refused with a reason.** They can't run
-  here, and used to be added and then hang without a window.
-- **A long session no longer fills the disk with its log.** Above 64 MB, Fable
-  keeps the first 8 MB and the last 32 MB, and a line in between says how much
-  was left out. This goes on if you quit Fable while the game runs. Finder can
-  show a larger size until the game ends. Old logs over 200 MB are shortened the
-  same way instead of deleted. Games started from a desktop shortcut have no
-  limit while they run.
 - **An engine test that couldn't start is no longer a failed engine,** and
   cancelling a start isn't one either.
+- **The "Cutting Edge (GPTK)" template is gone.** It promised D3DMetal 4 but
+  installed an older toolkit on Wine 7.7. "Modern Games (DirectX 12)" takes its
+  place, on Sikarugir. Bottles you made with the old one stay as they are.
+
+### Games and controllers
+
+- **Controllers work with more games, from any store.** Fable looks at the
+  game's own files to choose PlayStation or Xbox mode, and uses Xbox mode over
+  Bluetooth where the engine needs it. The game's settings say which mode it
+  gets, why, and what to do if something is wrong.
+- **Adaptive triggers apply right away** to a game started inside Steam.
+- **Games you delete in Steam leave Fable's list too.** Fable keeps their
+  settings and play time, and puts them back if you install the game again. A
+  game whose files are only missing, for example during an update, stays.
+- **Steam games that share a folder are told apart,** such as Half-Life and
+  Counter-Strike. Games in another Steam library say so.
+- **Adding games copies everything.** Empty folders and linked files come
+  along, and games copied from a disc can save their settings.
+- **DOS and 16-bit Windows games are refused with a reason.** They can't run
+  here, and used to be added and then hang without a window.
 - **Easy Anti-Cheat and PunkBuster are warnings now.** Single-player often
   works with them; online play doesn't. Games that only had one of these said
   "Won't run". They say "Online unlikely" now, as do games whose anti-cheat
@@ -121,9 +127,9 @@ a full quality check of Fable.
   promise too much. Games whose developer turned it off for Wine, such as
   Fortnite, still say "Won't run". Counter-Strike 2 and others with only VAC or
   FairFight get no label for it: how those do on a Mac isn't known.
-- **A crash only counts on the graphics backend it happened on.** A game stayed
-  "Crashed last run" after you switched it to another one, however long it then
-  ran.
+
+### What Fable tells you
+
 - **"Verified" means that Fable tested it.** A setup you import never earns that
   label any more, and Fable suggests it only for games it has no tested setup
   for. Ace Combat 7 loses the label too, since no play is recorded for it.
@@ -131,30 +137,39 @@ a full quality check of Fable.
   bottle doesn't use no longer counts as play here, also right after you switch.
   "Not played here" now says that Fable recorded none, since it can't see games
   you start from Steam's own window.
+- **A crash only counts on the graphics backend it happened on.** A game stayed
+  "Crashed last run" after you switched it to another one, however long it then
+  ran.
+- **Play time counts for the engine the game really ran on,** also when that
+  wasn't the bottle's own. Time from before stays where it is.
+- **A bottle's play time says which engine it was on.** When you choose a bottle
+  for a game, "21 min played here" could stand beside "engine checked", with
+  nothing to say that the play was on another engine. Now it says so.
+- **Fable remembers how your games ended.** Each game started from Fable leaves
+  a small record, the last 20 for each game. "Diagnose Last Run…" now also works
+  after you restart Fable.
+- **"Save Problem Report…" is new in a game's menu.** It shows what ran, on
+  what, how it ended and what the Doctor found, and saves it as a file for
+  someone who helps you. Fable takes out the names, passwords and account
+  numbers it recognizes. It can miss some, so read the report before you share
+  it. Fable sends nothing.
+- **The Doctor no longer sees a .NET problem in a line Wine always prints.**
+- **The Doctor and Smart Bottle explain problems more accurately.** For
+  example, the same crash on two engines no longer means that nothing can help,
+  and DXVK is described as DirectX 9 to 11.
+
+### The app itself
+
+- **A long session no longer fills the disk with its log.** Above 64 MB, Fable
+  keeps the first 8 MB and the last 32 MB, and a line in between says how much
+  was left out. This goes on if you quit Fable while the game runs. Finder can
+  show a larger size until the game ends. Old logs over 200 MB are shortened the
+  same way instead of deleted. Games started from a desktop shortcut have no
+  limit while they run.
 - **The top bar stays in a small window.** Selecting a game with a long panel, such
   as one in several bottles, pushed the bar and the Play button out of sight.
   The panel scrolls now.
-- **The "Cutting Edge (GPTK)" template is gone.** It promised D3DMetal 4 but
-  installed an older toolkit on Wine 7.7. "Modern Games (DirectX 12)" takes its
-  place, on Sikarugir. Bottles you made with the old one stay as they are.
-- **Exports for friends leave out more sign-ins:** Epic, GOG, EA, Ubisoft,
-  Battle.net and Rockstar, besides Steam. Other launchers may still be in
-  there.
 - **Restarting Fable for a new language works.**
-- **Checking an engine ignores Finder's own files.** Opening its folder in
-  Finder made Fable say that the engine had changed.
-- **Fable answers from a terminal,** for scripts and coding agents: bottles,
-  games, engines, test results and the Doctor, as JSON. None of it changes
-  your bottles or games. See [docs/CLI.md](docs/CLI.md).
-- **Engines can be tested from a terminal too,** in a throwaway folder with
-  copies of them. macOS itself blocks those runs from your real bottles and
-  from the internet. Each run leaves a result and a file that repeats it, and two
-  results can be compared. It runs Fable's test programs or one of your own.
-- **Games can be tried from a terminal as well,** in a bottle made in that
-  folder, with a copy of the game. Each run starts from the same state, and says
-  whether the game started, stayed, had a window and used the graphics chip.
-  It can't tell whether the picture, the sound or the controls are right. Steam
-  can't sign in there, so games that need it may not start.
 - **Fable finds new versions of itself again,** also when many test versions
   came out after the last stable one. Until now it looked at the ten newest
   releases only.
@@ -170,24 +185,39 @@ a full quality check of Fable.
 - **The app carries its licences.** Fable includes programs by others, such as
   innoextract and cabextract. Their licences, and where to get the source, are
   in the app now: Settings → About → Show Licences.
-- **The Doctor and Smart Bottle explain problems more accurately.** For
-  example, the same crash on two engines no longer means that nothing can help,
-  and DXVK is described as DirectX 9 to 11.
 
-**Not tested.** Of all this, only the controller choice was checked by playing:
-007 First Light over Bluetooth, and Jackbox. Other games may still need the mode
-set by hand. Starting and stopping was checked with small Windows programs on
-Sikarugir 10, Sikarugir 11, GPTK and DXMT, and run records, problem reports and
-the log limit with small test programs. Game runs from a terminal were tried
-with such programs and one real game; nobody has judged how it looks, sounds or
-plays there. DXVK was tried on one Mac, where three versions failed, and System
-Shock 2 wasn't tried on Sikarugir. The update checks
-and the daily check of the downloads were tested with made-up answers, not yet
-with GitHub's own, and Fable not with a Wine newer than 11.10. Being cut off
-halfway was tested with small made-up bottles and engines, not with a real one
-(see [docs/FAULT-TESTS.md](docs/FAULT-TESTS.md)). The question about a missing
-engine and the list of bottles that can't be read haven't been looked at on
-screen.
+### For developers
+
+- **Fable answers from a terminal,** for scripts and coding agents: bottles,
+  games, engines, test results and the Doctor, as JSON. None of it changes
+  your bottles or games. See [docs/CLI.md](docs/CLI.md).
+- **Engines can be tested from a terminal too,** in a throwaway folder with
+  copies of them. macOS itself blocks those runs from your real bottles and
+  from the internet. Each run leaves a result and a file that repeats it, and two
+  results can be compared. It runs Fable's test programs or one of your own.
+- **Games can be tried from a terminal as well,** in a bottle made in that
+  folder, with a copy of the game. Each run starts from the same state, and says
+  whether the game started, stayed, had a window and used the graphics chip.
+  It can't tell whether the picture, the sound or the controls are right. Steam
+  can't sign in there, so games that need it may not start.
+
+### Not tested
+
+Little of this was checked by playing. Balatro from Steam and Anatomy Roulette
+from itch.io ran on Sikarugir 10 in test builds, and stopping the second left
+nothing running. The controller choice was tried with 007 First Light over
+Bluetooth and with Jackbox; other games may still need the mode set by hand.
+Starting and stopping was checked with small Windows programs on Sikarugir 10,
+Sikarugir 11, GPTK and DXMT, and run records, problem reports and the log limit
+with small test programs. Game runs from a terminal were tried with such
+programs and one real game; nobody has judged how it looks, sounds or plays
+there. DXVK was tried on one Mac, where three versions failed, and System Shock
+2 wasn't tried on Sikarugir. The update checks were tested with made-up answers,
+not yet with GitHub's own, and Fable not with a Wine newer than 11.10. Being cut
+off halfway was tested with small made-up bottles and engines, not with a real
+one (see [docs/FAULT-TESTS.md](docs/FAULT-TESTS.md)). The question about a
+missing engine and the list of bottles that can't be read haven't been looked at
+on screen.
 
 ## v1.4.5 — 2026-12-23
 
