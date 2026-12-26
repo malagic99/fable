@@ -475,6 +475,25 @@ struct LabTests {
         #expect(place.exists("\(results)/\(killed)"))
     }
 
+    /// `lab create` was killed while it copied. Until the next one for this
+    /// engine, only cleaning takes it away.
+    @Test @MainActor
+    func cleaningTakesTheEnginesThatWereNeverWhole() async throws {
+        let place = try LabPlace()
+        try place.addEngines()
+        _ = try await place.makeLab()
+        let components = "the lab/data/Components"
+        try place.write("half", "\(components)/gptk/.partial-4.0/bin/wine")
+        try place.write("mine", "mine/.partial-1/notes.txt")
+        try place.link("\(components)/linked", to: place.folder.appending(path: "mine").path)
+
+        let cleaned = try await run("lab", "clean", "--lab", place.lab.path)
+        #expect(cleaned.code == .fine)
+        #expect(cleaned.data["removedEngines"] as? [String] == ["gptk 4.0"])
+        #expect(!place.exists("\(components)/gptk/.partial-4.0"))
+        #expect(place.exists("\(components)/gptk/3.0/bin/wine") && place.exists("mine/.partial-1/notes.txt"))
+    }
+
     @Test @MainActor
     func onlyKnownEnginesThatAreInstalledCanBeChosen() async throws {
         let place = try LabPlace()

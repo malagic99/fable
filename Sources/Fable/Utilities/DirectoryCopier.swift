@@ -60,6 +60,35 @@ enum DirectoryCopier {
         try Task.checkCancellation()
     }
 
+    /// What couldn't be copied, by name: among thousands of files, the reason
+    /// alone helps nobody.
+    struct Failure: LocalizedError {
+        let path: String, code: Int32
+        var errorDescription: String? { "\(path): \(String(cString: strerror(code)))" }
+    }
+
+    /// A folder with everything in it, as it is: links stay links. Only its
+    /// folders can always be written, or nobody could delete the copy.
+    /// `target` mustn't be there yet. Unlike `cp`, which is a program of its
+    /// own, this ends when Fable is killed.
+    static func copyFolder(_ folder: URL, to target: URL) throws {
+        guard mkdir(target.path, 0o700) == 0 else { throw Failure(path: target.path, code: errno) }
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
+            try Task.checkCancellation()
+            let item = folder.appending(path: name), copy = target.appending(path: name)
+            do {
+                if Lab.kind(of: item) == S_IFDIR { try copyFolder(item, to: copy) } else { try copyFile(item, to: copy) }
+            } catch let error as POSIXError {
+                throw Failure(path: item.path, code: error.code.rawValue)
+            }
+        }
+        // Last: its rights could keep the contents out, and they change its date.
+        var info = stat()
+        guard copyfile(folder.path, target.path, nil, copyfile_flags_t(COPYFILE_STAT | COPYFILE_XATTR)) == 0,
+              stat(target.path, &info) == 0, chmod(target.path, info.st_mode & 0o7777 | S_IRWXU) == 0
+        else { throw Failure(path: folder.path, code: errno) }
+    }
+
     /// Copies one file as `copyItem` does, as a clone where the disk can. But
     /// it looks at the task's cancellation after each block.
     static func copyFile(_ file: URL, to target: URL) throws {

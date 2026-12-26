@@ -89,6 +89,52 @@
       "covers": ["Sources/Fable/App/AppPaths.swift", "Sources/Fable/CommandMode"]
     },
     {
+      "id": "lab-journey",
+      "title": "A lab from beginning to end: a bottle, a game, a run, its repeat",
+      "command": ["scripts/check.py", "run", "lab-journey"],
+      "needs": ["rosetta", "graphicalSession"],
+      "usualSeconds": 120,
+      "timeoutSeconds": 600,
+      "touches": ".build, a lab of its own in there",
+      "permission": "free",
+      "covers": [
+        "Sources/Fable/CommandMode",
+        "Sources/Fable/Components/CaseRunner.swift",
+        "Sources/Fable/Components/EngineProbe.swift",
+        "Sources/Fable/Components/GameProbe.swift",
+        "Sources/Fable/Components/GameWatch.swift",
+        "Sources/Fable/Components/LabBottles.swift",
+        "Sources/Fable/Components/LabGame.swift",
+        "Sources/Fable/Utilities/DirectoryCopier.swift",
+        "Sources/Fable/Utilities/Lab.swift",
+        "Sources/Fable/Utilities/LabSeal.swift",
+        "scripts/check.py"
+      ]
+    },
+    {
+      "id": "lab-killed",
+      "title": "A lab whose commands are killed is cleared up",
+      "command": ["scripts/check.py", "run", "lab-killed"],
+      "needs": ["rosetta", "graphicalSession"],
+      "usualSeconds": 80,
+      "timeoutSeconds": 600,
+      "touches": ".build, a lab of its own in there",
+      "permission": "free",
+      "covers": [
+        "Sources/Fable/CommandMode",
+        "Sources/Fable/Components/CaseRunner.swift",
+        "Sources/Fable/Components/EngineProbe.swift",
+        "Sources/Fable/Components/GameProbe.swift",
+        "Sources/Fable/Components/GameWatch.swift",
+        "Sources/Fable/Components/LabBottles.swift",
+        "Sources/Fable/Components/LabGame.swift",
+        "Sources/Fable/Utilities/DirectoryCopier.swift",
+        "Sources/Fable/Utilities/Lab.swift",
+        "Sources/Fable/Utilities/LabSeal.swift",
+        "scripts/check.py"
+      ]
+    },
+    {
       "id": "download-addresses",
       "title": "Every file Fable downloads is still at its address",
       "command": ["scripts/check.py", "run", "download-addresses"],

@@ -133,7 +133,7 @@ Both get one more step, `programEnded`, only when every step passed and the prog
 - At the time limit `programEnded` is `failed`, and so is the run. If the engine wasn't even ready by then, the program never ran, and the run is `inconclusive`.
 - Its standard output is in `output.txt`, with Windows line endings. Its standard error is in `stderr.txt`, among Wine's messages. Text it hadn't written out yet when it was stopped is lost, and so is what it writes straight to a console window.
 
-**The Swift tests** have `build`, `tests` and `tests-own-limits` (the tests of the lab's limits, which can't run inside others), then every test that didn't pass. A skipped test is `required` only when `--filter` names it. `download-addresses` has a step for each address. The other checks of `scripts/check.py` have one for each program they run. `package` also leaves `app.json`, with a hash over the whole app: `scripts/release.sh` publishes no other one.
+**The Swift tests** have `build`, `tests` and `tests-own-limits` (the tests of the lab's limits, which can't run inside others), then every test that didn't pass. A skipped test is `required` only when `--filter` names it. `download-addresses` has a step for each address. `lab-journey` and `lab-killed` have one for each part of the way, and end at the first that doesn't pass; each command's answer is in `NUMBER-COMMAND.json` beside the result. The other checks of `scripts/check.py` have one for each program they run. `package` also leaves `app.json`, with a hash over the whole app: `scripts/release.sh` publishes no other one.
 
 ### Steps of a game
 

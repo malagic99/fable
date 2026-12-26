@@ -378,6 +378,40 @@ struct LabBottlesTests {
         #expect(!place.exists("copy"))
     }
 
+    /// An engine is copied as it is, with its links. But a folder that can't be
+    /// written would leave a copy that can't be deleted.
+    @Test
+    func aCopiedFolderIsTheSame() async throws {
+        let place = try LabPlace(), folder = place.folder.appending(path: "engine"), copy = place.folder.appending(path: "copy")
+        let program = try place.write("wine", "engine/bin/wine")
+        try place.write("text", "engine/closed/read me.txt")
+        try place.link("engine/bin/wine64", to: "wine")
+        try place.link("engine/nowhere", to: "/not/there")
+        #expect(mkdir(folder.appending(path: "empty").path, 0o755) == 0)
+        #expect(chmod(program.path, 0o755) == 0 && chmod(folder.appending(path: "closed").path, 0o555) == 0)
+        defer { chmod(folder.appending(path: "closed").path, 0o755) }
+
+        try DirectoryCopier.copyFolder(folder, to: copy)
+        #expect(try RuntimeManifest(version: "1", filesAt: copy).id == RuntimeManifest(version: "1", filesAt: folder).id)
+        #expect(place.exists("copy/empty") && place.exists("copy/nowhere"))
+        var info = stat()
+        #expect(stat(copy.appending(path: "bin/wine").path, &info) == 0 && info.st_mode & 0o777 == 0o755)
+        try FileManager.default.removeItem(at: copy)
+
+        #expect(chmod(program.path, 0o000) == 0)
+        let failure = #expect(throws: DirectoryCopier.Failure.self) { try DirectoryCopier.copyFolder(folder, to: copy) }
+        #expect(failure?.errorDescription == "\(program.path): Permission denied")
+        #expect(chmod(program.path, 0o755) == 0)
+
+        let stopped = place.folder.appending(path: "stopped")
+        let copying = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try DirectoryCopier.copyFolder(folder, to: stopped)
+        }
+        await #expect(throws: CancellationError.self) { try await copying.value }
+        #expect(!place.exists("stopped/bin/wine"))
+    }
+
     /// `copyfile` takes "go on" after an error as "try again", for ever.
     @Test
     func aWriteThatFailsIsNotTriedAgain() {

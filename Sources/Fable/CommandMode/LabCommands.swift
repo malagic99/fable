@@ -97,6 +97,8 @@ enum LabCommands {
         var removedResults: [String]?
         /// Bottles whose `bottle create` was killed. `delete` removes every one.
         var removedBottles: [String]?
+        /// Engines whose copying was killed.
+        var removedEngines: [String]?
     }
 
     private static func create(_ mode: CommandMode, _ arguments: ParsedArguments) async throws -> CommandMode.Finding {
@@ -189,8 +191,9 @@ enum LabCommands {
         let removed = try await lab.exclusively {
             let runs = try await removeRuns(in: lab, mode)
             let bottles = try await LabBottles(lab: lab, runtime: try mode.engineRuntime()).removeUnfinished()
-            return RemovedInfo(folder: lab.root.path, removedRuns: runs,
-                               removedResults: try removeUnfinishedResults(in: lab), removedBottles: bottles)
+            let results = try removeUnfinishedResults(in: lab)
+            return RemovedInfo(folder: lab.root.path, removedRuns: runs, removedResults: results, removedBottles: bottles,
+                               removedEngines: try await Task.detached { try lab.removeUnfinishedCopies() }.value)
         }
         return CommandMode.Finding(data: removed)
     }
