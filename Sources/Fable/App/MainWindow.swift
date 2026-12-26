@@ -320,6 +320,8 @@ struct FableApp: App {
 }
 
 struct MainWindow: View {
+    static let minimumSize = CGSize(width: 980, height: 560)
+    static let classicMinimumWidth: CGFloat = 1080
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var onboardingState: OnboardingState
     @EnvironmentObject private var settingsManager: SettingsManager
@@ -366,14 +368,12 @@ struct MainWindow: View {
                      skin.windowTint != nil || settingsManager.settings.customBackgroundPath != nil)
         .preferredColorScheme(settingsManager.settings.appearance.colorScheme)
         .toastOverlay()
-        // Sized to what the widest screen actually needs, rather than a round
-        // number. The Games wall is sidebar + grid + selected-game panel, and
-        // its header row alone (title, tile slider, search, two buttons)
-        // demands ~525pt; with the panel that's ~790 for the detail pane, so
-        // 800 total left the sidebar and the panel both clipped — labels cut to
-        // "ponents", "Last played" rendering as "19 ho". A minimum the app
-        // can't render is worse than a larger one.
-        .frame(minWidth: 980, minHeight: 560)
+        // Sized to what the widest page needs, the games wall with its filters
+        // and panel, because a minimum the app can't draw is worse than a
+        // larger one. The classic face has its sidebar beside that.
+        // WindowLayoutTests measures it.
+        .frame(minWidth: isGamer ? Self.minimumSize.width : Self.classicMinimumWidth,
+               minHeight: Self.minimumSize.height)
         .navigationTitle(isGamer ? "" : appState.selectedSection.title)
         .sheet(isPresented: Binding(
             get: { onboardingState.isShowingWizard },

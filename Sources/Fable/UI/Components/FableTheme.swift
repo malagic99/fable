@@ -76,7 +76,7 @@ struct TileSizeControl: View {
         HStack(spacing: 7) {
             Image(systemName: "square.grid.3x3").font(.caption2).foregroundStyle(.secondary)
             Slider(value: $scale, in: TileMetrics.range)
-                .frame(width: 96)
+                .frame(minWidth: 48, idealWidth: 48, maxWidth: 96)
             Image(systemName: "square.grid.2x2").font(.footnote).foregroundStyle(.secondary)
         }
         .help("Resize tiles")

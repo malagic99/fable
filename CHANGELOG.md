@@ -121,6 +121,9 @@ a full quality check of Fable.
   bottle doesn't use no longer counts as play here, also right after you switch.
   "Not played here" now says that Fable recorded none, since it can't see games
   you start from Steam's own window.
+- **The top bar stays in a small window.** Selecting a game with a long panel, such
+  as one in several bottles, pushed the bar and the Play button out of sight.
+  The panel scrolls now.
 - **The "Cutting Edge (GPTK)" template is gone.** It promised D3DMetal 4 but
   installed an older toolkit on Wine 7.7. "Modern Games (DirectX 12)" takes its
   place, on Sikarugir. Bottles you made with the old one stay as they are.
