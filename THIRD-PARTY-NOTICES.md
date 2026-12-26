@@ -9,8 +9,9 @@ CodeWeavers, Apple or Valve.
 
 ## Redistributed inside Fable.app
 
-`scripts/make-app.sh` embeds these binaries so GOG installers extract without
-a Homebrew dependency:
+`scripts/make-app.sh` embeds these, so that GOG installers and winetricks work
+without Homebrew. The full licence texts are in the app, under Settings → About
+→ Show Licences, and in [Resources/Licences](Resources/Licences):
 
 | Component | License | Notes |
 |---|---|---|
@@ -19,16 +20,13 @@ a Homebrew dependency:
 | **ICU** (icudata, icui18n, icuuc) | Unicode/ICU License | innoextract dependency |
 | **liblzma** | 0BSD | innoextract dependency |
 | **libzstd** | BSD-3-Clause | innoextract dependency |
-| **cabextract** | GPL-3.0-or-later | © Stuart Caie — <https://www.cabextract.org.uk/>; includes libmspack (LGPL-2.1). Run by winetricks to unpack fonts and runtimes; source at the link |
+| **cabextract** | GPL-3.0-or-later | © Stuart Caie — <https://www.cabextract.org.uk/>; includes libmspack (LGPL-2.1). Run by winetricks to unpack fonts and runtimes; `cabextract-source.txt` beside the licences in the app links the source of the exact version |
+| **mingw-w64 runtime** | ZPL-2.1 and others | © mingw-w64 project — <https://www.mingw-w64.org/>. Linked into Fable's own engine test programs (`canary/`) |
 | **AreWeAntiCheatYet** data (`areweanticheatyet.json`) | MIT | © 2021 Starz0r, Curve — <https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet>, snapshot of `games.json` at commit 6c26305 trimmed to name, status and anti-cheat; licence text bundled as `areweanticheatyet-LICENSE.txt` |
 
 zlib license (innoextract): *This software is provided 'as-is', without any
 express or implied warranty. In no event will the authors be held liable for
-any damages arising from the use of this software.* Full text ships with the
-innoextract source.
-
-Boost Software License 1.0: permits use and binary redistribution; the
-license text must accompany source copies — it lives with the Boost sources.
+any damages arising from the use of this software.*
 
 ## Built and hosted by Fable, downloaded at runtime
 

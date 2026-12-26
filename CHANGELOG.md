@@ -167,6 +167,9 @@ a full quality check of Fable.
   so. After too many requests it waits until GitHub takes them again.
 - **Files that disappear are noticed.** Every address Fable downloads from is
   asked once a day, and no version is released while one doesn't answer.
+- **The app carries its licences.** Fable includes programs by others, such as
+  innoextract and cabextract. Their licences, and where to get the source, are
+  in the app now: Settings → About → Show Licences.
 - **The Doctor and Smart Bottle explain problems more accurately.** For
   example, the same crash on two engines no longer means that nothing can help,
   and DXVK is described as DirectX 9 to 11.

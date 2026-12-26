@@ -3,7 +3,7 @@
 # before: a missing executable, .lproj folders or resource bundle in the wrong
 # place (v0.23.3), or CFBundleLocalizations not naming the shipped languages.
 # Each of those still launches on the build machine, so only a check catches
-# them. CI runs it after make-app.sh; run it by hand before a release.
+# them. It also refuses an app without the licences of what it contains. CI runs it after make-app.sh; run it by hand before a release.
 # Usage: check-app.sh [path-to-Fable.app]   (default: Fable.app at the repo root)
 set -euo pipefail
 
@@ -30,6 +30,30 @@ for lang in $LANGUAGES; do
     [[ "$localizations" == *"\"$lang\""* ]] || fail "CFBundleLocalizations ($localizations) does not list $lang"
 done
 
+# Every program and library in the app comes with its licence, and cabextract
+# with the way to its source.
+LICENCES="$APP/Contents/Resources/Licences"
+needed=("Fable-GPL-3.0" "Third-party notices" "mingw-w64")
+for file in "$APP"/Contents/MacOS/*(N) "$APP"/Contents/Frameworks/*(N); do
+    case "${file:t}" in
+    Fable) ;;
+    cabextract)
+        needed+=("cabextract-GPL-3.0" "libmspack-LGPL-2.1" "cabextract-source")
+        version=$("$file" --version | awk '{print $NF; exit}')
+        grep -qsF "cabextract-$version.tar.gz" "$LICENCES/cabextract-source.txt" ||
+            fail "Licences/cabextract-source.txt doesn't name the source of cabextract $version" ;;
+    innoextract) needed+=("innoextract") ;;
+    libboost_*) needed+=("Boost") ;;
+    libicu*) needed+=("ICU") ;;
+    liblzma.*) needed+=("liblzma") ;;
+    libzstd.*) needed+=("zstd") ;;
+    *) fail "${file:t} has no licence: add its text to Resources/Licences, and its name here and in THIRD-PARTY-NOTICES.md" ;;
+    esac
+done
+for name in ${(u)needed}; do
+    [[ -s "$LICENCES/$name.txt" ]] || fail "Licences/$name.txt is not in Contents/Resources"
+done
+
 # Starts without a window, and proves the program runs at all.
 answer=$("$APP/Contents/MacOS/Fable" --cli version 2>/dev/null || true)
 [[ "$answer" == *'"command" : "version"'* ]] || fail "“Fable --cli version” gives no answer"
@@ -40,4 +64,4 @@ if (( failures > 0 )); then
     echo "$APP: $failures problem(s)" >&2
     exit 1
 fi
-echo "$APP: executable, resource bundle, ${(j:, :)LANGUAGES} localizations, command mode and signature OK"
+echo "$APP: executable, resource bundle, ${(j:, :)LANGUAGES} localizations, licences, command mode and signature OK"
