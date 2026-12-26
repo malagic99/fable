@@ -36,7 +36,7 @@ struct LabBottles {
         if let bottle = bottles.first(where: { $0.id.uuidString.caseInsensitiveCompare(wanted) == .orderedSame }) { return bottle }
         let named = bottles.filter { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }
         guard let bottle = named.first else {
-            throw Problem(code: "bottle.notFound", subject: wanted, message: "The lab has no bottle with this ID or name.")
+            throw Problem(code: "bottle.notFound", subject: wanted, message: "The lab has no bottle with this ID or name. “bottles list --lab DIR” shows them.")
         }
         guard named.count == 1 else {
             throw Problem(code: "bottle.ambiguous", subject: wanted, message: "\(named.count) bottles have this name. Give the ID.")
@@ -437,8 +437,8 @@ struct LabBottles {
         if stop.isStopped { throw CancellationError() }
         let working = Task { try await work() }
         let watching = Task {
-            let end = seconds.map { ContinuousClock.now + .seconds($0) }
-            while !stop.isStopped, end.map({ ContinuousClock.now < $0 }) ?? true {
+            let limit = TimeLimit(seconds: seconds ?? .infinity)
+            while !stop.isStopped, !limit.isOver {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
             }
             working.cancel()

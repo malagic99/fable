@@ -362,12 +362,12 @@ enum EngineProbe {
         let errors = try FileHandle(forWritingTo: log)
         defer { try? errors.close() }
         try errors.seekToEnd()
-        let deadline = Date().addingTimeInterval(timeout)
+        let limit = TimeLimit(seconds: timeout)
         for arguments in commands {
             if stop?.isStopped == true { throw NotRun.interrupted }
             let exit = await EngineCanary.runToEnd(
                 wine, arguments: arguments, environment: environment, output: .nullDevice, errors: errors,
-                timeout: deadline.timeIntervalSinceNow, stop: stop)
+                timeout: limit.secondsLeft, stop: stop)
             if stop?.isStopped == true { throw NotRun.interrupted }
             switch exit {
             case .exited(0): continue

@@ -824,6 +824,8 @@
 /* One tile per game, bottle choice */
 "wall.bottle_count" = "%@ garrafas";
 "wall.bottle_playtime" = "%@ jogado aqui";
+"wall.bottle_playtime_other_engine" = "%@ jogado aqui, com outro motor";
+"wall.bottle_playtime_partly" = "%1$@ jogado aqui, %2$@ com este motor";
 "Plays from" = "Joga a partir de";
 "Fable remembers your pick. Each bottle keeps its own engine, settings, playtime and health." = "O Fable lembra sua escolha. Cada garrafa mantém seu próprio motor, ajustes, tempo de jogo e estado.";
 "In more than one bottle. Pick which one it plays from in the panel on the right." = "Está em mais de uma garrafa. Escolha de qual ela joga no painel à direita.";

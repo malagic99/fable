@@ -300,10 +300,14 @@ enum GameDoctor {
             : haystack.contains(needle)
     }
 
+    /// Wine prints this as it sets a bottle up, for every program, wherever
+    /// Microsoft's own .NET isn't installed. Wine Mono works regardless.
+    private static let harmlessDotNetLine = "mscoree:loadlibraryshim error reading registry key for installroot"
+
     /// Diagnoses raw log text. Empty result = no known problems matched.
     static func diagnose(log rawLog: String) -> [CompatibilityFinding] {
         let log = withoutFableLines(rawLog)
-        let haystack = log.lowercased()
+        let haystack = log.lowercased().replacingOccurrences(of: harmlessDotNetLine, with: "")
         return rules
             .filter { rule in
                 rule.needles.contains { contains(haystack, $0) }

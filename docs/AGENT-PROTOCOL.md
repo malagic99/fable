@@ -66,7 +66,7 @@ Exit code 0 is the only pass. 1 failed, 2 wrong usage, 3 the lab is busy, 4 no v
 
 ## 3. When something fails
 
-1. Read the first step that didn't pass, its `code` in [RESULTS.md](RESULTS.md#step-codes), and `findings`.
+1. Read the first step that didn't pass, its `code` in [RESULTS.md](RESULTS.md#step-codes), and `findings`. Look both up in [known-issues.json](known-issues.json): no answer points there itself.
 2. Read `launch.txt` (what exactly was started) and `stderr.txt` (what Wine said) in `.build/fable-lab/results/RUNID`.
 3. Ask Fable Doctor, which knows many Wine errors:
 

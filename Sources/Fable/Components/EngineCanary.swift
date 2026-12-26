@@ -430,8 +430,8 @@ enum EngineCanary {
                 return .couldNotStart(error.localizedDescription)
             }
             func wait(_ seconds: Double, stop: StopSignal? = nil) async {
-                let deadline = Date().addingTimeInterval(seconds)
-                while process.isRunning, Date() < deadline, stop?.isStopped != true {
+                let limit = TimeLimit(seconds: seconds)
+                while process.isRunning, !limit.isOver, stop?.isStopped != true {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
             }

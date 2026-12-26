@@ -247,4 +247,17 @@ struct ConfidenceEvidenceTests {
             #expect(!evidence.text.contains("%@"))
         }
     }
+
+    @Test
+    func aBottleSaysWhatWasPlayedOnAnotherEngine() {
+        func text(_ total: Double, _ byEngine: [String: Double]?) -> String? {
+            GameStatsStore.playedHere(
+                .init(totalSeconds: total, secondsByEngine: byEngine), engineKey: "sikarugir11=11.0_1", backend: .sikarugir11)
+        }
+        #expect(text(30, nil) == nil)
+        #expect(text(1260, nil) == L10n.string("wall.bottle_playtime", "21 min"))
+        #expect(text(1260, ["sikarugir11=11.0_1": 1255]) == L10n.string("wall.bottle_playtime", "21 min"))
+        #expect(text(1260, ["sikarugir=10.0": 1260]) == L10n.string("wall.bottle_playtime_other_engine", "21 min"))
+        #expect(text(1260, ["sikarugir=10.0": 960, "sikarugir11=11.0_1": 300]) == L10n.string("wall.bottle_playtime_partly", "21 min", "5 min"))
+    }
 }

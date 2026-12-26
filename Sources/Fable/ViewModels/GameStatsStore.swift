@@ -179,6 +179,16 @@ final class GameStatsStore: ObservableObject {
         return "\(Int(hours)) h"
     }
 
+    /// "21 min played here", and what of it was on the engine the game runs on
+    /// now, when that isn't all: a label counts only that.
+    nonisolated static func playedHere(_ stats: Stats?, engineKey: String?, backend: GraphicsBackend) -> String? {
+        guard let stats, let all = formattedPlaytime(seconds: stats.totalSeconds) else { return nil }
+        let now = stats.evidenceSeconds(onEngine: engineKey, backend: backend)
+        guard stats.totalSeconds - now >= 60 else { return L10n.string("wall.bottle_playtime", all) }
+        guard let some = formattedPlaytime(seconds: now) else { return L10n.string("wall.bottle_playtime_other_engine", all) }
+        return L10n.string("wall.bottle_playtime_partly", all, some)
+    }
+
     /// Gives each new game id (key) a copy of the old id's (value) history:
     /// playtime per engine, notes, crash signatures. For a cloned bottle's
     /// games, which are the same games in the same prefix. A new id that

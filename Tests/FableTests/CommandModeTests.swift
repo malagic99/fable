@@ -110,7 +110,7 @@ struct CommandModeTests {
         (["games", "list", "--bottle"], "missingValue"), (["doctor", "--log"], "missingValue"), (["version", "--lab", ""], "missingValue"),
         (["game", "show"], "missingArgument"), (["engines", "verify"], "missingArgument"), (["doctor"], "missingArgument"),
         (["doctor", "--log", "a", "--game", "b"], "missingArgument"), (["case", "new", "gptk", "--lab", "a"], "missingArgument"),
-        (["game", "show", "not-an-id"], "badValue"), (["engines", "verify", "../../Bottles"], "badValue"),
+        (["engines", "verify", "../../Bottles"], "badValue"),
         (["engine", "test", "metal", "--lab", "a"], "badValue"),
         (["engine", "test", "gptk"], "needsLab"), (["lab", "create"], "needsLab"),
     ]
@@ -124,6 +124,25 @@ struct CommandModeTests {
         let json = try #require(try JSONSerialization.jsonObject(with: Data((answer.output ?? "").utf8)) as? [String: Any])
         #expect((json["problems"] as? [[String: Any]])?.compactMap { $0["code"] as? String } == ["usage.\(code)"])
         #expect(json["data"] == nil)
+    }
+
+    /// What a newcomer typed on 2026-12-25, and got every command for.
+    @Test(arguments: [
+        (["engine", "tests"], "“engine test”, “engines tests”"), (["list", "games"], "“games list”"), (["games"], "“games list”"),
+        (["Engines", "list"], "“engines list”"), (["result", "show"], "“results show”"), (["lab", "remove", "x"], "“lab create”, “lab show”, “lab clean”, “lab delete”"),
+    ])
+    func aMistypedCommandGetsAGuess(arguments: [String], guess: String) async {
+        let message = await CommandMode().run(arguments).message ?? ""
+        let found = message.components(separatedBy: "Did you mean ").last?.components(separatedBy: "?").first ?? ""
+        #expect(Set(found.components(separatedBy: ", ")) == Set(guess.components(separatedBy: ", ")), "\(message)")
+        #expect(message.split(separator: "\n").count < 5)
+    }
+
+    @Test
+    func badUsageSaysHowTheCommandIsWritten() async {
+        #expect(await CommandMode().run(["nonsense"]).message?.contains("Did you mean") == false)
+        #expect(await CommandMode().run(["--lab", "a", "lab", "show"]).message?.contains("The command comes first") == true)
+        #expect(await CommandMode().run(["game", "show"]).message?.contains("Usage: Fable --cli game show GAME\n") == true)
     }
 
     // MARK: The list of commands
@@ -488,6 +507,55 @@ struct CommandModeTests {
         let unknown = try await run(lab, "game", "show", UUID().uuidString)
         #expect(unknown.problems == ["game.notFound"])
         #expect(unknown.code == .problemFound)
+    }
+
+    @Test
+    func aGameIsFoundByItsNameWhenOnlyOneHasIt() async throws {
+        let lab = try Lab()
+        for command in [["game", "show"], ["runs", "list", "--game"], ["doctor", "--game"]] {
+            func run(_ name: String) async throws -> Result {
+                try await command.count == 2 ? self.run(lab, command[0], command[1], name) : self.run(lab, command[0], command[1], command[2], name)
+            }
+            #expect(try await run(lab.game.name.uppercased()).text == run(lab.game.id.uuidString).text)
+            #expect(try await run("Nope").problems == ["game.notFound"])
+        }
+        var second = Bottle(name: "Second", status: .ready)
+        second.games = [Game(name: lab.game.name, executablePath: "o.exe")]
+        try lab.save(second)
+        let both = try await run(lab, "game", "show", lab.game.name)
+        #expect(both.problems == ["game.ambiguous"])
+        #expect(both.json["data"] == nil)
+        #expect(both.text.contains("\(second.games[0].id.uuidString) in “Second”"))
+        // Not "no such game" when the bottles can't be read.
+        let locked = try await lab.locked("Bottles") { try await run(lab, "game", "show", lab.game.name).problems }
+        #expect(locked.contains("bottles.unreadableFolder") && !locked.contains("game.notFound"), "\(locked)")
+    }
+
+    /// Pure Skill Demo said "engineChecked" beside 21 minutes of play.
+    @Test
+    func playOnAnotherEngineIsToldApart() async throws {
+        let lab = try Lab()
+        var stats = GameStatsStore.Stats(totalSeconds: 1300)
+        stats.secondsByEngine = ["sikarugir11=11.0_1": 100, "sikarugir=10.0": 1200]
+        try lab.write(try JSONEncoder().encode([lab.game.id: stats]), "game-stats.json")
+        let shown = try await run(lab, "game", "show", lab.game.id.uuidString).object
+        #expect(shown["secondsPlayed"] as? Double == 1300)
+        #expect(shown["secondsOnThisEngine"] as? Double == 100)
+    }
+
+    @Test
+    func enginesWithoutARecordAreListedToo() async throws {
+        let lab = try Lab()
+        let package = "Components/dxmt/0.80/v0.80"
+        try lab.write("dll", "\(package)/system32/d3d11.dll")
+        try lab.write("so", "\(package)/x86_64-unix/winemetal.so")
+        #expect(try await run(lab, "engines", "list").problems == ["engine.incomplete"])
+        try lab.write("", "\(package)/engine/sikarugir11-11.0_1/\(DXMTManager.engineMarker)")
+        try lab.engine("sikarugir-template", "1.0.27")
+        let answer = try await run(lab, "engines", "list")
+        #expect(answer.list.compactMap { $0["component"] as? String } == ["sikarugir11", "sikarugir-template", "dxmt"])
+        #expect(answer.list.last?["record"] == nil)
+        #expect(answer.code == .fine)
     }
 
     @Test

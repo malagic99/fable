@@ -190,7 +190,7 @@ struct LabTests {
         try place.addEngines()
         try place.link("\(LabPlace.components)/dxmt/0.80/away", to: place.real.appending(path: "Bottles").path)
         do {
-            _ = try await place.makeLab()
+            _ = try await place.makeLab(["dxmt"])
             Issue.record("An engine with a link into the real data was copied.")
         } catch let problem as CommandMode.Problem {
             #expect(problem.code == "engine.linksToRealData")
@@ -213,9 +213,43 @@ struct LabTests {
         // One that was finished before keeps what it has.
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file)
         let lab = try await place.makeLab(["gptk"])
-        await #expect(throws: CommandMode.Problem.self) { try await place.makeLab(["dxmt"]) }
+        await #expect(throws: Lab.Incomplete.self) { try await place.makeLab(["dxmt"]) }
         #expect(try lab.record().engines.keys.sorted() == ["gptk"])
         #expect(try FileManager.default.contentsOfDirectory(atPath: lab.data.appending(path: "Components/dxmt").path) == [])
+    }
+
+    /// A Mac that slept during one copy lost the four before it (2026-12-25).
+    @Test
+    func oneEngineThatFailsDoesntCostTheOthers() async throws {
+        let place = try LabPlace()
+        try place.addEngines()
+        try place.link("\(LabPlace.components)/dxmt/0.80/away", to: place.real.appending(path: "Bottles").path)
+        try place.write("wine", "\(LabPlace.components)/wine/11.10/bin/wine")
+        do {
+            _ = try await place.makeLab(["gptk", "dxmt", "wine"])
+            Issue.record("An engine with a link into the real data was copied.")
+        } catch let incomplete as Lab.Incomplete {
+            #expect(incomplete.problems.map(\.subject) == ["dxmt 0.80"])
+        }
+        #expect(try Lab(existing: place.lab).record().engines.keys.sorted() == ["gptk", "wine"])
+        // Nor does one on a drive that isn't connected.
+        try place.link("\(LabPlace.components)/sikarugir/10.0", to: "/Volumes/away/10.0")
+        await #expect { try await place.makeLab(["sikarugir", "gptk"]) } throws: {
+            ($0 as? Lab.Incomplete)?.problems.map(\.code) == ["engines.unreadableFolder"]
+        }
+        // Once it is put right, the same command adds it.
+        try FileManager.default.removeItem(at: place.real.appending(path: "Components/dxmt/0.80/away"))
+        #expect(try await place.makeLab(["gptk", "dxmt", "wine"]).record().engines.keys.sorted() == ["dxmt", "gptk", "wine"])
+    }
+
+    @Test
+    func aTimeLimitCanBeEndless() async throws {
+        #expect(!TimeLimit(seconds: .infinity).isOver)
+        #expect(TimeLimit(seconds: 0).isOver)
+        let short = TimeLimit(seconds: 0.05)
+        #expect(!short.isOver)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(short.isOver)
     }
 
     // MARK: Only a lab is a lab

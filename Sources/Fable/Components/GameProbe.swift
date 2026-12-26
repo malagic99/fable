@@ -48,7 +48,7 @@ extension EngineProbe {
     private static func play(
         _ request: GameProbeRequest, in folder: WorkFolder, on runtime: EngineRuntime, stop: StopSignal?, run: inout EngineProbeRun
     ) async throws -> Bool {
-        let source = request.source, begin = Date()
+        let source = request.source, limit = TimeLimit(seconds: request.startLimit)
         var bottle = source.bottle
         bottle.graphicsBackend = request.backend
         bottle.kept.settle(Bottle.CodingKeys.graphicsBackend)
@@ -74,7 +74,7 @@ extension EngineProbe {
             try Data(plan.launchDetails.utf8).write(to: files.appending(path: "launch.txt"))
         }
         let environment = inherited.merging(plan.environment) { _, new in new }
-        func timeLeft() -> Double { max(0, request.startLimit - Date().timeIntervalSince(begin)) }
+        func timeLeft() -> Double { max(0, limit.secondsLeft) }
 
         // The first program of an engine that is new to the bottle waits until
         // Wine has converted it, looking like a running game all the while. So

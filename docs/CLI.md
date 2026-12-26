@@ -34,18 +34,18 @@ In capitals: what you fill in. In brackets: what you can leave out. Every comman
 | `version` | Fable's version and source, macOS, this Mac, and whether Fable is open |
 | `bottles list` | Every bottle: backend, pinned engines and whether they are installed, last launch |
 | `games list [--bottle ID\|NAME]` | Every game: backend, label, whether its files are there, whether it is running |
-| `game show ID` | One game: the evidence behind its label, play time, crashes, engine, controller mode |
-| `runs list [--game ID]` | The last runs of games started from Fable, newest first: [what ran, on what, and how it ended](RESULTS.md#run-records). At most 20 for each game |
-| `engines list` | Installed engines, their file record, and which bottles are pinned to them |
+| `game show GAME` | One game: the evidence behind its label, play time, crashes, engine, controller mode. GAME is its ID, or its name if only one has it |
+| `runs list [--game ID\|NAME]` | The last runs of games started from Fable, newest first: [what ran, on what, and how it ended](RESULTS.md#run-records). At most 20 for each game |
+| `engines list` | Installed engines, their file record, and which bottles are pinned to them. `dxmt` and `sikarugir-template` never have a record. DXVK isn't listed: it is in the bottles that use it |
 | `engines verify COMPONENT [VERSION]` | Compares every file of an engine with its record (a few seconds). The newest version if none is given. COMPONENT is `wine`, `gptk`, `sikarugir`, `sikarugir11` or `installer-engine`: Fable keeps no record of `dxmt` and `sikarugir-template`, and DXVK is in the bottles, but `lab show` checks a lab's copies of them too |
 | `engines tests` | Engine tests and benchmarks the app has saved. It runs none, and doesn't show a lab's runs |
-| `doctor [--log FILE] [--game ID]` | Known problems in a Wine log, or in the newest log of a game. Give one of the two |
+| `doctor [--log FILE] [--game ID\|NAME]` | Known problems in a Wine log, or in the newest log of a game. Give one of the two |
 
 **Make and remove a lab**
 
 | Command | Does |
 |---|---|
-| `lab create [--engines ID,ID] --lab DIR` | Makes the folder and copies the installed engines into it: `wine` (which makes bottles), `sikarugir`, `sikarugir-template`, `sikarugir11`, `dxmt`, `gptk` and `dxvk`, or the ones you name. DXVK is no engine of Fable's: the lab gets the newest and any older ones that winetricks has downloaded for a bottle, as they are, because winetricks has no checksum for them. A damaged download is left out, unless `--engines` names `dxvk`: then no lab is made. The folder around it has to exist. A lab that is already there gets only the engines it lacks |
+| `lab create [--engines ID,ID] --lab DIR` | Makes the folder and copies the installed engines into it: `wine` (which makes bottles), `sikarugir`, `sikarugir-template`, `sikarugir11`, `dxmt`, `gptk` and `dxvk`, or the ones you name. DXVK is no engine of Fable's: the lab gets the newest and any older ones that winetricks has downloaded for a bottle, as they are, because winetricks has no checksum for them. A damaged download is left out, and is a problem only if `--engines` names `dxvk`. When an engine can't be opened or copied, `problems` names it, and the lab has the others. When that leaves none, no lab is made. On a Mac without engines the lab is made empty. An engine named with `--engines` has to be there, or nothing is made. The folder around it has to exist. A lab that is already there gets only the engines it lacks |
 | `lab show --lab DIR` | The lab's engines, [which of their files changed](#changed-engine-files) since they were copied, whether a run is active, the number of runs |
 | `lab clean --lab DIR` | Stops and removes what a killed run left behind, and bottles kept with `--keep`. Results stay, but a folder in `results` without a `result.json` goes too. So do bottles that `bottle create` never finished; anything still running in the lab's bottles is stopped. The answer names them: `removedRuns`, `removedResults` and `removedBottles` |
 | `lab delete --lab DIR` | Cleans the lab, then removes it with its results |
@@ -109,6 +109,8 @@ One run at a time uses a lab; a second one is told that it's busy. Ctrl-C stops 
 
 A copy of a lab isn't a lab: make a new one.
 
+Wine itself leaves one small folder for each bottle it ran in `/tmp/.wine-501` (501 is your user number), also after `lab delete`.
+
 ### Bottles and games in a lab
 
 - **Every bottle is made with the default Wine,** so the lab needs `wine` as well as the backend's engine. `lab create --engines wine --lab DIR` adds it to a lab that lacks it.
@@ -129,7 +131,7 @@ To get the original files back, delete `DIR/data/Components/ID/VERSION` and run 
 
 ## Answers
 
-Exactly one JSON document on standard output, also after bad usage. Only `help` prints plain text. Progress and text for people go to standard error. During a run, each line there is a small JSON object with a `stage`; the first one has the `runID` and the folder.
+Exactly one JSON document on standard output, also after bad usage. Only `help` prints plain text. Progress and text for people go to standard error: after bad usage, how the command is written. During a run, each line there is a small JSON object with a `stage`; the first one has the `runID` and the folder.
 
 ```json
 {
@@ -164,7 +166,7 @@ What to do about the codes of the lab, its bottles, games, cases and results. A 
 | `lab.notAllowed` | Choose another folder. The message says what is wrong with this one |
 | `lab.sealUnavailable` | macOS didn't apply the limits. This happens when the command already runs inside a sandbox, such as an AI tool's own: run it outside that one |
 | `lab.noRoom` | Make room. For `lab create`: or copy fewer engines, with `--engines` |
-| `lab.copyFailed` | The message says why an engine couldn't be copied |
+| `lab.copyFailed` | The message says why an engine couldn't be copied. With `data` in the answer, the lab is there with the others: run the same command again to add this one |
 | `lab.leftovers` | Something couldn't be stopped or removed, and Wine may still run in it. If you changed the engine, [restore it](#changed-engine-files) first: its own files stop Wine. Try again, then remove it by hand |
 | `lab.damaged` | `work` or `results` in the lab isn't a folder, but a link or a file. Make a new lab |
 | `engine.notInstalled` | From `lab create`: this Mac doesn't have the engine. From other commands: the lab doesn't, so add it with `lab create --engines ID` |
@@ -172,6 +174,7 @@ What to do about the codes of the lab, its bottles, games, cases and results. A 
 | `engine.recordUnreadable` | Which engine the bottle is pinned to can't be read; another version of Fable may have written it. Fable asks before it runs anything there |
 | `backend.unknown` | The bottle or game is set to a graphics engine this version of Fable doesn't know, so nothing starts. Update Fable. `game run` runs it with `--backend` |
 | `engine.changed` | From `lab create`: the lab is made, but the installed engine isn't as its record says. `engines verify` names the files |
+| `engines.unreadableFolder` | An engine's folder can't be opened, or is on a drive that isn't connected. From `lab create`: the lab has the others |
 | `engine.linksToRealData` | The engine has a link into Fable's data folder. Leave it out with `--engines` |
 | `backend.unsupported` | From `bottle create` and `game add`: a lab can't have this backend. From a check: Fable can't run it there |
 | `rosetta.missing` | Install Rosetta |
@@ -185,7 +188,7 @@ What to do about the codes of the lab, its bottles, games, cases and results. A 
 | `game.linksOutside`, `game.brokenLink` | `subject` is the link in the game's folder |
 | `game.filesMissing`, `game.filesUnreadable`, `game.copyFailed` | The game's files aren't there, or can't be opened or copied |
 | `game.running`, `programs.unreadable` | Quit the game. The second: whether it runs can't be told |
-| `game.notFound`, `game.ambiguous`, `game.duplicateID` | `games list` shows the IDs: without a lab for `game copy`, with it for `game run`. The last: two of Fable's own games have the same one, and opening Fable gives them new ones |
+| `game.notFound`, `game.ambiguous`, `game.duplicateID` | `games list` shows the IDs, with `--lab` for a lab's games. `game copy` wants one from the list without a lab. The last: two of Fable's own games have the same one, and opening Fable gives them new ones |
 | `bottle.missing`, `game.missing` | The lab doesn't have the case's bottle, or the bottle not its game. A case about a game works only in the lab it was made in |
 | `bottles.unreadableFolder`, `data.unreadableFolder` | The folder with the bottles, or Fable's whole data folder, can't be opened |
 | `run.timedOut` | From `bottle create`: it wasn't ready after ten minutes, and was removed |
@@ -202,13 +205,13 @@ What to do about the codes of the lab, its bottles, games, cases and results. A 
 
 ## What an answer does and doesn't say
 
-- `label` is what Fable shows on the game. `played` means it ran here, not that it plays well, and `engineChecked` is about the engine, not the game. `verified` needs a setup Fable tested, on the backend the game uses. One from a file someone shared never earns it: with no play, crash, anti-cheat finding or engine test, the evidence is `unconfirmedRecipe`. `limited` means that the anti-cheat gets in the way online; single-player may work. It doesn't look at play here: see `secondsPlayed`.
+- `label` is what Fable shows on the game. `played` means it ran here for at least 15 minutes on the engine it uses now, not that it plays well. Play on another engine doesn't count, so a game can have hours in `secondsPlayed` and still be `engineChecked`: see `secondsOnThisEngine`. `engineChecked` is about the engine, not the game. `verified` needs a setup Fable tested, on the backend the game uses. One from a file someone shared never earns it: with no play, crash, anti-cheat finding or engine test, the evidence is `unconfirmedRecipe`. `limited` means that the anti-cheat gets in the way online; single-player may work. It doesn't look at play here: see `secondsPlayed`.
 - `newest` is the highest version on disk. A bottle with no pin usually runs it, but Sikarugir 11 and DXMT run the version this Fable was made for.
 - A Doctor answer with no findings means that no known problem matched, not that the game is healthy.
 - `engines verify` says `notChecked`, with a problem, when an engine has no record. An `adopted` record was made from an engine that was already there, so it only shows changes since then.
 - A passed engine test shows that the engine draws a frame on this Mac. It says nothing about any game.
 - A passed `game run` shows that the game started, stayed, had a window and used the graphics chip. Nobody has judged its picture, sound or controls.
-- A run in `runs list` says how the program Fable started ended, not whether the game worked. `exitCode` isn't a verdict: some games end well with another one than 0. Games started inside Steam leave no record.
+- A run in `runs list` says how the program Fable started ended, not whether the game worked. `exitCode` isn't a verdict: some games end well with another one than 0. Games started inside Steam leave no record, nor did Fable 1.4.5 and older.
 
 ## Privacy
 

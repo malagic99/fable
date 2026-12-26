@@ -89,6 +89,10 @@ a full quality check of Fable.
 - **Fable remembers how your games ended.** Each game started from Fable leaves
   a small record, the last 20 for each game. "Diagnose Last Run…" now also works
   after you restart Fable.
+- **A bottle's play time says which engine it was on.** When you choose a bottle
+  for a game, "21 min played here" could stand beside "engine checked", with
+  nothing to say that the play was on another engine. Now it says so.
+- **The Doctor no longer sees a .NET problem in a line Wine always prints.**
 - **"Save Problem Report…" is new in a game's menu.** It shows what ran, on
   what, how it ended and what the Doctor found, and saves it as a file for
   someone who helps you. Fable takes out the names, passwords and account

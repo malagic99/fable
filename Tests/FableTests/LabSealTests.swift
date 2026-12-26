@@ -161,7 +161,8 @@ struct LabSealTests {
         let made = try await run(place, "lab", "create", "--lab", "the lab")
         #expect(made.problems == [])
         #expect((made.data["engines"] as? [[String: Any]])?.compactMap { $0["component"] as? String } == ["dxmt", "gptk"])
-        #expect(try await run(place, "engines", "list", "--lab", "the lab").code == .fine)
+        // This DXMT has no engine copy to run on.
+        #expect(try await run(place, "engines", "list", "--lab", "the lab").problems == ["engine.incomplete"])
 
         // The file is there and could be read: only the seal is in the way.
         let log = place.real.appending(path: "a.log").path

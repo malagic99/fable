@@ -828,8 +828,9 @@ private struct BottleChoiceRow: View {
                         .font(.caption2)
                         .lineLimit(1)
                     }
-                    if let playtime = GameStatsStore.formattedPlaytime(seconds: stats?.totalSeconds ?? 0) {
-                        Text(L10n.string("wall.bottle_playtime", playtime))
+                    if let playtime = GameStatsStore.playedHere(
+                        stats, engineKey: copy.bottle.runtime?.engineKey(for: copy.effectiveBackend), backend: copy.effectiveBackend) {
+                        Text(playtime)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }

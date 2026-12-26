@@ -48,7 +48,8 @@ struct CommandMode {
     struct Problem: Error, Encodable, Equatable {
         /// Stable, for programs.
         let code: String
-        /// What it is about: a folder, an id, a file name.
+        /// What it is about: a folder, an id, a file's name or path. The home
+        /// folder in it is shortened as it is printed.
         var subject: String?
         /// For people. The wording can change.
         let message: String
@@ -106,20 +107,21 @@ struct CommandMode {
             return Answer(output: try encode(name, finding),
                           exitCode: finding.exitCode ?? (finding.problems.isEmpty ? .fine : .problemFound))
         } catch {
-            return answer(to: error, command: name)
+            return answer(to: error, command: name, usage: CommandRegistry.command(in: arguments)?.spec.usage)
         }
     }
 
     /// The answer when a command couldn't give one, `command` being nil when
-    /// it wasn't even understood.
-    func answer(to error: any Error, command: String?) -> Answer {
+    /// it wasn't even understood. `usage` is that of the one it was meant for.
+    func answer(to error: any Error, command: String?, usage: String? = nil) -> Answer {
         let problem: Problem
         var message: String?
         var exitCode = ExitCode.problemFound
         switch error {
         case let error as UsageError:
             problem = Problem(code: error.code, message: error.message)
-            message = "error: \(error.message)\n\n\(CommandRegistry.help)"
+            message = "error: \(error.message)\n\n" + (error.code == "usage.noCommand" ? CommandRegistry.help
+                : "Usage: Fable --cli \(usage ?? "<command>")\n“Fable --cli help” shows every command.")
             exitCode = .badUsage
         case let error as Problem:
             problem = error
