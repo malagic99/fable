@@ -138,8 +138,8 @@ extension SetUpWork {
         installRosetta = { try await rosetta.run() }
         // Its installer only brings Steam.exe; the rest comes when Steam first
         // opens, so looking for all of Steam would miss a bottle just made.
-        let hasSteam = { @MainActor (b: Bottle) in app.hasSteam(b) }
-        let usable = { @MainActor (steam: Bool) in kit.bottles.bottles.first { $0.status == .ready && (!steam || hasSteam($0)) } }
+        let hasSteam: @MainActor (Bottle) -> Bool = { app.hasSteam($0) }
+        let usable: @MainActor (Bool) -> Bottle? = { steam in kit.bottles.bottles.first { $0.status == .ready && (!steam || hasSteam($0)) } }
         needs = { steam in
             let engines = sikarugir.isInstalled && (try? kit.wine.wineBinary()) != nil
             // The engines are about 2.5 GB with their downloads beside them.
