@@ -52,6 +52,12 @@ enum SteamAppManifest {
         return nil
     }
 
+    /// "Steam build 25767184", from a manifest's text.
+    static func version(in text: String) -> String? {
+        guard let build = value(of: "buildid", in: text), !build.isEmpty, build.count <= 20, build.allSatisfy(\.isNumber) else { return nil }
+        return "Steam build \(build)"
+    }
+
     /// Convenience: resolve a game's appid from its exe path + the bottle's
     /// Steam root. nil when it isn't a Steam game or no manifest matches.
     static func appID(forExecutablePath path: String, steamRoot: URL) -> Int? {

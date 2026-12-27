@@ -311,7 +311,7 @@ The `data` of the answer to `results compare`.
 
 ## Run records
 
-Every game started from Fable's window leaves a small file: `Bottles/BOTTLEID/runs/GAMEID/TIME-RUNID.json` in Fable's data folder. `runs list` shows them, and **Save Problem Report…** in a game's menu makes readable text of them. It isn't a result: it has no `status`, because nobody checked anything. The environment block and `findings` are those of a [result](#result).
+Every game started from Fable's window leaves a small file, and so does one started inside a Steam that Fable started: `Bottles/BOTTLEID/runs/GAMEID/TIME-RUNID.json` in Fable's data folder. `runs list` shows them, and **Save Problem Report…** in a game's menu makes readable text of them. It isn't a result: it has no `status`, because nobody checked anything. The environment block and `findings` are those of a [result](#result).
 
 ```json
 {
@@ -355,6 +355,8 @@ Every game started from Fable's window leaves a small file: `Bottles/BOTTLEID/ru
 | `notWatched` | Fable quit or died first, and noticed at its next start. There is no duration unless the program had already ended |
 | left out | It is still running, or ended a moment ago |
 
+- `startedBy` is `steam` when the game was started inside Steam. The times, the exit code and whether there were arguments are then from Steam's own log. `environment`, `controllerMode` and `log` are those of the Steam it ran in. `ending` is `exited` when Steam saw it end, `interrupted` when the user stopped Steam, and `notWatched`, without a duration, when nobody saw the end. A game that Fable started and Steam then started again can have one of each. Without `startedBy`, Fable started it.
+- `durationSeconds` leaves out the time the Mac was asleep, as far as Fable was open to notice.
 - `findings` is left out when Game Doctor hasn't looked. An empty list means it found nothing it knows.
 - `renderer` is `dxvk`, `wined3d-vulkan` or `wined3d-opengl` when the log says so, and otherwise `unknown`. D3DMetal and DXMT print nothing about themselves, so on their backends it is always `unknown`.
 - `controllerMode` is how the bottle passed on PlayStation controllers when the game started. It doesn't say that the game used one.

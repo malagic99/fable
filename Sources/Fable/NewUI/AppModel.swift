@@ -812,6 +812,11 @@ struct Saved: Codable, Equatable {
         } }
         let quirks = kit.quirks.findings(forGameNamed: g.name)
         if let q = quirks.first(where: { $0.severity != .info }) { checks.append(Check(title: "Known about this game", detail: q.title, ok: q.severity != .knownBlocker)) }
+        let key = e.bottle.runtime?.engineKey(for: backend)
+        if let stats = kit.stats.stats[e.game.id], let key, stats.versionByEngine?[key] != nil {
+            let updated = stats.wasUpdated(sinceOn: key)
+            checks.append(Check(title: "The game’s version", detail: updated ? "It was updated since it last ran well here. An update can break a game." : "The one that last ran well here.", ok: !updated || g.crash == nil))
+        }
         // What Fable wrote down about the run outlives the log, and the app.
         let run = lastRun(g), latest = kit.launcher.lastLog[e.game.id], bottleName = e.bottle.name, gameName = e.game.name
         let (log, all) = await Task.detached { () -> (URL?, [CompatibilityFinding]) in

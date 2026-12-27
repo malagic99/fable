@@ -287,6 +287,8 @@
 "evidence.played_other_engine" = "Played %@ on a different engine. Fable has recorded less than 15 minutes on the one this bottle uses now.";
 "evidence.little_play" = "Fable has recorded only %@ of play here so far — too little to judge.";
 "evidence.crashed" = "It crashed the last time it ran with this graphics backend.";
+"evidence.played_before_update" = "Played %1$@ on this Mac with %2$@, before the game’s last update. Not checked for visual problems.";
+"evidence.crashed_since_update" = "It crashed the last time it ran. It has been updated since it last ran well here.";
 "evidence.none" = "No tested setup, and no play recorded on this Mac yet.";
 "evidence.unconfirmed_recipe" = "There’s a setup for this game (%@), but Fable hasn’t confirmed that it works.";
 "recipe.suggested" = "Suggested:";
